@@ -80,6 +80,15 @@ tells clangd, and no editor appears.
   is used, clangd answers for all of them. So a name the index does not have
   is looked for in the translation units of the compile database, and the
   first use that clangd confirms answers (`searchUseSites`).
+- **A qualified name is held against the scope.** `Task::run` means the
+  `run` of `Task`, wherever the answer comes from: an index hit, an entry of
+  a file's outline (clangd writes a member defined outside its class as
+  `Task::run`, inside its namespace), or a place in the text, where the
+  symbol clangd describes has to be in that scope. One rule decides all
+  three (`isNamed`): the qualified name, or its tail, the scopes compared
+  without template arguments, since clangd writes `Stack<T>::push` in an
+  outline and `Stack` as the scope at a place and in the index. Only a place
+  whose scope clangd does not name counts by its name alone.
 - **Three waits, each with its reason.** A name is asked again for a second
   while a new client loads its index from disk; then the use site is looked
   for, which is quick; only when clangd is still building the index (not
@@ -88,19 +97,37 @@ tells clangd, and no editor appears.
   clangd belong to the clangd extension's status bar. The shards under
   `<compile database>/.cache/clangd/index` say which units are indexed and
   which are older than their file; the first line of every reply says how far
-  the index is.
+  the index is. A shard carries the file's name and a hash of its path that
+  differs between clangd versions, so units of one file name are counted
+  against the shards of that name: two `main.c` and one shard are one indexed
+  unit, and the longer wait for an index that is still being built stays on.
 - **An id is a place.** `name@path:line:column` is where the name stands, so
   the window keeps no table of ids and an id survives a reload. The name is
-  in it so that it is found again nearby when the file changed. Paths are
-  shown relative to the solution folder and under `${CMSIS_PACK_ROOT}`, as
-  `cbuild-run.yml` writes them.
+  in it so that it is found again nearby when the file changed, and so that
+  the place answers only while the name stands there as a whole name: after
+  a rename of `foo` to `foobar` the id of `foo` does not answer for
+  `foobar`. Paths are shown relative to the solution folder and under
+  `${CMSIS_PACK_ROOT}`, as `cbuild-run.yml` writes them.
+- **One file is one document, whatever its path is spelled like.** clangd and
+  the roots name a file by its real path. The editor names a document by the
+  path it was opened with: through a symbolic link when the workspace folder
+  is one, and on Windows with the drive letter in lower case. The window
+  looks for the editor's document of a file under every spelling
+  (`openDocumentIndex`) before it opens one: that document has the text the
+  user sees, unsaved changes included, and clangd knows it already. For a
+  document asked at under a linked path clangd lists references twice, from
+  the document and from the index of the saved file; the document's own
+  count, and every place is listed once.
 - **`source_find` says what `source_get` returns.** A card lists the relations
   that exist for the symbol's kind, with their counts where a count costs
   milliseconds. Every list entry is `file:line` with the source line, and an
   entry that is a symbol is written as an id.
 - **Routing.** The two ops ride the documentation dispatch. An absolute
   `fileFullPath` sends a call to the window that owns the file; a path
-  relative to a solution names no window and follows the session.
+  relative to a solution names no window and follows the session. An id has
+  such a path, so the router sends a `source_get` with an id to the window
+  that answered the session's last source call: the window that wrote it
+  ([windowRouting.md](windowRouting.md)).
 
 ## Limits
 
@@ -115,6 +142,17 @@ tells clangd, and no editor appears.
   (CMake rewrites `/private/tmp` on macOS), clangd does not answer by name
   for symbols that exist in one source file only; the search for a use site
   covers them.
+- A scope is compared as clangd spells it: without an inline namespace
+  between its parts, and by the name of the class, not of an alias. A
+  qualified name that is written otherwise can be refused with a file; its
+  last part with the file, or the qualified name alone, answers.
+- A document with unsaved changes that the editor has open through a
+  symbolic link: clangd keeps the saved file in its index under the real
+  path, beside the document. The call sites of a hierarchy in that document,
+  and its references where a call asks about another file, are then listed
+  for both texts under one path; the tools cannot tell them apart, and the
+  lines of the saved file are quoted from the unsaved text. A saved document
+  behind a link answers like any other.
 - A variable in a setting of the clangd extension that is a command
   (`${command:…}`) is not resolved.
 
@@ -130,6 +168,7 @@ tells clangd, and no editor appears.
 | Name, use site and id to a position; what clangd says there | `src/core/sourceBrowse/symbolQuery.ts`, `symbolId.ts`, `hoverText.ts` |
 | References, call and type hierarchies with their limits | `src/core/sourceBrowse/relations.ts` |
 | The compile database, the context's name, the shards | `src/core/sourceBrowse/context.ts` |
+| The spellings of a path: the canonical one, the editor's document of a file | `src/core/sourceBrowse/filePaths.ts` |
 | The texts | `src/core/sourceBrowse/render.ts` |
 | Tests against a scripted clangd | `src/test/sourceBrowse*.test.ts`, `src/test/sourceBrowseScript.ts` |
 | The same questions against a real clangd (local, not CI) | `test/transport/source-clangd.js` |

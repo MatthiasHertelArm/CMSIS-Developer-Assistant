@@ -22,10 +22,14 @@
 // the unit tests script, this checks against the real server: the index by
 // name, a macro found from a use, the outline, the definition text,
 // references, callers and callees, the type hierarchy, an id passed back, a
-// file changed on disk, and the refusals.
+// file changed on disk, a document the editor has open through a symbolic
+// link with unsaved text, and the refusals.
 //
 // The answers depend on the clangd of the machine, so this is a local check
-// like test:surface, not a CI job. Without a clangd it says so and passes.
+// like test:surface, not a CI job. Without a clangd on the PATH it says so
+// and passes. Everything else that keeps it from checking is a failure: a
+// CLANGD that is no clangd, a clangd that goes away or stays silent, and a
+// run that ends before its summary.
 //
 //   node test/transport/source-clangd.js           (clangd from PATH)
 //   CLANGD=/path/to/clangd node test/transport/source-clangd.js
@@ -39,9 +43,16 @@ const { pathToFileURL } = require('url');
 const OUT = path.resolve(__dirname, '..', '..', 'out', 'src');
 const { SourceBrowseHandler } = require(path.join(OUT, 'sourceBrowseHandler.js'));
 const { silentLog } = require(path.join(OUT, 'core', 'packDocs', 'host.js'));
+const { openDocumentIndex } = require(path.join(OUT, 'core', 'sourceBrowse', 'filePaths.js'));
 
 let failures = 0;
 let passes = 0;
+/** Set when the run reached its summary, or the skip it documents: an exit without it is no pass. */
+let verdict = false;
+/** How long clangd may take to answer `initialize`. */
+const START_MS = 30_000;
+/** How long the whole run may take. */
+const RUN_MS = 10 * 60_000;
 function check(name, ok, detail) {
     if (ok) { passes++; console.log(`  ok   ${name}`); }
     else { failures++; console.log(`  FAIL ${name}${detail !== undefined ? ` — ${typeof detail === 'string' ? detail : JSON.stringify(detail)}` : ''}`); }
@@ -132,6 +143,12 @@ const FILES = {
         '    double side_;',
         '};',
         '',
+        'template <class T> class Stack {',
+        'public:',
+        '    void push(T value);',
+        '    T top;',
+        '};',
+        '',
         '}  // namespace geo',
     ],
     'src/limits.hpp': [
@@ -155,7 +172,14 @@ const FILES = {
         '    return side_ > MAX_SIDE ? 0.0 : side_ * side_;',
         '}',
         '',
+        'double both(const Circle &circle, const Square &square)',
+        '{',
+        '    return circle.area() + square.area();',
+        '}',
+        '',
         '}  // namespace geo',
+        '',
+        'template <class T> void geo::Stack<T>::push(T value) { top = value; }',
     ],
 };
 
@@ -188,14 +212,29 @@ class StdioClient {
         this.nextId = 1;
         this.versions = new Map();
         this.initializeResult = undefined;
+        /** Why the server is gone, once it is: every request waiting for it is rejected, and so is every later one. */
+        this.gone = undefined;
         this.child.stdout.on('data', (chunk) => this.read(chunk));
+        this.child.on('error', (error) => this.end(`${command} could not be started: ${error.message}`));
+        this.child.on('exit', (code, signal) => this.end(`${command} exited (${signal ?? `code ${code}`})`));
+        // A write to a server that has gone fails later, as an event of the pipe.
+        this.child.stdin.on('error', (error) => this.end(`${command} closed its input: ${error.message}`));
+    }
+
+    /** The server is gone: no request waits for an answer that cannot come. */
+    end(why) {
+        if (this.gone !== undefined) { return; }
+        this.gone = why;
+        for (const entry of this.pending.values()) { entry.reject(new Error(why)); }
+        this.pending.clear();
     }
 
     isRunning() {
-        return this.initializeResult !== undefined && this.child.exitCode === null;
+        return this.initializeResult !== undefined && this.gone === undefined && this.child.exitCode === null;
     }
 
     write(message) {
+        if (this.gone !== undefined) { return; }
         const body = Buffer.from(JSON.stringify(message), 'utf8');
         this.child.stdin.write(`Content-Length: ${body.length}\r\n\r\n`);
         this.child.stdin.write(body);
@@ -222,6 +261,9 @@ class StdioClient {
     }
 
     sendRequest(method, params) {
+        if (this.gone !== undefined) {
+            return Promise.reject(new Error(`${this.gone}: ${method} was not sent`));
+        }
         const id = this.nextId++;
         return new Promise((resolve, reject) => {
             this.pending.set(id, { resolve, reject });
@@ -234,13 +276,26 @@ class StdioClient {
     }
 
     async start(root) {
-        this.initializeResult = await this.sendRequest('initialize', {
+        const initialized = this.sendRequest('initialize', {
             processId: process.pid,
             rootUri: pathToFileURL(root).href,
             capabilities: {
                 textDocument: { hover: { contentFormat: ['markdown', 'plaintext'] }, documentSymbol: { hierarchicalDocumentSymbolSupport: true }, callHierarchy: {}, typeHierarchy: {} },
             },
         });
+        // A server that runs and says nothing would be waited for until the run's own limit.
+        let waiting;
+        const silent = new Promise((_, reject) => {
+            waiting = setTimeout(() => reject(new Error(`the server did not answer initialize within ${START_MS / 1000} s`)), START_MS);
+        });
+        try {
+            this.initializeResult = await Promise.race([initialized, silent]);
+        } catch (caught) {
+            this.child.kill();
+            throw caught;
+        } finally {
+            clearTimeout(waiting);
+        }
         this.notify('initialized', {});
     }
 
@@ -260,6 +315,15 @@ class StdioClient {
         return { uri, languageId: /\.(cpp|hpp)$/.test(file) ? 'cpp' : 'c', text };
     }
 
+    /** What a language client has done for a document the editor holds with text of its own, unsaved. */
+    openWith(file, text) {
+        const uri = pathToFileURL(file).href;
+        const languageId = /\.(cpp|hpp)$/.test(file) ? 'cpp' : 'c';
+        this.versions.set(uri, { version: 1, text });
+        this.notify('textDocument/didOpen', { textDocument: { uri, languageId, version: 1, text } });
+        return { uri, languageId, text };
+    }
+
     async stop() {
         await Promise.race([this.sendRequest('shutdown', null), sleep(2000)]).catch(() => undefined);
         this.notify('exit');
@@ -270,12 +334,19 @@ class StdioClient {
 
 // ── The run ────────────────────────────────────────────────────────────────
 
+/** Runs the checks; resolves with 'skipped' when the machine has no clangd on the PATH and none was named. */
 async function main() {
-    const clangd = process.env.CLANGD || 'clangd';
+    const named = process.env.CLANGD;
+    const clangd = named || 'clangd';
     const version = spawnSync(clangd, ['--version'], { encoding: 'utf8' });
-    if (version.error || version.status !== 0) {
-        console.log(`no clangd found (${clangd}): the check against a real clangd is skipped. Set CLANGD to run it.`);
-        return;
+    if (!named && version.error?.code === 'ENOENT') {
+        console.log('no clangd on the PATH: the check against a real clangd is skipped. Set CLANGD to run it.');
+        return 'skipped';
+    }
+    // A clangd that was named has to be one, and so has a `clangd` the PATH has: skipping here would pass a run that checked nothing.
+    if (version.error || version.status !== 0 || !/clangd version/i.test(version.stdout)) {
+        const said = version.error?.message ?? `exit code ${version.status}, "${(version.stdout || version.stderr || '').split('\n')[0]}"`;
+        throw new Error(`${named ? `CLANGD=${named}` : 'the clangd on the PATH'} is no clangd: --version gave ${said}.`);
     }
     console.log(`clangd: ${version.stdout.split('\n')[0]}`);
     const root = writeProject();
@@ -331,6 +402,33 @@ async function main() {
     const shape = await find({ name: 'geo::Shape' });
     check('a class by its qualified name offers the type hierarchy', /Shape: class in geo/.test(shape) && /supertypes \(0\), subtypes \(2\)/.test(shape), shape);
 
+    // Circle::area stands first in the file, in its outline and in its text.
+    const squareArea = await find({ fileFullPath: 'src/shape.cpp', name: 'geo::Square::area' });
+    check('a qualified name with a file is the symbol of that scope, not the first of the name', /area: instance-method in geo::Square/.test(squareArea)
+        && /defined {4}src\/shape\.cpp:11/.test(squareArea), squareArea);
+    const squareTail = await find({ fileFullPath: 'src/shape.cpp', name: 'Square::area' });
+    check('the tail of the qualified name is enough', /area: instance-method in geo::Square/.test(squareTail) && /defined {4}src\/shape\.cpp:11/.test(squareTail), squareTail);
+    const squareDeclared = await find({ fileFullPath: 'src/shape.hpp', name: 'Square::area' });
+    check('in the header the scope is the class around the member', /area: instance-method in geo::Square/.test(squareDeclared)
+        && /declared {3}src\/shape\.hpp:22/.test(squareDeclared), squareDeclared);
+    const noTriangle = await failure(() => find({ fileFullPath: 'src/shape.cpp', name: 'Triangle::area' }));
+    check('a scope the file does not have is an INVALID_ARGUMENT, not the area of another class', noTriangle?.code === 'INVALID_ARGUMENT'
+        && /it is the name of another scope/.test(noTriangle.message), String(noTriangle?.message ?? noTriangle));
+    // clangd writes the member of a class template as geo::Stack<T>::push in the outline, and its scope as geo::Stack.
+    const pushed = await find({ fileFullPath: 'src/shape.cpp', name: 'Stack::push' });
+    check('the member of a class template is found under the name of the template', /push: instance-method in geo::Stack/.test(pushed)
+        && /defined {4}src\/shape\.cpp:23/.test(pushed), pushed);
+    const pushedInt = await find({ fileFullPath: 'src/shape.cpp', name: 'geo::Stack<int>::push' });
+    check('and with template arguments in its scope', /push: instance-method in geo::Stack/.test(pushedInt) && /defined {4}src\/shape\.cpp:23/.test(pushedInt), pushedInt);
+    // What a qualified name found from a use rests on: at a use, clangd names the scope of the member.
+    const shapeUnit = path.join(root, 'src', 'shape.cpp');
+    const useLine = FILES['src/shape.cpp'].findIndex((line) => line.includes('square.area()'));
+    const atUse = await client.sendRequest('textDocument/symbolInfo', {
+        textDocument: { uri: pathToFileURL(shapeUnit).href },
+        position: { line: useLine, character: FILES['src/shape.cpp'][useLine].indexOf('area', FILES['src/shape.cpp'][useLine].indexOf('square.')) },
+    });
+    check('at a use of a member clangd names its scope', atUse?.[0]?.name === 'area' && atUse[0].containerName === 'geo::Square::', atUse);
+
     console.log('source_get');
     const definition = await get({ symbol: 'led_on', what: 'definition' });
     check('the definition is its source with line numbers', /led_on: defined at src\/led\.c:10-15 \(6 lines\)/.test(definition)
@@ -367,6 +465,51 @@ async function main() {
     const after = await get({ symbol: 'led_on', what: 'references' });
     check('a unit newer than its index is read again before the answer', /4 references to led_on in 3 files/.test(after) && /led_on\(0U\);/.test(after), after);
 
+    console.log('a document the editor has open under another spelling of its path');
+    // The editor has src/led.c open through a symbolic link, with two unsaved lines at its top; a clangd of its own,
+    // as after a reload of the window, knows the file only as that document. The host finds it as the window does.
+    const linked = path.join(root, 'linked');
+    let hasLink = true;
+    try { fs.symlinkSync(path.join(root, 'src'), linked, 'dir'); } catch { hasLink = false; }
+    if (!hasLink) {
+        console.log('  (skipped: this account cannot make a symbolic link)');
+    } else {
+        const editorClient = new StdioClient(clangd, [`--compile-commands-dir=${out}`, '--log=error'], root);
+        await editorClient.start(root);
+        const unsaved = `/* unsaved */\n/* unsaved */\n${fs.readFileSync(path.join(root, 'src', 'led.c'), 'utf8')}`;
+        const editor = [{ path: path.join(linked, 'led.c'), ...editorClient.openWith(path.join(linked, 'led.c'), unsaved) }];
+        const known = new Map();
+        const documentOf = (file) => editor[openDocumentIndex(file, editor.map((document) => document.path), known)];
+        const inEditor = new SourceBrowseHandler({
+            ...host,
+            clangdExtension: () => ({ isActive: true, version: 'stdio', exports: { getApi: () => ({ languageClient: editorClient }) }, activate: async () => undefined }),
+            openDocument: async (file) => {
+                const document = documentOf(file);
+                return document ? { uri: document.uri, languageId: document.languageId, text: document.text } : editorClient.open(file);
+            },
+            readText: async (file) => documentOf(file)?.text ?? host.readText(file),
+        }, { timeoutMs: 30_000 });
+        const moved = text(await inEditor.handleSourceFind({ fileFullPath: 'src/led.c', line: 7, name: 'record' }));
+        check('a symbol is where the editor\'s unsaved text has it, two lines further down', /record: function/.test(moved) && /defined {4}src\/led\.c:7/.test(moved), moved);
+        const movedText = text(await inEditor.handleSourceGet({ symbol: 'record@src/led.c:7:13', what: 'definition' }));
+        check('its definition is quoted from that text, under the line numbers clangd gives', /record: defined at src\/led\.c:7-10 \(4 lines\)/.test(movedText)
+            && /7 {2}static void record\(unsigned int index\)/.test(movedText), movedText);
+        const movedReferences = text(await inEditor.handleSourceGet({ symbol: 'record@src/led.c:7:13', what: 'references' }));
+        // clangd answers from the document (lines 7 and 15) and, under the real path, from the index of the saved file (5 and 13).
+        check('its references are the ones of that text, each once, without the ones of the saved file', /2 references to record in 1 file/.test(movedReferences)
+            && /\n\s+7 {2}static void record\(unsigned int index\) {3}\(definition\)\n\s+15 {2}record\(index\);$/.test(movedReferences), movedReferences);
+        // A hierarchy carries items with the path clangd gives them, which need not be the one the document is open under.
+        /** The reply, or what the call was refused with. */
+        const answerOf = async (args) => { try { return text(await inEditor.handleSourceGet(args)); } catch (caught) { return caught; } };
+        const movedCallers = await answerOf({ symbol: 'record@src/led.c:7:13', what: 'callers', depth: 3 });
+        check('callers over three levels from that document, with its line numbers', typeof movedCallers === 'string' && /led_on@src\/led\.c:12:6/.test(movedCallers)
+            && /blink_all@src\/main\.c:3:13/.test(movedCallers) && /15 {2}record\(index\);/.test(movedCallers), String(movedCallers?.message ?? movedCallers));
+        const movedCallees = await answerOf({ symbol: 'led_on', what: 'callees' });
+        check('callees from that document, or the note that this clangd has none', typeof movedCallees === 'string'
+            && (/record@src\/led\.c:7:13/.test(movedCallees) || /does not answer callees/.test(movedCallees)), String(movedCallees?.message ?? movedCallees));
+        await editorClient.stop();
+    }
+
     console.log('refusals');
     const refusal = async (change) => {
         const other = new SourceBrowseHandler({ ...host, ...change }, { timeoutMs: 5_000 });
@@ -385,10 +528,33 @@ async function main() {
     fs.rmSync(root, { recursive: true, force: true });
 }
 
-main().then(() => {
+// A run that ends without its summary has checked nothing it can vouch for: a promise that never settles lets Node
+// end with exit code 0 once nothing else keeps it alive. Such an end is turned into a failure here.
+process.on('exit', (code) => {
+    if (!verdict && code === 0) {
+        console.error(`\nsource-clangd.js ended before its summary, after ${passes + failures} check(s): no verdict, so this is a failure.`);
+        process.exitCode = 1;
+    }
+});
+// Nor does the run wait for ever; the timer alone does not keep the process alive.
+setTimeout(() => {
+    console.error(`\nsource-clangd.js did not finish within ${RUN_MS / 60_000} minutes, after ${passes + failures} check(s).`);
+    process.exit(1);
+}, RUN_MS).unref();
+
+main().then((outcome) => {
+    verdict = true;
+    if (outcome === 'skipped') {
+        process.exit(0);
+    }
+    if (failures === 0 && passes === 0) {
+        console.log('\nNO CHECK RAN');
+        process.exit(1);
+    }
     console.log(failures === 0 ? `\nALL CHECKS PASSED (${passes})` : `\n${failures} CHECK(S) FAILED, ${passes} passed`);
     process.exit(failures === 0 ? 0 : 1);
 }, (caught) => {
-    console.error(caught);
+    verdict = true;
+    console.error(caught instanceof Error ? `\nFAILED: ${caught.message}` : caught);
     process.exit(1);
 });

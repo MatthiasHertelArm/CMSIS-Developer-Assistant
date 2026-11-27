@@ -116,6 +116,30 @@ suite('Source browsing: the handler', () => {
         assert.match(one, /helper: function\n[\s\S]*defined {4}src\/main\.c:3\n/);
     });
 
+    test('a qualified name with a file is the symbol of that scope, not the first of the name in the file', async () => {
+        // The outline of the source file writes both as the server does: Inch::scale, then Mile::scale.
+        const defined = await find({ name: 'Mile::scale', fileFullPath: 'src/shape.cpp' });
+        assert.match(defined, /\nscale: static-method in Mile\n[\s\S]*\n {2}defined {4}src\/shape\.cpp:6\n {2}declared {3}src\/shape\.hpp:10\n/);
+        // The header has no outline entry for them here: the places in its text are asked about, and the first is Inch's.
+        const declared = await find({ name: 'Mile::scale', fileFullPath: 'src/shape.hpp' });
+        assert.match(declared, /\nscale: static-method in Mile\n[\s\S]*\n {2}defined {4}src\/shape\.cpp:6\n/);
+        assert.match(await find({ name: 'Inch::scale', fileFullPath: 'src/shape.cpp' }), /\nscale: static-method in Inch\n[\s\S]*\n {2}defined {4}src\/shape\.cpp:5\n/);
+        assert.match(await find({ name: 'scale', fileFullPath: 'src/shape.cpp' }), /\nscale: static-method in Inch\n/, 'a plain name is the first one of the file, as before');
+        const other = await refusal(find({ name: 'Yard::scale', fileFullPath: 'src/shape.hpp' }));
+        assert.strictEqual(other.code, 'INVALID_ARGUMENT');
+        assert.match(other.message, /'Yard::scale' does not stand in src\/shape\.hpp: where 'scale' stands there, it is the name of another scope\./);
+        const absent = await refusal(find({ name: 'Mile::nothing', fileFullPath: 'src/shape.hpp' }));
+        assert.match(absent.message, /'nothing' does not stand in src\/shape\.hpp\./);
+    });
+
+    test('a qualified name the index does not have is found from a use of that scope, not from the first use of the name', async () => {
+        const text = await find({ name: 'Mile::scale' });
+        assert.match(text, /\nscale: static-method in Mile\n[\s\S]*\n {2}defined {4}src\/shape\.cpp:6\n/);
+        assert.match(text, /\n {2}found {6}from its use at src\/shape\.cpp:6 \(not in the index by name\)\n/);
+        assert.match(await find({ name: 'Yard::scale' }), /No symbol named 'Yard::scale'/, 'a use in another scope is not the symbol');
+        assert.match(await find({ name: 'scale' }), /\nscale: static-method in Inch\n/, 'a plain name is the first use, as before');
+    });
+
     test('a name in another case is found when no symbol has it as written', async () => {
         assert.match(await find({ name: 'LED_ON' }), /led_on: function/);
     });
@@ -242,6 +266,16 @@ suite('Source browsing: the handler', () => {
         assert.match(await get({ symbol: id, what: 'definition' }), /record: defined at src\/led\.c:6-9 \(4 lines\)/);
         const gone = await get({ symbol: 'nothing@src/led.c:5:13', what: 'references' });
         assert.match(gone, /The id nothing@src\/led\.c:5:13 no longer names a place where 'nothing' stands\.\nNo symbol named 'nothing'/);
+    });
+
+    test('an id answers only where its name stands as a whole name, not where a longer name begins with it', async () => {
+        // The id of a function `led` at the place where `led_on` stands now, as after a rename of the function.
+        const stale = 'led@src/led.c:10:6';
+        const text = await get({ symbol: stale, what: 'definition' });
+        assert.ok(!text.includes('led_on: defined'), 'the symbol that stands there now is another one');
+        assert.match(text, /The id led@src\/led\.c:10:6 no longer names a place where 'led' stands\.\nNo symbol named 'led'/);
+        // The same place under its own name still answers.
+        assert.match(await get({ symbol: 'led_on@src/led.c:10:6', what: 'definition' }), /led_on: defined at src\/led\.c:10-15/);
     });
 
     test('a long answer ends within the budget and says what it left out', async () => {
