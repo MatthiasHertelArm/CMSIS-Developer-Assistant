@@ -33,7 +33,7 @@ All three are previews of the 2.10.0 cycle (odd minor version, pre-release VSIX)
 
 ## Release 2.9.5: source browsing
 
-Decided 2026-11-22: the preview after 2.9.4 carries the proposal below, and it lives on the branch `release/2.9.5`, which is kept on top of `release/2.9.4` until both are merged. With it comes a rule: an experimental feature is off by default, and what is on by default is not called experimental, so the documentation, build-artefact and knowledge groups lose the label. Phases 0 to 4 are implemented on the branch (2026-11-23); the checks on Windows and Linux and with a multi-project solution are open.
+Decided 2026-11-22: the preview after 2.9.4 carries the proposal below, and it lives on the branch `release/2.9.5`, which was kept on top of `release/2.9.4` until that branch was merged into it on 2026-11-25; `release/2.9.4` no longer exists. With it comes a rule: an experimental feature is off by default, and what is on by default is not called experimental, so the documentation, build-artefact and knowledge groups lose the label. Phases 0 to 4 are implemented on the branch (2026-11-23); the checks on Windows and Linux and with a multi-project solution are open.
 
 | Proposal (file number) | Title | Size | Depends on | Decisions |
 |---|---|---|---|---|
