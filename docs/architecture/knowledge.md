@@ -86,6 +86,21 @@ pack a csolution names with `path:` outside the pack root
   with the file as body, referenced by their procedure. `knowledge_get` on a
   procedure lists them by the path its text uses, and returns one by its id
   (`KnowledgeIndex.assetsOf`). They are not in the search index.
+- **A read link is a pointer, not a statement.** A core index can hold
+  edges that no unit states: a model read them out of the text of a unit,
+  and the knowledge base stores them under relation names of their own
+  (`READ_RELATIONS` in `store.ts`: `details`, `builds_on`, `see_also`,
+  `about`, `example`, `uses`), each with its quote in the edge's `qual`.
+  They give a section of a manual, which states no relation, a way on to
+  other units and to the entities it is about; nobody reviewed them. So a
+  read link never acts like a stated relation. The search reads none of
+  them: a unit replaces the unit it `refines`, and the knowledge base
+  measured that `details` links under that name take hit@5 of its golden
+  set from 0.94 to 0.70. And `neighbours()` sorts them after the stated
+  relations, so that where `knowledge_expand` and the browser cut a list,
+  no stated relation makes room for a read link; the header of a cut list
+  with read links says that order. An index without read links (an older
+  core index, a pack's, the workspace's) gives the lists it gave before.
 - **A pack's units stay with the pack.** A unit a pack ships is scoped to
   the pack by its `scoped_to` edge, and when its index was built without
   those edges, by the index it comes from: `packScopeOf` reads the pack from

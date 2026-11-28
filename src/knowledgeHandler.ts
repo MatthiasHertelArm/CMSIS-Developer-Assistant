@@ -33,7 +33,7 @@ import {
     contextEntities, DEFAULT_RESULTS, isIncomplete, knownMessages, ProjectFacts, searchKnowledge, SearchHit, tokensOf,
 } from './core/knowledge/search';
 import { discoverIndexes, PackFolder } from './core/knowledge/packIndexes';
-import { KnowledgeNode, KnowledgeReader, KnowledgeSet, Neighbour } from './core/knowledge/store';
+import { KnowledgeNode, KnowledgeReader, KnowledgeSet, Neighbour, READ_RELATIONS } from './core/knowledge/store';
 import type { PackDocsLog } from './core/packDocs/host';
 import { JsonObject, JsonValue, ToolError, ToolText } from './core/toolResult';
 import { runTool } from './core/toolRun';
@@ -222,7 +222,10 @@ export class KnowledgeHandler {
             if (total === 0) {
                 lines.push(relation ? `No ${relation} relation.` : 'No relations.');
             } else {
-                lines.push(`${total} relation${total === 1 ? '' : 's'}${relation ? ` of kind ${relation}` : ''}${total > neighbours.length ? `, the first ${neighbours.length} shown, knowledge units first` : ''}:`);
+                // A read link among the lines means that every stated relation is shown: they come first.
+                const order = !relation && neighbours.some((neighbour) => READ_RELATIONS.includes(neighbour.relation))
+                    ? 'stated relations before links read from the texts, knowledge units first in each' : 'knowledge units first';
+                lines.push(`${total} relation${total === 1 ? '' : 's'}${relation ? ` of kind ${relation}` : ''}${total > neighbours.length ? `, the first ${neighbours.length} shown, ${order}` : ''}:`);
                 lines.push(...neighbours.map(neighbourLine));
                 if (total > neighbours.length) {
                     lines.push(`${total - neighbours.length} more are not shown; pass relation to narrow.`);

@@ -43,6 +43,17 @@ export const PART_RELATION = 'has_part';
 const ANCESTOR_RELATIONS = ['part_of', 'has_core'];
 const ANCESTOR_DEPTH = 6;
 /**
+ * The relations of a read link: an edge that no unit states. A model read
+ * it out of the text of a unit, and the edge's `qual` holds the quote. A
+ * read link is a pointer and never acts like a stated relation: the search
+ * reads none of these names, and `neighbours()` lists them after the
+ * stated relations. An older core index, a pack's index and the workspace
+ * index have none.
+ */
+export const READ_RELATIONS: readonly string[] = ['details', 'builds_on', 'see_also', 'about', 'example', 'uses'];
+/** The names above as an SQL list; they are fixed words, so no value of an index reaches the statement. */
+const READ_RELATIONS_SQL = READ_RELATIONS.map((name) => `'${name}'`).join(', ');
+/**
  * Words of a question that say nothing about the subject. With any word
  * allowed to match, they lift short units that happen to hold many of them.
  * `no` and `not` stay: they carry the meaning of an error message.
@@ -461,8 +472,10 @@ export class KnowledgeIndex implements KnowledgeReader {
     }
 
     /**
-     * One hop from `id`, knowledge units before entities, at most `limit`
-     * of them; `total` counts all.
+     * One hop from `id`, at most `limit` of them; `total` counts all. Stated
+     * relations come before read links, so that a read link never takes
+     * the place of a stated one among the first `limit`; within each,
+     * knowledge units before entities.
      */
     neighbours(id: string, relation: string | undefined, limit: number): { neighbours: Neighbour[]; total: number } {
         const where = `(e.src = ?1 OR e.dst = ?1)${relation === undefined ? '' : ' AND e.rel = ?2'}`;
@@ -472,7 +485,8 @@ export class KnowledgeIndex implements KnowledgeReader {
             `SELECT e.rel AS rel, e.src AS src, e.dst AS dst, n.kind AS kind, n.type AS type, n.title AS title, n.summary AS summary
              FROM edges e LEFT JOIN nodes n ON n.id = CASE WHEN e.src = ?1 THEN e.dst ELSE e.src END
              WHERE ${where}
-             ORDER BY CASE WHEN n.kind = 'knowledge' THEN 0 ELSE 1 END, e.rel, n.id
+             ORDER BY CASE WHEN e.rel IN (${READ_RELATIONS_SQL}) THEN 1 ELSE 0 END,
+                 CASE WHEN n.kind = 'knowledge' THEN 0 ELSE 1 END, e.rel, n.id
              LIMIT ${Math.max(1, Math.floor(limit))}`).all(...args);
         const neighbours = rows.map((row): Neighbour => {
             const outgoing = text(row.src) === id;
@@ -707,8 +721,11 @@ class MemberView implements KnowledgeReader {
         const parts = this.members.map((member) => member.index.neighbours(id, relation, limit));
         const total = parts.reduce((sum, part) => sum + part.total, 0);
         const all = parts.flatMap((part) => part.neighbours);
+        // The order of one index, over the lists of all: stated relations before read links, then units before entities.
+        const read = (n: Neighbour): number => (READ_RELATIONS.includes(n.relation) ? 1 : 0);
         const rank = (n: Neighbour): number => (n.kind === 'knowledge' ? 0 : 1);
-        const neighbours = all.sort((a, b) => rank(a) - rank(b) || a.relation.localeCompare(b.relation) || a.id.localeCompare(b.id)).slice(0, limit);
+        const neighbours = all.sort((a, b) => read(a) - read(b) || rank(a) - rank(b)
+            || a.relation.localeCompare(b.relation) || a.id.localeCompare(b.id)).slice(0, limit);
         return { neighbours, total };
     }
 }

@@ -30,7 +30,7 @@ import { componentsOf, packsOf } from '../core/knowledge/projectFacts';
 import { appliesIn, contextEntities, inScope, isIncomplete, knownMessages, messageLines, ProjectFacts, searchKnowledge, sectionOf, unitsNamed } from '../core/knowledge/search';
 import { detailOf, graphAround, overviewOf, renderMarkdown, TYPE_ORDER, unitRows } from '../core/knowledge/browse';
 import { discoverIndexes, installedPackIndexes, localRepositoryIndexes, workspaceIndexes } from '../core/knowledge/packIndexes';
-import { interleaveByRank, KnowledgeIndex, KnowledgeSet, packScopeOf, safeSymptomPattern } from '../core/knowledge/store';
+import { interleaveByRank, KnowledgeIndex, KnowledgeSet, packScopeOf, READ_RELATIONS, safeSymptomPattern } from '../core/knowledge/store';
 import { isKnowledgeOp, isKnownOp, isPackDocsDocOp, isPackDocsOp, KNOWLEDGE_OPS } from '../core/opTable';
 import { composeInstructions } from '../core/serverInstructions';
 import { silentLog } from '../core/packDocs/host';
@@ -1087,6 +1087,128 @@ suite('knowledge tools', () => {
             facts = { board: 'Acme::mini-board', packs: ['Acme::Mini_BSP'], compiler: 'GCC' };
             assert.deepStrictEqual(await live.knownMessageLines([LOCKED]), known);
             live.dispose();
+        });
+    });
+
+    suite('read links', () => {
+        let readFile: string;
+        let packFile: string;
+
+        /** An index of units, entities and edges; an edge with a quote is a read link with its `qual`. */
+        function writeEdgeIndex(file: string, units: [id: string, type: string][], entities: [id: string, type: string][],
+            edges: [src: string, relation: string, dst: string, quote?: string][]): void {
+            const db = new DatabaseSync(file);
+            db.exec(`
+                BEGIN;
+                CREATE TABLE nodes(id TEXT PRIMARY KEY, kind TEXT, type TEXT, domain TEXT, title TEXT, summary TEXT, body TEXT, meta JSON);
+                CREATE TABLE edges(src TEXT, rel TEXT, dst TEXT, qual JSON, PRIMARY KEY(src, rel, dst));
+                CREATE VIRTUAL TABLE nodes_fts USING fts5(id UNINDEXED, title, summary, body, symptoms, triggers, tokenize='porter unicode61');
+                CREATE TABLE info(key TEXT PRIMARY KEY, value TEXT);
+            `);
+            const node = db.prepare('INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?)');
+            for (const [id, type] of units) {
+                node.run(id, 'knowledge', type, null, `Unit ${id}`, '', 'text', '{}');
+            }
+            for (const [id, type] of entities) {
+                node.run(id, 'entity', type, null, id.slice(id.indexOf(':') + 1), null, null, '{}');
+            }
+            const edge = db.prepare('INSERT INTO edges VALUES(?,?,?,?)');
+            for (const [src, relation, dst, quote] of edges) {
+                edge.run(src, relation, dst, quote === undefined ? null : JSON.stringify({ quote }));
+            }
+            db.exec('COMMIT');
+            db.close();
+        }
+
+        const about = Array.from({ length: 41 }, (_, i) => `rl-about-${String(i).padStart(2, '0')}`);
+        const lineOf = (neighbour: { direction: string; relation: string; id: string }): string =>
+            (neighbour.direction === 'out' ? `${neighbour.relation} → ${neighbour.id}` : `← ${neighbour.relation} ${neighbour.id}`);
+
+        suiteSetup(() => {
+            // `device:RL0` has a stated relation from a unit, one to an entity, and 41 `about` links that units gave.
+            readFile = path.join(dir, 'read-links.db');
+            writeEdgeIndex(readFile, [['rl-stated', 'rule'], ...about.map((id): [string, string] => [id, 'concept'])],
+                [['device:RL0', 'device'], ['pack:RL::Pack', 'pack']],
+                [['rl-stated', 'applies_to', 'device:RL0'], ['device:RL0', 'part_of', 'pack:RL::Pack'],
+                    ...about.map((id): [string, string, string, string] => [id, 'about', 'device:RL0', 'the RL0 device'])]);
+            // A second index, as a pack ships it, with one stated relation and one read link of the same device.
+            packFile = path.join(dir, 'read-links-pack.db');
+            writeEdgeIndex(packFile, [['rl-pack-rule', 'rule'], ['rl-pack-note', 'concept']], [],
+                [['rl-pack-rule', 'constrains', 'device:RL0'], ['rl-pack-note', 'about', 'device:RL0', 'RL0 in this pack']]);
+        });
+
+        test('the six relations of a read link, and none of them is a relation that the search or the scope reads', () => {
+            assert.deepStrictEqual([...READ_RELATIONS], ['details', 'builds_on', 'see_also', 'about', 'example', 'uses']);
+            // The relations that store.ts reads by name: a read link under one of them would replace a hit, scope a unit or ship a file.
+            for (const stated of ['refines', 'applies_to', 'scoped_to', 'part_of', 'has_core', 'mounted_on', 'has_part', 'references']) {
+                assert.ok(!READ_RELATIONS.includes(stated), stated);
+            }
+        });
+
+        test('one index lists the stated relations before the read links, a unit before an entity in each', () => {
+            const one = new KnowledgeIndex(readFile);
+            try {
+                const { neighbours, total } = one.neighbours('device:RL0', undefined, 40);
+                assert.strictEqual(total, 43);
+                assert.deepStrictEqual(neighbours.map(lineOf),
+                    ['← applies_to rl-stated', 'part_of → pack:RL::Pack', ...about.slice(0, 38).map((id) => `← about ${id}`)]);
+                // One relation alone keeps its order, by id.
+                const only = one.neighbours('device:RL0', 'about', 40);
+                assert.strictEqual(only.total, 41);
+                assert.deepStrictEqual(only.neighbours.map(lineOf), about.slice(0, 40).map((id) => `← about ${id}`));
+                // Seen from a unit, its one read link is there as before.
+                assert.deepStrictEqual(one.neighbours('rl-about-07', undefined, 40).neighbours.map(lineOf), ['about → device:RL0']);
+            } finally {
+                one.close();
+            }
+        });
+
+        test('a set keeps that order over its indexes: no read link of one index stands before a stated relation of another', () => {
+            const alone = new KnowledgeSet([{ label: 'base', file: readFile }]);
+            const both = new KnowledgeSet([{ label: 'base', file: readFile }, { label: 'RL::Pack@1.0.0', file: packFile }]);
+            try {
+                assert.deepStrictEqual(alone.neighbours('device:RL0', undefined, 40).neighbours.map(lineOf),
+                    ['← applies_to rl-stated', 'part_of → pack:RL::Pack', ...about.slice(0, 38).map((id) => `← about ${id}`)]);
+                const { neighbours, total } = both.neighbours('device:RL0', undefined, 40);
+                assert.strictEqual(total, 45);
+                assert.deepStrictEqual(neighbours.map(lineOf),
+                    ['← applies_to rl-stated', '← constrains rl-pack-rule', 'part_of → pack:RL::Pack', ...about.slice(0, 37).map((id) => `← about ${id}`)]);
+                // A smaller limit than the stated relations: the read links have no line.
+                assert.deepStrictEqual(both.neighbours('device:RL0', undefined, 2).neighbours.map(lineOf), ['← applies_to rl-stated', '← constrains rl-pack-rule']);
+            } finally {
+                alone.close();
+                both.close();
+            }
+        });
+
+        test('knowledge_expand names the order when read links are among its lines, and the browser gets the same order', async () => {
+            const handler = new KnowledgeHandler({
+                indexPath: () => readFile, includeIncomplete: () => false, packRoot: async () => undefined,
+                workspaceFolders: () => [], projectFacts: async () => ({ note: 'no folder is open' }), log: silentLog,
+            }, { timeoutMs: 5_000 });
+            try {
+                const text = textOf(await handler.handleKnowledgeExpand({ id: 'device:RL0' }));
+                assert.ok(text.startsWith('device:RL0 · device · RL0\n'
+                    + '43 relations, the first 40 shown, stated relations before links read from the texts, knowledge units first in each:\n'
+                    + '  ← applies_to rl-stated · rule · Unit rl-stated\n  part_of → pack:RL::Pack · pack · RL::Pack\n  ← about rl-about-00 · concept · Unit rl-about-00\n'), text);
+                assert.ok(text.endsWith('\n  ← about rl-about-37 · concept · Unit rl-about-37\n3 more are not shown; pass relation to narrow.'), text);
+                // One relation, or a list that is not cut, needs no word on the order.
+                assert.match(textOf(await handler.handleKnowledgeExpand({ id: 'device:RL0', relation: 'about' })),
+                    /^device:RL0 · device · RL0\n41 relations of kind about, the first 40 shown, knowledge units first:\n {2}← about rl-about-00 /);
+                assert.match(textOf(await handler.handleKnowledgeExpand({ id: 'rl-about-07' })), /\n1 relation:\n {2}about → device:RL0 · device · RL0$/);
+            } finally {
+                handler.dispose();
+            }
+            const one = new KnowledgeIndex(readFile);
+            try {
+                const detail = detailOf(one, 'device:RL0');
+                assert.deepStrictEqual(detail?.relations.slice(0, 3).map((relation) => relation.relation), ['applies_to', 'part_of', 'about']);
+                const graph = graphAround(one, 'device:RL0', 1);
+                assert.ok(graph && graph.hidden > 0 && ['rl-stated', 'pack:RL::Pack'].every((id) => graph.nodes.some((node) => node.id === id)),
+                    'the graph draws the stated relations of a node that has more relations than it draws');
+            } finally {
+                one.close();
+            }
         });
     });
 
