@@ -196,8 +196,8 @@ The CMSIS procedures, rules, concepts and the causes and fixes of tool messages,
 | Tool | Description |
 |------|-------------|
 | `knowledge_search` | Searches the index by summaries, filtered by the active target; an exact error text can find its troubleshooting unit. Returns ids and summaries only. Units without a recorded cause or other substantive text are omitted by default; the reply says when an exact message is known but has no cause or fix yet. |
-| `knowledge_get` | The full unit of an id, never clipped, and the files it ships (templates, scripts). |
-| `knowledge_expand` | One hop from a unit or entity: what it requires, refines, constrains, produces, consumes, references or applies to. |
+| `knowledge_get` | The full unit of an id, never clipped, and the files it ships (templates, scripts). A unit that has read links says so, with the count for each relation. |
+| `knowledge_expand` | One hop from a unit or entity: what it requires, refines, constrains, produces, consumes, references, runs or applies to (`applies_to`); and the links read from the texts: `details` (the general text it details), `builds_on`, `uses` (the tool it tells you to run), `about` (the board, device, pack, API or tool it is about), `see_also`, `example`. No unit states a read link: a model read it out of the text, and a quote from the text backs it. The stated relations are listed first. A list of more than 40 names every relation with its count; with `relation`, a read link shows its quote. |
 
 ### Source browsing (experimental, off by default — `cmsis-developer-assistant.sourceBrowsing.enabled`)
 
