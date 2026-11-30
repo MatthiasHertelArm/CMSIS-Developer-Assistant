@@ -55,7 +55,8 @@ export function registerKnowledgeTools(mcpServer: McpServer, dispatch: PackDocsD
     }, async (args) => reply(await dispatch('handleKnowledgeGet', args)));
 
     mcpServer.registerTool('knowledge_expand', {
-        description: 'One hop from a knowledge unit or entity: what it requires, refines, constrains, produces, consumes, references or applies to.',
+        description: 'One hop from a knowledge unit or entity: what it requires, refines, constrains, produces, consumes, references, runs or ' +
+            'applies_to; and the links read from the texts: details, builds_on, uses, about, see_also, example.',
         annotations: readOnly,
         inputSchema: {
             id: z.string(),

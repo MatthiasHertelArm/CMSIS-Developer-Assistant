@@ -71,7 +71,7 @@ import { CMSIS_DEBUGGER_TYPE, passthroughCommand } from './core/gdbDialect';
 import { findGdbPortHolder, gdbPortRefusal, type PortClaimingWindow } from './core/gdbPortGuard';
 import type { GdbPortReservations, GdbPortReservation } from './core/gdbPortReservations';
 import { configurationGdbPort, folderLaunchConfiguration, isFvpSession } from './core/gdbServerPorts';
-import { coreVerdict, isLockedUp, LOCKUP_NOTE, silentCoreText, wedgeHint } from './core/probeWedge';
+import { coreVerdict, isLockedUp, silentCoreText, wedgeHint } from './core/probeWedge';
 import { renderResetOutcome } from './core/resetAssist';
 import { lookupAddress, matchName, parseAddress, renderAddressHit, renderPeripheral, renderPeripheralList, renderRegister } from './core/svdLookup';
 import { programmingNote, serialSessionLine } from './core/serialText';
@@ -142,15 +142,15 @@ interface BreakpointRequest { fileFullPath: string; line?: number; condition?: s
 interface LogpointRequest { fileFullPath: string; line: number; logMessage: string; condition?: string }
 interface SourceLine { fileFullPath: string; line: number }
 interface ScopeRequest { scope?: VariableScope; timeoutMs?: number }
-interface ValuesRequest { scope?: VariableScope; variableNames?: string[]; timeoutMs?: number }
+/** `frameId` reads the frame with that id (from get_call_stack) instead of the focused one. */
+interface ValuesRequest { frameId?: number; scope?: VariableScope; variableNames?: string[]; timeoutMs?: number }
 interface ExpressionRequest { expression: string; depth?: number; timeoutMs?: number }
 interface MemoryRequest { address: string; length: number; format?: 'hex' | 'ascii' | 'both'; timeoutMs?: number }
 interface PeripheralReadRequest { peripheral: string; register?: string; timeoutMs?: number }
 interface DiagnoseRequest { levels?: number; timeoutMs?: number }
-interface PeripheralLookup { name?: string; address?: string; filter?: string; svdFile?: string; pname?: string; timeoutMs?: number }
-interface RegisterLookup { peripheral: string; register: string; svdFile?: string; pname?: string; timeoutMs?: number }
+/** `register` with `name` asks for that one register of the peripheral. */
+interface PeripheralLookup { name?: string; register?: string; address?: string; filter?: string; svdFile?: string; pname?: string; timeoutMs?: number }
 interface StackRequest { threadId?: number; levels?: number; timeoutMs?: number }
-interface FrameValuesRequest { frameId: number; scope?: VariableScope; variableNames?: string[]; timeoutMs?: number }
 interface CmsisRequest {
     action: CmsisAction; target?: string; timeoutMs?: number; path?: string; client?: string;
     /** install_pack: the Vendor::Name@version to install. */
@@ -188,17 +188,14 @@ export interface IDebuggingHandler {
     handleReadCoreRegisters(args?: TimeoutArg): Answer;
     handleReadCycleCounter(args?: TimeoutArg): Answer;
     handleReadPeripheralRegister(args: PeripheralReadRequest): Answer;
-    handleGetFaultInfo(args?: TimeoutArg): Answer;
     handleDiagnoseFault(args?: DiagnoseRequest): Answer;
     handleLookupPeripheral(args?: PeripheralLookup): Answer;
-    handleLookupRegister(args: RegisterLookup): Answer;
     handleGetDeviceInfo(): Answer;
     handleCheckTargetConnection(): Answer;
     handleGetSessionStatus(): Answer;
     handleGetRecentProblems(args?: ProblemsRequest): Answer;
     handleGetCallStack(args: StackRequest): Answer;
     handleGetThreads(args?: TimeoutArg): Answer;
-    handleGetFrameVariables(args: FrameValuesRequest): Answer;
     handleCmsisCommand(args: CmsisRequest): Answer;
     handleCmsisQuery(args: CatalogQuery): Answer;
     handleFlash(args: FlashRequest): Answer;
@@ -276,6 +273,9 @@ const NO_FOCUSED_FRAME_HINT = 'Call wait_for_stop, which returns once the target
 const SESSION_ENDED_HINT = 'Call get_session_status to confirm; to debug again, start a session with '
     + 'cmsis_action load_and_debug (CMSIS projects) or start_debugging.';
 const NO_SCOPES_HERE = 'The debug adapter reports no variable scopes at the current execution point.';
+/** `lookup_peripheral` given a register without its peripheral. */
+const REGISTER_NEEDS_NAME = 'register needs name, the peripheral it belongs to: lookup_peripheral { name: \'RCC\', register: \'APB1ENR\' }. '
+    + 'address alone finds the register at an address.';
 const NO_EVALUATION_RESULT = 'The debug adapter returned no result for this expression.';
 const START_REFUSED = 'The debug session did not start. Make sure the debugger extension for this kind of file is installed.';
 const NO_BREAKPOINTS = 'The breakpoint list is empty.';
@@ -1858,6 +1858,10 @@ export class DebuggingHandler
     handleGetVariables(args: ValuesRequest): Answer {
         return this.fence('get_variables_values', args.timeoutMs, 'error', async () => {
             await this.requireStoppedTarget('read variables');
+            const frameId = args.frameId;
+            if (frameId !== undefined) {
+                return this.frameVariables({ ...args, frameId });
+            }
             const { scopes, widened, skipped } = await this.focusedScopes(args.scope ?? 'all', args.timeoutMs);
             if (scopes.length === 0) {
                 return noteSkippedScopes(NO_SCOPES_HERE, skipped);
@@ -1882,28 +1886,25 @@ export class DebuggingHandler
         });
     }
 
-    /** Any frame by id: no focused-frame check and no widening of `global`. */
-    handleGetFrameVariables(args: FrameValuesRequest): Answer {
-        return this.fence('get_frame_variables', args.timeoutMs, 'error', async () => {
-            await this.requireStoppedTarget('get frame variables');
-            const reply: VariablesReply = await this.dbg.getVariablesForFrame(args.frameId, args.scope ?? 'all', args.timeoutMs);
-            const scopes = reply?.scopes;
-            if (!Array.isArray(scopes) || scopes.length === 0) {
-                return noteSkippedScopes(`No variable scopes available for frameId=${args.frameId}.`, reply?.skipped ?? []);
-            }
-            const names = requestedNames(args.variableNames);
-            const picked = narrowScopes(scopes, names);
-            const unread = unreadScopes(reply?.skipped ?? [], names, picked.missing);
-            if (names && picked.scopes.length === 0) {
-                return noteSkippedScopes(`None of the requested variables are in scope at frameId=${args.frameId}: ${names.join(', ')}.`, unread);
-            }
-            const listing = renderScopes(picked.scopes, {
-                header: `Variables for frameId=${args.frameId}`,
-                redact: this.variableRedactor(),
-                limits: names ? undefined : DEFAULT_LISTING_LIMITS,
-            });
-            return noteSkippedScopes(listing + formatMissingNames(picked.missing), unread);
+    /** `get_variables_values` with a `frameId`: any frame by id, with no focused-frame check and no widening of `global`. */
+    private async frameVariables(args: ValuesRequest & { frameId: number }): Promise<string> {
+        const reply: VariablesReply = await this.dbg.getVariablesForFrame(args.frameId, args.scope ?? 'all', args.timeoutMs);
+        const scopes = reply?.scopes;
+        if (!Array.isArray(scopes) || scopes.length === 0) {
+            return noteSkippedScopes(`No variable scopes available for frameId=${args.frameId}.`, reply?.skipped ?? []);
+        }
+        const names = requestedNames(args.variableNames);
+        const picked = narrowScopes(scopes, names);
+        const unread = unreadScopes(reply?.skipped ?? [], names, picked.missing);
+        if (names && picked.scopes.length === 0) {
+            return noteSkippedScopes(`None of the requested variables are in scope at frameId=${args.frameId}: ${names.join(', ')}.`, unread);
+        }
+        const listing = renderScopes(picked.scopes, {
+            header: `Variables for frameId=${args.frameId}`,
+            redact: this.variableRedactor(),
+            limits: names ? undefined : DEFAULT_LISTING_LIMITS,
         });
+        return noteSkippedScopes(listing + formatMissingNames(picked.missing), unread);
     }
 
     /**
@@ -2022,15 +2023,6 @@ export class DebuggingHandler
         return this.fence('read_peripheral_register', args.timeoutMs, 'error', async () => {
             await this.requireStoppedTarget('read peripheral register');
             return this.dbg.readPeripheralRegister(args.peripheral, args.register, args.timeoutMs);
-        });
-    }
-
-    /** The decoded fault registers, and a lockup note when DHCSR says so; a wedged probe is the error itself (#3). */
-    handleGetFaultInfo(args?: TimeoutArg): Answer {
-        return this.fence('get_fault_info', args?.timeoutMs, 'error', async () => {
-            await this.requireStoppedTarget('read fault info');
-            const report = await this.dbg.getFaultInfo(args?.timeoutMs);
-            return (await this.lockedUp(args?.timeoutMs)) ? `${report}\n${LOCKUP_NOTE}\n` : report;
         });
     }
 
@@ -2159,32 +2151,21 @@ export class DebuggingHandler
                     return `Peripheral '${args.name}' is not in the SVD of ${device.name}.${suggestionText(match.suggestions)}\n`
                         + 'Call lookup_peripheral without name for the full list.';
                 }
+                if (args.register) {
+                    const registerMatch = matchName(peripheral.registers.map((r) => r.name), args.register);
+                    const register = registerMatch.exact ? findRegister(peripheral, registerMatch.exact) : undefined;
+                    if (!register) {
+                        return `Register '${args.register}' is not in ${peripheral.name}.${suggestionText(registerMatch.suggestions)}\n`
+                            + `Call lookup_peripheral { name: '${peripheral.name}' } for its register map.`;
+                    }
+                    return renderRegister(peripheral, register);
+                }
                 return renderPeripheral(peripheral, { filter: args.filter });
             }
+            if (args?.register) {
+                return REGISTER_NEEDS_NAME;
+            }
             return renderPeripheralList(device, { filter: args?.filter });
-        });
-    }
-
-    handleLookupRegister(args: RegisterLookup): Answer {
-        return this.fence('lookup_register', args.timeoutMs, 'error', async () => {
-            const loaded = await loadSvdForLookup({ svdFile: args.svdFile, pname: args.pname, session: this.dbg.getActiveSession() });
-            if (!loaded.device) {
-                return missingSvdText(loaded.tried);
-            }
-            const device = loaded.device;
-            const peripheralMatch = matchName(listPeripheralNames(device), args.peripheral ?? '');
-            const peripheral = peripheralMatch.exact ? findPeripheral(device, peripheralMatch.exact) : undefined;
-            if (!peripheral) {
-                return `Peripheral '${args.peripheral}' is not in the SVD of ${device.name}.${suggestionText(peripheralMatch.suggestions)}\n`
-                    + 'Call lookup_peripheral without name for the full list.';
-            }
-            const registerMatch = matchName(peripheral.registers.map((r) => r.name), args.register ?? '');
-            const register = registerMatch.exact ? findRegister(peripheral, registerMatch.exact) : undefined;
-            if (!register) {
-                return `Register '${args.register}' is not in ${peripheral.name}.${suggestionText(registerMatch.suggestions)}\n`
-                    + `Call lookup_peripheral { name: '${peripheral.name}' } for its register map.`;
-            }
-            return renderRegister(peripheral, register);
         });
     }
 

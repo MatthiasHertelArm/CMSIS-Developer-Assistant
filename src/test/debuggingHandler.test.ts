@@ -309,7 +309,6 @@ class ScriptedExecutor {
     };
     readCycleCounter: IDebuggingExecutor['readCycleCounter'] = async () => ({ cycles: 0, enabledNow: false, present: true });
     readPeripheralRegister: IDebuggingExecutor['readPeripheralRegister'] = async () => 'peripheral text';
-    getFaultInfo: IDebuggingExecutor['getFaultInfo'] = async () => 'fault text';
     readFaultRegisters: IDebuggingExecutor['readFaultRegisters'] = async () =>
         ({ CFSR: 0x00008200, HFSR: 0x40000000, DFSR: 0, MMFAR: 0, BFAR: 0x60000000, AFSR: 0 });
     readExceptionFrame: IDebuggingExecutor['readExceptionFrame'] = async (sp, ms) => {
@@ -923,13 +922,13 @@ suite('DebuggingHandler', () => {
             x.stopped = false;
             x.sessionStatus = status('unresponsive');
             x.activeSession = { configuration: { request: 'attach' } };
-            const attached = await refusalOf(handlerFor(x).handleGetFaultInfo(), 'PROBE_WEDGED');
-            assert.ok(attached.hint?.includes('cmsis_action detach, then cmsis_action attach reconnects without a reset (pyOCD lets the target run while detached and halts it on attach); then get_fault_info.'),
+            const attached = await refusalOf(handlerFor(x).handleDiagnoseFault(), 'PROBE_WEDGED');
+            assert.ok(attached.hint?.includes('cmsis_action detach, then cmsis_action attach reconnects without a reset (pyOCD lets the target run while detached and halts it on attach); then diagnose_fault.'),
                 attached.hint);
             x.activeSession = { configuration: { request: 'launch' } };
             const launched = await refusalOf(handlerFor(x).handleDiagnoseFault(), 'PROBE_WEDGED');
             assert.ok(launched.hint?.includes('ask the user to restart the GDB server without a reset (J-Link -nohalt -noreset, '
-                + 'pyOCD -O connect_mode=attach) — do not start one yourself — then cmsis_action attach and get_fault_info.'), launched.hint);
+                + 'pyOCD -O connect_mode=attach) — do not start one yourself — then cmsis_action attach and diagnose_fault.'), launched.hint);
             assert.ok(!launched.hint?.includes('cmsis_action detach, then'), launched.hint);
         });
     });
@@ -1825,11 +1824,11 @@ suite('DebuggingHandler', () => {
             assert.ok(some.includes('  count: 3 (int)\n') && some.endsWith(`struct members that are not top-level locals.\n${unread}\n`), some);
 
             x.getVariablesForFrame = async () => ({ scopes: localScope, skipped: ['Registers'] });
-            assert.strictEqual(await textAnswer(h.handleGetFrameVariables({ frameId: 12 })),
+            assert.strictEqual(await textAnswer(h.handleGetVariables({ frameId: 12 })),
                 `Variables for frameId=12:\n==========\n\nLocal:\n  count: 3 (int)\n\n${unread}\n`);
-            assert.strictEqual(await textAnswer(h.handleGetFrameVariables({ frameId: 12, variableNames: ['xpsr'] })),
+            assert.strictEqual(await textAnswer(h.handleGetVariables({ frameId: 12, variableNames: ['xpsr'] })),
                 `None of the requested variables are in scope at frameId=12: xpsr.\n${unread}`);
-            assert.ok(!(await textAnswer(h.handleGetFrameVariables({ frameId: 12, variableNames: ['count'] }))).includes('not read here'));
+            assert.ok(!(await textAnswer(h.handleGetVariables({ frameId: 12, variableNames: ['count'] }))).includes('not read here'));
         });
 
         test('the variable tools need a focused frame and scopes', async () => {
@@ -1851,7 +1850,7 @@ suite('DebuggingHandler', () => {
             x.getVariablesForFrame = x.getVariables;
             const h = handlerFor(x, focusedOn(7));
             for (const reply of [await textAnswer(h.handleListVariableNames({})), await textAnswer(h.handleGetVariables({})),
-                await textAnswer(h.handleGetFrameVariables({ frameId: 12 }))]) {
+                await textAnswer(h.handleGetVariables({ frameId: 12 }))]) {
                 assert.ok(reply.includes('Registers: not read here'), reply);
                 assert.ok(reply.includes('read_core_registers'), reply);
             }
@@ -1913,11 +1912,11 @@ suite('DebuggingHandler', () => {
         test('frame variables use the given frame', async () => {
             const x = new ScriptedExecutor();
             const h = handlerFor(x, focusedOn(undefined));
-            assert.strictEqual(await textAnswer(h.handleGetFrameVariables({ frameId: 12 })), 'No variable scopes available for frameId=12.');
+            assert.strictEqual(await textAnswer(h.handleGetVariables({ frameId: 12 })), 'No variable scopes available for frameId=12.');
             x.getVariablesForFrame = async () => ({ scopes: localScope });
-            assert.strictEqual(await textAnswer(h.handleGetFrameVariables({ frameId: 12, variableNames: ['zz'] })),
+            assert.strictEqual(await textAnswer(h.handleGetVariables({ frameId: 12, variableNames: ['zz'] })),
                 'None of the requested variables are in scope at frameId=12: zz.');
-            assert.ok((await textAnswer(h.handleGetFrameVariables({ frameId: 12 }))).startsWith('Variables for frameId=12:\n==========\n\nLocal:\n  count: 3 (int)'));
+            assert.ok((await textAnswer(h.handleGetVariables({ frameId: 12 }))).startsWith('Variables for frameId=12:\n==========\n\nLocal:\n  count: 3 (int)'));
         });
     });
 
@@ -2156,10 +2155,9 @@ suite('DebuggingHandler', () => {
                 + 'To time a region: read here, continue_execution / wait_for_stop to the end point, read again, subtract (mod 2^32).');
         });
 
-        test('peripheral registers and fault info pass the executor text through', async () => {
+        test('peripheral registers pass the executor text through', async () => {
             const x = new ScriptedExecutor();
             assert.strictEqual(await textAnswer(handlerFor(x).handleReadPeripheralRegister({ peripheral: 'RCC' })), 'peripheral text');
-            assert.strictEqual(await textAnswer(handlerFor(x).handleGetFaultInfo()), 'fault text');
         });
     });
 
@@ -2189,18 +2187,15 @@ suite('DebuggingHandler', () => {
             assert.deepStrictEqual(y.argsOf('getCallStack'), [[undefined, 5, 4000]]);
         });
 
-        test('a wedged probe is the answer of get_fault_info and diagnose_fault, not a partial diagnosis (#3)', async () => {
+        test('a wedged probe is the answer of diagnose_fault, not a partial diagnosis (#3)', async () => {
             const wedged = new ToolError('PROBE_WEDGED', 'Memory reads fail and the debug port does not answer (DHCSR at 0xE000EDF0 unreadable: E01).',
                 wedgeHint('launch'));
             const x = new ScriptedExecutor();
-            x.getFaultInfo = async () => {
-                throw wedged;
-            };
             x.readFaultRegisters = async () => {
                 throw wedged;
             };
-            assert.strictEqual((await refusalOf(handlerFor(x).handleGetFaultInfo(), 'PROBE_WEDGED')).message, wedged.message);
             const diagnosed = await refusalOf(handlerFor(x).handleDiagnoseFault(), 'PROBE_WEDGED');
+            assert.strictEqual(diagnosed.message, wedged.message);
             assert.strictEqual(diagnosed.hint, wedgeHint('launch'));
             assert.deepStrictEqual(x.argsOf('readCoreRegisters'), [], 'nothing is read after the wedge');
 
@@ -2218,15 +2213,14 @@ suite('DebuggingHandler', () => {
                 'an unreadable frame still degrades to a note');
         });
 
-        test('a core in lockup says so in get_fault_info and diagnose_fault (#3)', async () => {
+        test('a core in lockup says so in diagnose_fault (#3)', async () => {
             const x = new ScriptedExecutor();
             x.debugPort = { readable: true, dhcsr: 0x000b0003 };
-            assert.strictEqual(await textAnswer(handlerFor(x).handleGetFaultInfo()), `fault text\n${LOCKUP_NOTE}\n`);
             const diagnosis = await textAnswer(handlerFor(x).handleDiagnoseFault());
             assert.ok(diagnosis.includes(`\nLockup: ${LOCKUP_NOTE}\n`), diagnosis);
             x.debugPort = { readable: false, timedOut: true, cause: 'timed out' };
-            assert.strictEqual(await textAnswer(handlerFor(x).handleGetFaultInfo()), 'fault text', 'an unreadable DHCSR adds nothing');
-            assert.strictEqual(x.argsOf('probeDebugPort').length, 3);
+            assert.ok(!(await textAnswer(handlerFor(x).handleDiagnoseFault())).includes('Lockup: '), 'an unreadable DHCSR adds nothing');
+            assert.strictEqual(x.argsOf('probeDebugPort').length, 2);
         });
 
         test('an EXC_RETURN in LR reads the stacked frame', async () => {
@@ -2321,12 +2315,19 @@ suite('DebuggingHandler', () => {
             assert.ok((await textAnswer(h.handleLookupPeripheral({ svdFile: FIXTURE_SVD }))).startsWith('TESTDEVICE: 5 peripherals'));
         });
 
-        test('lookup_register names what is missing', async () => {
+        test('lookup_peripheral with a register: the one register, and what is missing', async () => {
             const h = handlerFor(new ScriptedExecutor());
-            assert.strictEqual(await textAnswer(h.handleLookupRegister({ svdFile: FIXTURE_SVD, peripheral: 'RCC', register: 'CRX' })),
+            assert.strictEqual(await textAnswer(h.handleLookupPeripheral({ svdFile: FIXTURE_SVD, name: 'RCC', register: 'CRX' })),
                 'Register \'CRX\' is not in RCC. Did you mean: CR?\nCall lookup_peripheral { name: \'RCC\' } for its register map.');
-            assert.ok((await textAnswer(h.handleLookupRegister({ svdFile: FIXTURE_SVD, peripheral: 'rcc', register: 'cr' }))).startsWith('=== RCC.CR @ 0x40023800'));
-            const missing = await textAnswer(h.handleLookupRegister({ svdFile: '/nonexistent/device.svd', peripheral: 'RCC', register: 'CR' }));
+            assert.ok((await textAnswer(h.handleLookupPeripheral({ svdFile: FIXTURE_SVD, name: 'rcc', register: 'cr' }))).startsWith('=== RCC.CR @ 0x40023800'));
+            assert.strictEqual(await textAnswer(h.handleLookupPeripheral({ svdFile: FIXTURE_SVD, name: 'RCX', register: 'CR' })),
+                'Peripheral \'RCX\' is not in the SVD of TESTDEVICE. Did you mean: RCC?\nCall lookup_peripheral without name for the full list.');
+            assert.strictEqual(await textAnswer(h.handleLookupPeripheral({ svdFile: FIXTURE_SVD, register: 'CR' })),
+                'register needs name, the peripheral it belongs to: lookup_peripheral { name: \'RCC\', register: \'APB1ENR\' }. '
+                + 'address alone finds the register at an address.');
+            assert.ok((await textAnswer(h.handleLookupPeripheral({ svdFile: FIXTURE_SVD, address: '0x40023800', register: 'CR' }))).startsWith('0x40023800 = RCC.CR'),
+                'an address is answered as before, with or without register');
+            const missing = await textAnswer(h.handleLookupPeripheral({ svdFile: '/nonexistent/device.svd', name: 'RCC', register: 'CR' }));
             // The lookup normalises the path, so Windows reports it with backslashes.
             assert.ok(missing.startsWith(`No SVD file found for a lookup.\nTried:\n  - svdFile ${path.normalize('/nonexistent/device.svd')} (not found)`), missing);
             assert.ok(missing.endsWith('Pass svdFile (the device .svd from the DFP; ${CMSIS_PACK_ROOT} is expanded), '
@@ -2341,7 +2342,7 @@ suite('DebuggingHandler', () => {
             x.readFaultRegisters = async () => ({ CFSR: 0x00008200, HFSR: 0x40000000, DFSR: 0, MMFAR: 0, BFAR: 0x40023800, AFSR: 0 });
             const h = handlerFor(x);
             assert.ok((await textAnswer(h.handleLookupPeripheral())).startsWith('TESTDEVICE: 5 peripherals'));
-            assert.ok((await textAnswer(h.handleLookupRegister({ peripheral: 'RCC', register: 'CR' }))).startsWith('=== RCC.CR @ 0x40023800'));
+            assert.ok((await textAnswer(h.handleLookupPeripheral({ name: 'RCC', register: 'CR' }))).startsWith('=== RCC.CR @ 0x40023800'));
             const diagnosis = await textAnswer(h.handleDiagnoseFault());
             assert.ok(diagnosis.includes('\nFault address (BFAR): 0x40023800 = RCC.CR ('), diagnosis);
             assert.ok(!diagnosis.includes('no SVD found'), diagnosis);
@@ -2360,7 +2361,7 @@ suite('DebuggingHandler', () => {
             assert.strictEqual(cut[1], '  # 0  fn0  @ /w/f0.c:1 [frameId=1000]');
             assert.strictEqual(cut[20], '  #19  fn19  @ /w/f19.c:20 [frameId=1019]');
             assert.deepStrictEqual(cut.slice(21), ['  … 5 more frames — pass levels to see all', '',
-                'Tip: use get_frame_variables with a frameId to inspect variables of a specific frame.']);
+                'Tip: get_variables_values { frameId } reads the variables of one of these frames.']);
             assert.deepStrictEqual(x.argsOf('getCallStack'), [[2, 50, undefined]]);
             const all = (await textAnswer(handlerFor(x).handleGetCallStack({ levels: 30 }))).split('\n');
             assert.strictEqual(all.length, 1 + 25 + 2);
@@ -2368,7 +2369,7 @@ suite('DebuggingHandler', () => {
             x.getCallStack = async () => [{ name: 'Reset_Handler' }];
             assert.strictEqual(await textAnswer(handlerFor(x).handleGetCallStack({})),
                 'Call stack (1 frame):\n  # 0  Reset_Handler  @ <no source>:?\n\n'
-                + 'Tip: use get_frame_variables with a frameId to inspect variables of a specific frame.');
+                + 'Tip: get_variables_values { frameId } reads the variables of one of these frames.');
             x.getCallStack = async () => [];
             assert.strictEqual(await textAnswer(handlerFor(x).handleGetCallStack({})), 'No stack frames available.');
         });

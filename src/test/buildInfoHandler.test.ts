@@ -309,6 +309,19 @@ suite('BuildInfoHandler (end to end)', () => {
         assert.deepStrictEqual([parseAddress('0x0800_1234'), parseAddress('08001234h'), parseAddress('4096'), parseAddress('08001234'), parseAddress('g')], [0x08001234, 0x08001234, 4096, 0x08001234, undefined]);
     });
 
+    test('lookup_symbol hands one found symbol over to source_find when the session offers the source tools, and only then', async () => {
+        const HAND_OVER = /\nIn the source: source_find \{ name: 'compute_crc' \} says where it is declared and defined\.$/;
+        assert.doesNotMatch(textOf(await handler.handleLookupSymbol({ target: 'NUCLEO', name: 'compute_crc' })), /source_find/, 'source browsing is off');
+        const browsing = new BuildInfoHandler({ ...world.host, sourceBrowsing: () => true }, { timeoutMs: 30_000, workspaceRoot: () => world.workspace });
+        assert.match(textOf(await browsing.handleLookupSymbol({ target: 'NUCLEO', name: 'compute_crc' })), HAND_OVER);
+        assert.match(textOf(await browsing.handleLookupSymbol({ target: 'NUCLEO', name: 'Compute_CRC' })), HAND_OVER, 'the name as the image spells it');
+        assert.match(textOf(await browsing.handleLookupSymbol({ target: 'NUCLEO', address: '0x0800010a' })), HAND_OVER);
+        // Several substring matches, no match, an address no symbol covers: nothing to hand over.
+        for (const args of [{ name: 'crc' }, { name: 'HAL_Init' }, { address: '0x20040010' }]) {
+            assert.doesNotMatch(textOf(await browsing.handleLookupSymbol({ target: 'NUCLEO', ...args })), /source_find/, JSON.stringify(args));
+        }
+    });
+
     test('get_section_layout', async () => {
         const text = textOf(await handler.handleGetSectionLayout({ target: 'NUCLEO', top: 2 }));
         assert.match(text, /^Segments \[Blinky\.axf\]:$/m);

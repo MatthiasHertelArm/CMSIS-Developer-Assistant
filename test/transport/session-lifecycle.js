@@ -241,7 +241,7 @@ async function main() {
     const tools = parseSse(list.body)?.result?.tools ?? [];
     const names = tools.map((t) => t.name);
     check('tools/list returns the tool surface', tools.length > 30, `${tools.length} tools`);
-    for (const expected of ['add_logpoint', 'list_variable_names', 'add_breakpoint', 'get_variables_values', 'diagnose_fault', 'lookup_register']) {
+    for (const expected of ['add_logpoint', 'list_variable_names', 'add_breakpoint', 'get_variables_values', 'diagnose_fault', 'lookup_peripheral']) {
         check(`tools/list includes ${expected}`, names.includes(expected));
     }
     // The tool list rides along on every agent turn, so its size is a
@@ -263,7 +263,7 @@ async function main() {
     const longest = tools.map((t) => ({ name: t.name, len: (t.description ?? '').length })).sort((a, b) => b.len - a.len)[0];
     check(`no tool description exceeds ${DESCRIPTION_CAP_CHARS} chars`, longest.len <= DESCRIPTION_CAP_CHARS, `${longest.name} ${longest.len}`);
     const serialCount = names.filter((n) => n.startsWith('serial_')).length;
-    check('the serial tools are registered by default', serialCount === 11, `${serialCount} serial tools`);
+    check('the serial tools are registered by default', serialCount === 6, `${serialCount} serial tools`);
     // structuredContent rides without an outputSchema; declaring one would cost tools/list bytes on every turn.
     const withSchema = tools.filter((t) => t.outputSchema !== undefined).map((t) => t.name);
     check('no tool declares an outputSchema', withSchema.length === 0, withSchema.join(', '));
@@ -438,6 +438,11 @@ async function main() {
         });
         return parseSse(r.body)?.result ?? {};
     };
+    // A tool that 2.9.5 removed is a name the server does not know: the SDK answers, and says which name.
+    const removed = await callTool('get_fault_info', {}, 29);
+    const removedText = removed.content?.[0]?.text ?? '';
+    check('a call of a removed tool is answered as a tool that does not exist, by name',
+        removed.isError === true && /get_fault_info/.test(removedText) && /not found/i.test(removedText), JSON.stringify(removed).slice(0, 200));
     const idle = await callTool('cmsis_action', { action: 'status' }, 30);
     const idleText = idle.content?.[0]?.text ?? '';
     check('cmsis_action status without a solution answers ok with "No CMSIS job in this window"',
@@ -620,10 +625,10 @@ async function main() {
         capturedText.split('\n')[0]);
     SerialPortMock.binding.createPort('/dev/ttyMOCK49');
     const serialOpened = await callTool('serial_open', { path: '/dev/ttyMOCK49' }, 50);
-    const heldBy = await callTool('serial_status', {}, 51);
+    const heldBy = await callTool('serial_list_ports', {}, 51);
     check('serial_open holds the port for this session, released after 300 s without a serial call',
         serialOpened.isError !== true && /held by this session, released after 300 s without a serial call/.test(heldBy.content?.[0]?.text ?? ''),
-        (heldBy.content?.[0]?.text ?? '').split('\n')[0]);
+        (heldBy.content?.[0]?.text ?? '').split('\n').at(-1));
 
     // 6e. A wait the client gives up on: serial_read waits on the held, silent port while the
     //     client cancels it over the socket, then hangs up, as the SDK client does at its timeout.

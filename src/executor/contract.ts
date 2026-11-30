@@ -321,7 +321,6 @@ export interface TargetAccess {
     readCycleCounter(overrideMs?: number): Promise<{ cycles: number; enabledNow: boolean; present: boolean }>;
     readPeripheralRegister(peripheral: string, register?: string, overrideMs?: number): Promise<string>;
     readFaultRegisters(overrideMs?: number): Promise<FaultRegisters>;
-    getFaultInfo(overrideMs?: number): Promise<string>;
     /** One read of DHCSR (4 bytes, DAP `readMemory`, at most 1 s): does the debug port answer, and with what (#3). Never rejects. */
     probeDebugPort(overrideMs?: number): Promise<DebugPortProbe>;
     resetTarget(request: { method?: 'auto' | ResetMethod; halt?: boolean; timeoutMs?: number }): Promise<ResetOutcome>;

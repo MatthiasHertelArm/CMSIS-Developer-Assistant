@@ -55,5 +55,5 @@ These rules cover Arm Cortex-M targets of the CMSIS Debugger (`gdbtarget` launch
 | a grep over the build log | `get_build_diagnostics` |
 | `screen /dev/tty…`, `cat /dev/tty…`, PuTTY or `type COM3` on Windows, a pyserial script | `serial_capture` for one read; `serial_open`, `serial_read`, `serial_write` |
 | `curl localhost:<port>` with the registry token | `list_debug_windows`, `select_debug_window` |
-| reading a PDF, a web search for a register | `list_target_docs`, `search_target_docs`, `read_doc_pages`, `fetch_doc`, `get_peripheral_docs`, `lookup_register` |
+| reading a PDF, a web search for a register | `list_target_docs`, `search_target_docs`, `read_doc_pages`, `fetch_doc`, `get_peripheral_docs`, `lookup_peripheral` |
 <!-- cmsis-developer-assistant:shell-to-tool:end -->

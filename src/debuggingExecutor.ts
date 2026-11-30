@@ -52,7 +52,7 @@
 
 import * as vscode from 'vscode';
 import { architectureHasCycleCounter, DEMCR_TRCENA, DWT_ADDRESSES, DWT_CTRL_CYCCNTENA, DWT_CTRL_NOCYCCNT } from './core/dwt';
-import { decodeFaultRegisters, FAULT_REGISTER_ADDRESSES, FaultRegisters } from './core/faultDecoder';
+import { FAULT_REGISTER_ADDRESSES, FaultRegisters } from './core/faultDecoder';
 import { CMSIS_DEBUGGER_TYPE, gdbRequestRefusal, miQuoted, passthroughCommand } from './core/gdbDialect';
 import { systemControlSpaceWords } from './core/memoryMap';
 import { readPeripheralViaMemory } from './core/peripheralReader';
@@ -887,10 +887,6 @@ export class DebuggingExecutor implements IDebuggingExecutor {
             return { readable: false, timedOut: false, cause: NO_SESSION_TEXT };
         }
         return probeDebugPort(session, this.budgets.request(overrideMs));
-    }
-
-    async getFaultInfo(overrideMs?: number): Promise<string> {
-        return decodeFaultRegisters(await this.readFaultRegisters(overrideMs));
     }
 
     // ── Reset ──────────────────────────────────────────────────────────

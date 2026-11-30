@@ -74,7 +74,6 @@ const ARGS = {
     serial_write: { data: 'x' },
     select_debug_window: { pid: 1 },
     lookup_peripheral: { name: 'SCB' },
-    lookup_register: { name: 'SCB_CFSR' },
     get_debug_instructions: {},
     // Errors only: the journal is shared by the shapes of this process, and the
     // warnings of the failed serial_open calls fold together or not by timing (10 s).

@@ -16,13 +16,14 @@
 
 import * as assert from 'assert';
 import * as fc from 'fast-check';
-import { decodeFault, decodeFaultRegisters, renderFaultReport, FaultRegisters, FaultStatusRegister } from '../core/faultDecoder';
+import { decodeFault, faultRegisterLines, FaultRegisters, FaultStatusRegister } from '../core/faultDecoder';
 
 /**
- * get_fault_info's text is what agents (and the skill) have learnt to read;
- * the structured decode underneath it feeds diagnose_fault. Pin both: every
- * bit, the class precedence, and that the text did not change for the bits
- * that existed before.
+ * The line of each bit is what agents (and the skill) have learnt to read;
+ * the structured decode underneath it feeds diagnose_fault, whose report
+ * shows the registers with faultRegisterLines(). Pin both: every bit, the
+ * class precedence, and that the text did not change for the bits that
+ * existed before.
  */
 suite('Fault decoder', () => {
 
@@ -35,9 +36,12 @@ suite('Fault decoder', () => {
         assert.strictEqual(d.escalated, true);
         assert.deepStrictEqual(d.faultAddress, { source: 'BFAR', value: 0x40005400 });
         assert.deepStrictEqual(d.flags.map(f => f.name), ['FORCED', 'BFARVALID', 'PRECISERR']);
-        const text = decodeFaultRegisters(regs({ CFSR: 0x8200, HFSR: 0x40000000, BFAR: 0x40005400 }));
-        assert.match(text, /HFSR  = 0x40000000\n  FORCED: Escalated fault \(check CFSR for root cause\)\n/);
-        assert.match(text, /BFSR  = 0x82\n  BFARVALID: Faulting address = 0x40005400\n  PRECISERR: Precise data bus error\n/);
+        assert.deepStrictEqual(faultRegisterLines(d), [
+            'Fault registers: HFSR=0x40000000 MMFSR=0x00 BFSR=0x82 UFSR=0x0000 DFSR=0x00000000',
+            '  FORCED: Escalated fault (check CFSR for root cause)',
+            '  BFARVALID: Faulting address = 0x40005400',
+            '  PRECISERR: Precise data bus error',
+        ]);
     });
 
     test('class precedence: MemManage before BusFault before UsageFault before bare HardFault', () => {
@@ -59,7 +63,8 @@ suite('Fault decoder', () => {
     test('the two new bits decode: STKOF (Armv8-M) and DEBUGEVT', () => {
         const stkof = decodeFault(regs({ CFSR: 0x00100000 }));
         assert.deepStrictEqual(stkof.flags.map(f => f.name), ['STKOF']);
-        assert.match(decodeFaultRegisters(regs({ CFSR: 0x00100000 })), /UFSR  = 0x0010\n  STKOF: Stack overflow/);
+        assert.deepStrictEqual(faultRegisterLines(stkof).slice(1), ['  STKOF: Stack overflow (Armv8-M stack limit crossed)']);
+        assert.match(faultRegisterLines(stkof)[0], / UFSR=0x0010 /);
         assert.deepStrictEqual(decodeFault(regs({ HFSR: 0x80000000 })).flags.map(f => f.name), ['DEBUGEVT']);
     });
 
@@ -69,10 +74,11 @@ suite('Fault decoder', () => {
             ['DIVBYZERO', 'UNALIGNED', 'STKOF', 'NOCP', 'INVPC', 'INVSTATE', 'UNDEFINSTR', 'EXTERNAL', 'VCATCH', 'DWTTRAP', 'BKPT', 'HALTED']);
     });
 
-    test('the text form for a clean core is unchanged', () => {
-        assert.strictEqual(decodeFaultRegisters(regs()),
-            '=== Cortex-M Fault Analysis ===\n\nHFSR  = 0x00000000\n\nMMFSR = 0x00\n\nBFSR  = 0x00\n\nUFSR  = 0x0000\n\nDFSR  = 0x00000000\n\nNo fault flags set. Target may not be in a fault handler.\n');
-        assert.match(decodeFaultRegisters(regs({ AFSR: 0x5 })), /AFSR  = 0x00000005 \(implementation-defined\)/);
+    test('a clean core shows the five values and no bit line; the AFSR follows when it is not zero', () => {
+        assert.deepStrictEqual(faultRegisterLines(decodeFault(regs())),
+            ['Fault registers: HFSR=0x00000000 MMFSR=0x00 BFSR=0x00 UFSR=0x0000 DFSR=0x00000000']);
+        assert.deepStrictEqual(faultRegisterLines(decodeFault(regs({ AFSR: 0x5 }))),
+            ['Fault registers: HFSR=0x00000000 MMFSR=0x00 BFSR=0x00 UFSR=0x0000 DFSR=0x00000000 AFSR=0x00000005 (implementation-defined)']);
     });
 });
 
@@ -86,7 +92,7 @@ suite('Fault decoder', () => {
  * registers the decoder reads and nothing else of the architecture's fault model; a bit it does not
  * list is reserved (RES0). A test whose expectation has no source outside this repository says
  * "regression pin" in its name: the class precedence, the choice between BFAR and MMFAR, the report
- * layout and the texts are what get_fault_info has always shown, and a change there is a change for
+ * layout and the texts are what the fault report shows, and a change there is a change for
  * every agent that reads it.
  */
 suite('Fault decoder: the architecture\'s bits (fast-check)', () => {
@@ -182,24 +188,22 @@ suite('Fault decoder: the architecture\'s bits (fast-check)', () => {
         });
     });
 
-    test('regression pin: the report shows each register\'s value with one line per flag under it, the AFSR when it is not zero, and the no-fault line only when CFSR and HFSR are both zero', () => {
+    test('regression pin: the report shows the value of each register on one line, the AFSR when it is not zero, then one line per flag, register by register', () => {
         check((regs) => {
             const decoded = decodeFault(regs);
-            const lines = (reg: FaultStatusRegister): string => decoded.flags.filter(f => f.reg === reg).map(f => `  ${f.text}\n`).join('');
-            const expected = '=== Cortex-M Fault Analysis ===\n\n'
-                + `HFSR  = ${hex8(regs.HFSR)}\n${lines('HFSR')}`
-                + `\nMMFSR = 0x${valueOf(regs, 'MMFSR').toString(16).padStart(2, '0')}\n${lines('MMFSR')}`
-                + `\nBFSR  = 0x${valueOf(regs, 'BFSR').toString(16).padStart(2, '0')}\n${lines('BFSR')}`
-                + `\nUFSR  = 0x${valueOf(regs, 'UFSR').toString(16).padStart(4, '0')}\n${lines('UFSR')}`
-                + `\nDFSR  = ${hex8(regs.DFSR)}\n${lines('DFSR')}`
-                + (regs.AFSR !== 0 ? `\nAFSR  = ${hex8(regs.AFSR)} (implementation-defined)\n` : '')
-                + (regs.CFSR === 0 && regs.HFSR === 0 ? '\nNo fault flags set. Target may not be in a fault handler.\n' : '');
-            assert.strictEqual(renderFaultReport(decoded), expected);
-            assert.strictEqual(decodeFaultRegisters(regs), expected);
+            const lines = (reg: FaultStatusRegister): string[] => decoded.flags.filter(f => f.reg === reg).map(f => `  ${f.text}`);
+            const values = `Fault registers: HFSR=${hex8(regs.HFSR)}`
+                + ` MMFSR=0x${valueOf(regs, 'MMFSR').toString(16).padStart(2, '0')}`
+                + ` BFSR=0x${valueOf(regs, 'BFSR').toString(16).padStart(2, '0')}`
+                + ` UFSR=0x${valueOf(regs, 'UFSR').toString(16).padStart(4, '0')}`
+                + ` DFSR=${hex8(regs.DFSR)}`
+                + (regs.AFSR !== 0 ? ` AFSR=${hex8(regs.AFSR)} (implementation-defined)` : '');
+            assert.deepStrictEqual(faultRegisterLines(decoded),
+                [values, ...lines('HFSR'), ...lines('MMFSR'), ...lines('BFSR'), ...lines('UFSR'), ...lines('DFSR')]);
         });
     });
 
-    test('regression pin: the get_fault_info line of every bit, as agents have learnt to read it (no source outside this repository)', () => {
+    test('regression pin: the report line of every bit, as agents have learnt to read it (no source outside this repository)', () => {
         const LINES: ReadonlyArray<[FaultStatusRegister, number, string]> = [
             ['HFSR', 31, 'DEBUGEVT: Debug event escalated to HardFault (debug monitor disabled)'],
             ['HFSR', 30, 'FORCED: Escalated fault (check CFSR for root cause)'],
@@ -250,17 +254,13 @@ suite('Fault decoder: the architecture\'s bits (fast-check)', () => {
              { reg: 'MMFSR', name: 'DACCVIOL', bit: 1, text: 'DACCVIOL: Data access violation' }]);
     });
 
-    test('regression pin: the no-fault line needs both CFSR and HFSR zero', () => {
-        const line = /No fault flags set/;
-        assert.match(decodeFaultRegisters(regs()), line);
-        assert.doesNotMatch(decodeFaultRegisters(regs({ HFSR: 0x2 })), line);
-        assert.doesNotMatch(decodeFaultRegisters(regs({ CFSR: 0x1 })), line);
-        assert.doesNotMatch(decodeFaultRegisters(regs({ CFSR: 0x1, HFSR: 0x2 })), line);
-    });
-
-    test('regression pin: the MMFSR and DFSR sections list their flags', () => {
-        const text = decodeFaultRegisters(regs({ CFSR: 0x3, DFSR: 0x3 }));
-        assert.match(text, /MMFSR = 0x03\n  DACCVIOL: Data access violation\n  IACCVIOL: Instruction access violation\n/);
-        assert.match(text, /DFSR  = 0x00000003\n  BKPT: Breakpoint instruction\n  HALTED: Halt request\n/);
+    test('regression pin: the MMFSR and DFSR flags are listed, MMFSR first', () => {
+        assert.deepStrictEqual(faultRegisterLines(decodeFault(regs({ CFSR: 0x3, DFSR: 0x3 }))), [
+            'Fault registers: HFSR=0x00000000 MMFSR=0x03 BFSR=0x00 UFSR=0x0000 DFSR=0x00000003',
+            '  DACCVIOL: Data access violation',
+            '  IACCVIOL: Instruction access violation',
+            '  BKPT: Breakpoint instruction',
+            '  HALTED: Halt request',
+        ]);
     });
 });

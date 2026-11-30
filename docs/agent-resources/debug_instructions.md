@@ -149,7 +149,7 @@ The DFP/BSP ship or link the reference manual, datasheet, errata and board manua
 - Search the documentation first. Do **not** ask the user for a manual before `list_target_docs` / `fetch_doc` have been tried, and do not read a PDF into your context — a document the user provides belongs in the workspace `docs/` folder, or added with **Add Document** in the CMSIS view or the **Import Document for Current Target** command, where it is indexed and searched.
 - Third-party parts on the board — sensors, ADCs, codecs, radios — are documented the same way: for any part number call `list_target_docs` first; if the datasheet is not listed, find its PDF URL on the web and `fetch_doc { url }`. The web finds the URL; the datasheet is read through the tools.
 - If the tools are absent from your tool list, they are switched off: suggest the setting instead of asking for documents.
-- The SVD shipped with the DFP (`lookup_register`, `lookup_peripheral`) is authoritative for register names, offsets and bit positions; the manual is where the meaning, sequences and constraints live. Use both.
+- The SVD shipped with the DFP (`lookup_peripheral`) is authoritative for register names, offsets and bit positions; the manual is where the meaning, sequences and constraints live. Use both.
 
 ### Cross-check with `get_device_info`
 
@@ -233,7 +233,7 @@ Cooperating windows reserve fixed ports before starting, so `PROBE_BUSY` can als
 | a grep over the build log | `get_build_diagnostics` |
 | `screen /dev/tty…`, `cat /dev/tty…`, PuTTY or `type COM3` on Windows, a pyserial script | `serial_capture` for one read; `serial_open`, `serial_read`, `serial_write` |
 | `curl localhost:<port>` with the registry token | `list_debug_windows`, `select_debug_window` |
-| reading a PDF, a web search for a register | `list_target_docs`, `search_target_docs`, `read_doc_pages`, `fetch_doc`, `get_peripheral_docs`, `lookup_register` |
+| reading a PDF, a web search for a register | `list_target_docs`, `search_target_docs`, `read_doc_pages`, `fetch_doc`, `get_peripheral_docs`, `lookup_peripheral` |
 <!-- cmsis-developer-assistant:shell-to-tool:end -->
 
 <!-- /topic -->
@@ -319,7 +319,7 @@ A running target rejects every read and step: call `pause_execution` first, then
 
 - `list_variable_names` names what is in scope, with types and no values; `get_variables_values` with `variableNames` then reads just those, uncapped. Embedded frames are small, so omitting `variableNames` is often fine (capped at 40 variables per scope, 200 characters per value). Names that match nothing are reported back, so a typo does not look like a missing variable.
 - On CMSIS, listings omit identified register scopes to avoid core/FPU probe reads, but keep expensive Statics and Global scopes. Use `read_core_registers` for core registers or `evaluate_expression` for one (`$s0`).
-- Step, continue, pause and `wait_for_stop` return a compact state: the location, the top 5 frames (`get_call_stack` has them all) and the breakpoint list only when it changed. For a caller's locals without changing the active frame: `get_call_stack` → `frameId` → `get_frame_variables`.
+- Step, continue, pause and `wait_for_stop` return a compact state: the location, the top 5 frames (`get_call_stack` has them all) and the breakpoint list only when it changed. For a caller's locals without changing the active frame: `get_call_stack` → `frameId` → `get_variables_values { frameId }`.
 - `evaluate_expression` evaluates C in the current frame; a struct, array or pointer lists its fields (`depth` 2 or 3 opens nested ones, at most 32 per level), so read a whole struct in one call. `-exec …` passes a GDB command through and returns what GDB printed (`-exec x/8xw $sp`); on the CMSIS Debugger the tool sends it with that adapter's prefix, `>`, which you may write as well (`>info registers`).
 
 ## 🔌 When the variable and the hardware disagree
@@ -327,7 +327,7 @@ A running target rejects every read and step: call `pause_execution` first, then
 This is the characteristic embedded bug, and the reason the memory tools exist.
 
 - **Read the peripheral, not the shadow copy.** `read_peripheral_register` decodes through the SVD (`GPIOA` / `ODR` by name; without a register name it lists the registers). If the SVD is missing, the `cbuild-run.yml` says where it should be.
-- **Ask the SVD before you read:** `lookup_register` gives the bit fields, `lookup_peripheral` the register map or what sits at an address; neither needs a session.
+- **Ask the SVD before you read:** `lookup_peripheral` gives the register map, with `register` the bit fields of one register, with `address` what sits at an address; it needs no session.
 - **Read the address directly.** `read_memory` on the register address shows what the bus sees. A mismatch against the C variable means the write never landed — wrong alias, missing `volatile`, or a peripheral clock that is off.
 - **Check the clock first.** A peripheral whose clock gate is closed reads back zeros or defaults and silently ignores writes (`RCC.AHBxENR` / `RCC.APBxENR` or the vendor's equivalent): the single most common "the peripheral is broken" cause.
 - **Watch for caches and write buffers** on M7 and larger parts: what the core wrote may not be what DMA reads, and what DMA wrote may not be what the core reads until the D-cache line is invalidated.
@@ -335,22 +335,22 @@ This is the characteristic embedded bug, and the reason the memory tools exist.
 
 ### Secret redaction
 
-Values whose name or content looks like a credential are withheld (`<redacted: possible secret>`), under `cmsis-developer-assistant.redactSecrets` (default on). Numeric scalars are never withheld (a `uint8_t auth`, a `token` counter, `0xDEADBEEF`), and raw target reads never are: `read_memory`, `read_core_registers`, `read_peripheral_register`, `get_fault_info` and GDB commands through `evaluate_expression` (`-exec …` or `>…`). So the watchdog and flash unlock registers (`KEY`, `KR`, `KEYR`, `UNLOCK`) stay readable.
+Values whose name or content looks like a credential are withheld (`<redacted: possible secret>`), under `cmsis-developer-assistant.redactSecrets` (default on). Numeric scalars are never withheld (a `uint8_t auth`, a `token` counter, `0xDEADBEEF`), and raw target reads never are: `read_memory`, `read_core_registers`, `read_peripheral_register`, `diagnose_fault` and GDB commands through `evaluate_expression` (`-exec …` or `>…`). So the watchdog and flash unlock registers (`KEY`, `KR`, `KEYR`, `UNLOCK`) stay readable.
 
 ## 📟 When the firmware prints
 
 - To see what the board prints, call `serial_capture` with `durationMs`, and `until` when you know what to wait for. For the output around a reset: `serial_open`, `reset`, `serial_read {waitMs}`, `serial_close`.
 - Close a port as soon as you have read it: while you hold it, the user's Serial Monitor cannot open it.
-- `PORT_HELD` means another program has the port. When it is the Serial Monitor, `serial_open_monitor` shows that session. `serial_subscribe_monitor` reads it only where the Serial Monitor's API exposes a data event, which is capability-dependent: API version 0 has none, so the call is refused and says why. Then ask the user to stop monitoring the port there, and read it yourself with `serial_capture` once it is free. Do not close the user's Serial Monitor or take its port silently.
+- `PORT_HELD` means another program has the port. When it is the Serial Monitor, no tool reads that session: its API passes on no data. Ask the user to stop monitoring the port there, and read it yourself with `serial_capture` once it is free. Do not close the user's Serial Monitor or take its port silently.
 <!-- /topic -->
 
-<!-- topic: faults | Decode a HardFault, BusFault, MemManage or UsageFault: get_fault_info, the stacked exception frame, resolving the faulting address, the usual causes -->
+<!-- topic: faults | Decode a HardFault, BusFault, MemManage or UsageFault: diagnose_fault, the stacked exception frame, resolving the faulting address, the usual causes -->
 ## 💥 When it faulted
 
 0. **`diagnose_fault` is the first pass,** once the session gate and a pause are done (topic `session`). One call does steps 1–4: decoded registers, stacked frame, top frames, resolved address, ranked hypotheses with the next call.
-1. **The numbered steps are the same work by hand, for one piece or to verify.** `get_fault_info` reads and decodes CFSR / HFSR / DFSR / MMFAR / BFAR / AFSR bit by bit and usually names the fault class outright. `FORCED` in HFSR means a configurable fault escalated to HardFault because its own handler was disabled — the CFSR bits still say which one.
+1. **The numbered steps are the same work by hand, for one piece or to verify.** The report's `Fault registers:` line gives HFSR, the CFSR as MMFSR / BFSR / UFSR, DFSR and a non-zero AFSR; the lines under it decode every set bit, with BFAR or MMFAR when valid, and usually name the fault class outright. `FORCED` in HFSR means a configurable fault escalated to HardFault because its own handler was disabled — the CFSR bits still say which one.
 2. **`read_core_registers`** for PC, LR, MSP, PSP and xPSR. Halted inside the handler, LR holds `EXC_RETURN` (`0xFFFFFFxx`): bit 2 set → the exception frame was pushed on **PSP**, clear → on **MSP**; bit 4 clear → an FP-extended frame (26 words) instead of the basic 8, its FP registers above xPSR. **TrustZone (Armv8-M):** bit 6 is the Security state of that stack (1 Secure), bit 0 the handler's. When they differ, the MSP and PSP shown are the handler's state's, not the frame's: the frame is on `$msp_s` or `$psp_s` (`$msp_ns`, `$psp_ns` for a Non-secure stack; read them with `evaluate_expression`), on the process stack when bit 3 (Thread mode) is set and SPSEL, bit 1 of that state's `$control_s` / `$control_ns`, is set. With bit 6 set and bit 0 or bit 5 clear, the integrity signature, a reserved word and R4–R11 (40 bytes) lie below R0. The low nine bits of xPSR are the active exception number (3 HardFault, 4 MemManage, 5 BusFault, 6 UsageFault).
-3. **`read_memory` 32 bytes at that stack pointer** (40 bytes higher behind the integrity signature): R0, R1, R2, R3, R12, LR, PC, xPSR in that order. The stacked **PC is the faulting instruction** for a precise fault; the stacked LR is its caller. `get_call_stack` walks up from there; `get_frame_variables` on a `frameId` shows the locals at the fault site.
+3. **`read_memory` 32 bytes at that stack pointer** (40 bytes higher behind the integrity signature): R0, R1, R2, R3, R12, LR, PC, xPSR in that order. The stacked **PC is the faulting instruction** for a precise fault; the stacked LR is its caller. `get_call_stack` walks up from there; `get_variables_values` with a `frameId` shows the locals at the fault site.
 4. **Resolve the address.** BFAR (when `BFARVALID`) or MMFAR (when `MMARVALID`): `lookup_peripheral { address }` names the peripheral and register at it from the SVD without touching the target. `0x4000_0000`–`0x5FFF_FFFF` is a peripheral → check its clock gate with `read_peripheral_register` before anything else; the `0x2000_0000` range is SRAM → pointer arithmetic or an overflowed buffer; `0xE000_0000` is the PPB; anything outside the device's memory map is a wild pointer.
 
 | Flag | Usual cause |
@@ -405,7 +405,7 @@ Each case shows the explanation that stops too early, then the chain that reache
 #### Example 2: HardFault a few seconds after boot
 
 - **Tempting to stop at:** "HardFault_Handler is reached"
-- **Where the chain leads:** `get_fault_info` → BusFault `PRECISERR`, BFAR `0x40005400` (the I2C1 block) → stacked PC in `i2c_init` → `read_peripheral_register RCC APB1ENR` shows `I2C1EN = 0` → the sensor driver's init runs before the clock tree is configured. Root cause: initialisation order in `main`, not the I2C driver.
+- **Where the chain leads:** `diagnose_fault` → BusFault `PRECISERR`, BFAR `0x40005400` (the I2C1 block) → stacked PC in `i2c_init` → `read_peripheral_register RCC APB1ENR` shows `I2C1EN = 0` → the sensor driver's init runs before the clock tree is configured. Root cause: initialisation order in `main`, not the I2C driver.
 
 #### Example 3: the firmware restarts every few seconds, no fault flags
 
@@ -419,7 +419,7 @@ Each case shows the explanation that stops too early, then the chain that reache
 
 ### When it did not reach your breakpoint
 
-A `continue_execution` whose wait runs out answers `running` and leaves the target running: call `pause_execution` and read where the PC is before adding more breakpoints (a step that does not stop pauses the target itself and reports where it is). Firmware sitting in a polling loop, an ISR, or a fault handler all look the same from the outside and the PC tells them apart immediately. If the PC is in a fault handler, switch to `get_fault_info`; if that answers `PROBE_WEDGED`, the probe stopped answering, not the firmware — topic `faults` says how to reconnect without losing the fault state. If the breakpoint never bound, `list_breakpoints` shows it NOT verified with the adapter's reason: the line has no code (optimised away, wrong file), or the FPB comparators are exhausted.
+A `continue_execution` whose wait runs out answers `running` and leaves the target running: call `pause_execution` and read where the PC is before adding more breakpoints (a step that does not stop pauses the target itself and reports where it is). Firmware sitting in a polling loop, an ISR, or a fault handler all look the same from the outside and the PC tells them apart immediately. If the PC is in a fault handler, switch to `diagnose_fault`; if that answers `PROBE_WEDGED`, the probe stopped answering, not the firmware — topic `faults` says how to reconnect without losing the fault state. If the breakpoint never bound, `list_breakpoints` shows it NOT verified with the adapter's reason: the line has no code (optimised away, wrong file), or the FPB comparators are exhausted.
 
 ### Not there yet
 

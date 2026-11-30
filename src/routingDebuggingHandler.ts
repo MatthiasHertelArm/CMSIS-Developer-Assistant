@@ -154,7 +154,10 @@ const INSTALL_PACK = 'install_pack';
 const CREATE_SOLUTION = 'create_solution';
 /** The op of `cmsis_query`, which any window can answer. */
 const QUERY_OP = 'handleCmsisQuery';
-/** The op of `serial_list_ports`: the ports belong to the machine, so any window can list them. */
+/**
+ * The op of `serial_list_ports`: the ports belong to the machine, so any window can list them. The state of the owned
+ * port at the end of the list is that of the window that answers: the session's target, or on a tie the router's own.
+ */
 const LIST_PORTS_OP = 'handleListPorts';
 /** The ops that name a source file but act on a window's debug session: a pin can win over their path. */
 const BREAKPOINT_OPS: ReadonlySet<string> = new Set(['handleAddBreakpoint', 'handleAddLogpoint', 'handleRemoveBreakpoint']);
@@ -484,7 +487,7 @@ export class RoutingDebuggingHandler implements IDebuggingHandler {
     /**
      * The MCP session `sessionId`, which this handler served, ended (#49):
      * tell every window it forwarded to, all at once, so each releases the
-     * serial port and the Serial Monitor subscription the session held there.
+     * serial port the session held there.
      * Nobody waits for more than 2 s; a window that is gone, silent, or of a
      * version without the op ("not a known operation") is passed by. Never
      * rejects.
