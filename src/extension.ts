@@ -48,6 +48,7 @@ import { serialController } from './core/serialController';
 import { clearSvdCache } from './core/svdParser';
 import { SERVER_VERSION } from './debuggingExecutor';
 import { registerPackDocsCommands } from './packDocsCommands';
+import { WorkspaceKnowledge } from './workspaceKnowledge';
 import { registerTargetDocsView } from './targetDocsView';
 import type { PackDocsHandlers } from './packDocsDispatch';
 import { createPackDocsHandlers, readPackDocsGates, tellAboutLegacyUserDocs } from './packDocsHost';
@@ -305,6 +306,7 @@ export async function activate(extensionContext: vscode.ExtensionContext): Promi
     registerPackDocsCommands(extensionContext, packDocs);
     registerTargetDocsView(extensionContext, packDocs);
     warnIfStandalonePackDocsInstalled();
+    const workspaceKnowledge = new WorkspaceKnowledge(packDocs.knowledge, SERVER_VERSION);
 
     if (hostsTests) {
         logger.info('Running under the extension test runner: no skill installation, agent configuration, rule file, prompt or MCP server');
@@ -334,6 +336,8 @@ export async function activate(extensionContext: vscode.ExtensionContext): Promi
             void tellAboutLegacyUserDocs(extensionContext);
         }
     }
+    // After the endpoint: a folder whose knowledge index is missing or stale asks whether to build it.
+    workspaceKnowledge.start(extensionContext, !hostsTests);
 
     extensionContext.subscriptions.push(
         vscode.workspace.onDidChangeConfiguration((change) => onSettingsChanged(change, packDocs)),

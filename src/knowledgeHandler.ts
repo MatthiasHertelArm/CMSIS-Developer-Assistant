@@ -299,7 +299,23 @@ export class KnowledgeHandler {
         }
     }
 
-    /** Close the index file. */
+    /**
+     * The index files besides the workspaces' own: the base index and every
+     * pack's. A workspace index is built against them (relation targets,
+     * confirmed `applies_to` names). Never throws.
+     */
+    public async knownIndexFiles(): Promise<string[]> {
+        try {
+            const base = this.host.indexPath();
+            const packs = discoverIndexes(await this.host.packRoot(), [], await this.packFolders()).map((found) => found.file);
+            return [...(base === undefined ? [] : [base]), ...packs.filter((file) => file !== base)];
+        } catch (caught) {
+            this.host.log.debug(`knowledge: no known indexes: ${caught instanceof Error ? caught.message : String(caught)}`);
+            return [];
+        }
+    }
+
+    /** Close the index file; the next call opens it again. */
     public dispose(): void {
         this.open?.index.close();
         this.open = undefined;

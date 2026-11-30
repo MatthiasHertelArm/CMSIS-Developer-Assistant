@@ -12931,6 +12931,11 @@
             "category": "CMSIS Developer Assistant"
           },
           {
+            "command": "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex",
+            "title": "Build Workspace Knowledge Index",
+            "category": "CMSIS Developer Assistant"
+          },
+          {
             "command": "cmsis-developer-assistant.copyRecentProblems",
             "title": "Copy Recent Problems",
             "category": "CMSIS Developer Assistant"
@@ -13252,6 +13257,18 @@
           "id": "cmsis-developer-assistant.targetDocs.add"
         },
         {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}"
+        },
+        {
           "ev": "subscribe",
           "event": "workspace.onDidChangeWorkspaceFolders"
         },
@@ -13431,6 +13448,30 @@
           "ev": "call",
           "fn": "manager.refreshAgentRules",
           "args": []
+        },
+        {
+          "ev": "registerCommand",
+          "id": "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "subscribe",
+          "event": "workspace.onDidChangeWorkspaceFolders"
+        },
+        {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
         },
         {
           "ev": "subscribe",
@@ -14096,6 +14137,7 @@
             "cmsis-developer-assistant.targetDocs.remove",
             "cmsis-developer-assistant.targetDocs.dismiss",
             "cmsis-developer-assistant.targetDocs.add",
+            "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex",
             "cmsis-developer-assistant.configure",
             "cmsis-developer-assistant.resetPopupState",
             "cmsis-developer-assistant.selectTargetWindow",
@@ -14129,6 +14171,9 @@
             "command:cmsis-developer-assistant.targetDocs.remove",
             "command:cmsis-developer-assistant.targetDocs.dismiss",
             "command:cmsis-developer-assistant.targetDocs.add",
+            "<Object>",
+            "event:fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}",
+            "event:fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}",
             "event:workspace.onDidChangeWorkspaceFolders",
             "event:debug.onDidStartDebugSession",
             "event:debug.onDidTerminateDebugSession",
@@ -14138,6 +14183,7 @@
             "event:tasks.onDidStartTaskProcess",
             "event:tasks.onDidEndTaskProcess",
             "mcpServerDefinitionProvider:cmsis-developer-assistant",
+            "<WorkspaceKnowledge>",
             "event:workspace.onDidChangeConfiguration",
             "command:cmsis-developer-assistant.configure",
             "command:cmsis-developer-assistant.resetPopupState",
@@ -14351,6 +14397,18 @@
           "id": "cmsis-developer-assistant.targetDocs.add"
         },
         {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}"
+        },
+        {
           "ev": "subscribe",
           "event": "workspace.onDidChangeWorkspaceFolders"
         },
@@ -14526,6 +14584,30 @@
           "args": []
         },
         {
+          "ev": "registerCommand",
+          "id": "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "subscribe",
+          "event": "workspace.onDidChangeWorkspaceFolders"
+        },
+        {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
+        },
+        {
           "ev": "subscribe",
           "event": "workspace.onDidChangeConfiguration"
         },
@@ -14681,6 +14763,7 @@
             "cmsis-developer-assistant.targetDocs.remove",
             "cmsis-developer-assistant.targetDocs.dismiss",
             "cmsis-developer-assistant.targetDocs.add",
+            "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex",
             "cmsis-developer-assistant.configure",
             "cmsis-developer-assistant.resetPopupState",
             "cmsis-developer-assistant.selectTargetWindow",
@@ -14714,6 +14797,9 @@
             "command:cmsis-developer-assistant.targetDocs.remove",
             "command:cmsis-developer-assistant.targetDocs.dismiss",
             "command:cmsis-developer-assistant.targetDocs.add",
+            "<Object>",
+            "event:fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}",
+            "event:fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}",
             "event:workspace.onDidChangeWorkspaceFolders",
             "event:debug.onDidStartDebugSession",
             "event:debug.onDidTerminateDebugSession",
@@ -14723,6 +14809,7 @@
             "event:tasks.onDidStartTaskProcess",
             "event:tasks.onDidEndTaskProcess",
             "mcpServerDefinitionProvider:cmsis-developer-assistant",
+            "<WorkspaceKnowledge>",
             "event:workspace.onDidChangeConfiguration",
             "command:cmsis-developer-assistant.configure",
             "command:cmsis-developer-assistant.resetPopupState",
@@ -14936,6 +15023,18 @@
           "id": "cmsis-developer-assistant.targetDocs.add"
         },
         {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}"
+        },
+        {
           "ev": "subscribe",
           "event": "workspace.onDidChangeWorkspaceFolders"
         },
@@ -15059,6 +15158,30 @@
           "ev": "call",
           "fn": "manager.refreshAgentRules",
           "args": []
+        },
+        {
+          "ev": "registerCommand",
+          "id": "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "subscribe",
+          "event": "workspace.onDidChangeWorkspaceFolders"
+        },
+        {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
         },
         {
           "ev": "subscribe",
@@ -15198,6 +15321,7 @@
             "cmsis-developer-assistant.targetDocs.remove",
             "cmsis-developer-assistant.targetDocs.dismiss",
             "cmsis-developer-assistant.targetDocs.add",
+            "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex",
             "cmsis-developer-assistant.configure",
             "cmsis-developer-assistant.resetPopupState",
             "cmsis-developer-assistant.selectTargetWindow",
@@ -15231,7 +15355,11 @@
             "command:cmsis-developer-assistant.targetDocs.remove",
             "command:cmsis-developer-assistant.targetDocs.dismiss",
             "command:cmsis-developer-assistant.targetDocs.add",
+            "<Object>",
+            "event:fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}",
+            "event:fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}",
             "event:workspace.onDidChangeWorkspaceFolders",
+            "<WorkspaceKnowledge>",
             "event:workspace.onDidChangeConfiguration",
             "command:cmsis-developer-assistant.configure",
             "command:cmsis-developer-assistant.resetPopupState",
@@ -15407,12 +15535,28 @@
           "id": "cmsis-developer-assistant.targetDocs.add"
         },
         {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}"
+        },
+        {
           "ev": "subscribe",
           "event": "workspace.onDidChangeWorkspaceFolders"
         },
         {
           "ev": "getExtension",
           "id": "arm.cmsis-pack-docs"
+        },
+        {
+          "ev": "registerCommand",
+          "id": "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
         },
         {
           "ev": "subscribe",
@@ -15552,6 +15696,7 @@
             "cmsis-developer-assistant.targetDocs.remove",
             "cmsis-developer-assistant.targetDocs.dismiss",
             "cmsis-developer-assistant.targetDocs.add",
+            "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex",
             "cmsis-developer-assistant.configure",
             "cmsis-developer-assistant.resetPopupState",
             "cmsis-developer-assistant.selectTargetWindow",
@@ -15585,7 +15730,11 @@
             "command:cmsis-developer-assistant.targetDocs.remove",
             "command:cmsis-developer-assistant.targetDocs.dismiss",
             "command:cmsis-developer-assistant.targetDocs.add",
+            "<Object>",
+            "event:fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}",
+            "event:fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}",
             "event:workspace.onDidChangeWorkspaceFolders",
+            "<WorkspaceKnowledge>",
             "event:workspace.onDidChangeConfiguration",
             "command:cmsis-developer-assistant.configure",
             "command:cmsis-developer-assistant.resetPopupState",
@@ -15755,6 +15904,18 @@
         {
           "ev": "registerCommand",
           "id": "cmsis-developer-assistant.targetDocs.add"
+        },
+        {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}"
         },
         {
           "ev": "subscribe",
@@ -15953,6 +16114,30 @@
           "args": []
         },
         {
+          "ev": "registerCommand",
+          "id": "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "subscribe",
+          "event": "workspace.onDidChangeWorkspaceFolders"
+        },
+        {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
+        },
+        {
           "ev": "subscribe",
           "event": "workspace.onDidChangeConfiguration"
         },
@@ -16094,6 +16279,7 @@
             "cmsis-developer-assistant.targetDocs.remove",
             "cmsis-developer-assistant.targetDocs.dismiss",
             "cmsis-developer-assistant.targetDocs.add",
+            "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex",
             "cmsis-developer-assistant.configure",
             "cmsis-developer-assistant.resetPopupState",
             "cmsis-developer-assistant.selectTargetWindow",
@@ -16127,6 +16313,9 @@
             "command:cmsis-developer-assistant.targetDocs.remove",
             "command:cmsis-developer-assistant.targetDocs.dismiss",
             "command:cmsis-developer-assistant.targetDocs.add",
+            "<Object>",
+            "event:fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}",
+            "event:fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}",
             "event:workspace.onDidChangeWorkspaceFolders",
             "event:debug.onDidStartDebugSession",
             "event:debug.onDidTerminateDebugSession",
@@ -16136,6 +16325,7 @@
             "event:tasks.onDidStartTaskProcess",
             "event:tasks.onDidEndTaskProcess",
             "mcpServerDefinitionProvider:cmsis-developer-assistant",
+            "<WorkspaceKnowledge>",
             "event:workspace.onDidChangeConfiguration",
             "command:cmsis-developer-assistant.configure",
             "command:cmsis-developer-assistant.resetPopupState",
@@ -16344,6 +16534,18 @@
           "id": "cmsis-developer-assistant.targetDocs.add"
         },
         {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}"
+        },
+        {
           "ev": "subscribe",
           "event": "workspace.onDidChangeWorkspaceFolders"
         },
@@ -16524,6 +16726,30 @@
           "args": []
         },
         {
+          "ev": "registerCommand",
+          "id": "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "subscribe",
+          "event": "workspace.onDidChangeWorkspaceFolders"
+        },
+        {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
+        },
+        {
           "ev": "subscribe",
           "event": "workspace.onDidChangeConfiguration"
         },
@@ -16665,6 +16891,7 @@
             "cmsis-developer-assistant.targetDocs.remove",
             "cmsis-developer-assistant.targetDocs.dismiss",
             "cmsis-developer-assistant.targetDocs.add",
+            "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex",
             "cmsis-developer-assistant.configure",
             "cmsis-developer-assistant.resetPopupState",
             "cmsis-developer-assistant.selectTargetWindow",
@@ -16698,6 +16925,9 @@
             "command:cmsis-developer-assistant.targetDocs.remove",
             "command:cmsis-developer-assistant.targetDocs.dismiss",
             "command:cmsis-developer-assistant.targetDocs.add",
+            "<Object>",
+            "event:fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}",
+            "event:fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}",
             "event:workspace.onDidChangeWorkspaceFolders",
             "event:debug.onDidStartDebugSession",
             "event:debug.onDidTerminateDebugSession",
@@ -16707,6 +16937,7 @@
             "event:tasks.onDidStartTaskProcess",
             "event:tasks.onDidEndTaskProcess",
             "mcpServerDefinitionProvider:cmsis-developer-assistant",
+            "<WorkspaceKnowledge>",
             "event:workspace.onDidChangeConfiguration",
             "command:cmsis-developer-assistant.configure",
             "command:cmsis-developer-assistant.resetPopupState",
@@ -16916,6 +17147,18 @@
           "id": "cmsis-developer-assistant.targetDocs.add"
         },
         {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}"
+        },
+        {
           "ev": "subscribe",
           "event": "workspace.onDidChangeWorkspaceFolders"
         },
@@ -17088,6 +17331,30 @@
           "args": []
         },
         {
+          "ev": "registerCommand",
+          "id": "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "subscribe",
+          "event": "workspace.onDidChangeWorkspaceFolders"
+        },
+        {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
+        },
+        {
           "ev": "subscribe",
           "event": "workspace.onDidChangeConfiguration"
         },
@@ -17243,6 +17510,7 @@
             "cmsis-developer-assistant.targetDocs.remove",
             "cmsis-developer-assistant.targetDocs.dismiss",
             "cmsis-developer-assistant.targetDocs.add",
+            "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex",
             "cmsis-developer-assistant.configure",
             "cmsis-developer-assistant.resetPopupState",
             "cmsis-developer-assistant.selectTargetWindow",
@@ -17276,6 +17544,9 @@
             "command:cmsis-developer-assistant.targetDocs.remove",
             "command:cmsis-developer-assistant.targetDocs.dismiss",
             "command:cmsis-developer-assistant.targetDocs.add",
+            "<Object>",
+            "event:fileSystemWatcher.onDidCreate:**/*.csolution.{yaml,yml}",
+            "event:fileSystemWatcher.onDidDelete:**/*.csolution.{yaml,yml}",
             "event:workspace.onDidChangeWorkspaceFolders",
             "event:debug.onDidStartDebugSession",
             "event:debug.onDidTerminateDebugSession",
@@ -17285,6 +17556,7 @@
             "event:tasks.onDidStartTaskProcess",
             "event:tasks.onDidEndTaskProcess",
             "mcpServerDefinitionProvider:cmsis-developer-assistant",
+            "<WorkspaceKnowledge>",
             "event:workspace.onDidChangeConfiguration",
             "command:cmsis-developer-assistant.configure",
             "command:cmsis-developer-assistant.resetPopupState",
@@ -17345,6 +17617,212 @@
         "home/.agents/skills/fx-help/.cmsis-developer-assistant.json": "<marker> {\"name\":\"fx-help\",\"source\":\"bundled\",\"sha\":\"0.0.0-fixture\",\"extensionVersion\":\"0.0.0-fixture\",\"installedAt\":\"<time>\",\"hidden\":false}",
         "home/.agents/skills/fx-help/SKILL.md": "<fixture SKILL.md>"
       }
+    },
+    {
+      "id": "knowledge/workspace-index",
+      "about": "units without an index: asked once, Build Index writes it; a changed unit: asked again, Not Now holds; a broken unit: the command reports it in the Problems view and keeps the index",
+      "events": [
+        {
+          "ev": "step",
+          "name": "start: proj has units and no index, plain has no units"
+        },
+        {
+          "ev": "registerCommand",
+          "id": "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "subscribe",
+          "event": "workspace.onDidChangeWorkspaceFolders"
+        },
+        {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
+        },
+        {
+          "ev": "info",
+          "message": "CMSIS Developer Assistant: proj has knowledge units in .cmsis/units but no index. Build the index so that the knowledge tools find them?",
+          "items": [
+            "Build Index",
+            "Not Now"
+          ],
+          "answer": "Build Index"
+        },
+        {
+          "ev": "rename",
+          "from": "<w>/proj/.cmsis/.knowledge.db.tmp-<pid>",
+          "to": "<w>/proj/.cmsis/knowledge.db"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/proj/.cmsis/.knowledge.db.tmp-<pid>"
+        },
+        {
+          "ev": "createDiagnosticCollection",
+          "name": "cmsis-knowledge"
+        },
+        {
+          "ev": "info",
+          "message": "CMSIS Developer Assistant: built the knowledge index of proj: 2 units."
+        },
+        {
+          "ev": "step",
+          "name": "a unit changes: asked again, Not Now"
+        },
+        {
+          "ev": "write",
+          "path": "<w>/proj/.cmsis/units/concept-a.md",
+          "atomic": false
+        },
+        {
+          "ev": "info",
+          "message": "CMSIS Developer Assistant: the knowledge index of proj is older than its units in .cmsis/units. Build it again?",
+          "items": [
+            "Build Index",
+            "Not Now"
+          ],
+          "answer": "Not Now"
+        },
+        {
+          "ev": "step",
+          "name": "the same event again, nothing changed: not asked"
+        },
+        {
+          "ev": "step",
+          "name": "command with a broken unit: reported, the index kept"
+        },
+        {
+          "ev": "write",
+          "path": "<w>/proj/.cmsis/units/proc-bad.md",
+          "atomic": false
+        },
+        {
+          "ev": "step",
+          "name": "command cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "diagnostics.set",
+          "name": "cmsis-knowledge",
+          "file": "<w>/proj/.cmsis/units/proc-bad.md",
+          "diagnostics": [
+            {
+              "line": 8,
+              "severity": 0,
+              "message": "runs 'csolution': name a tool as 'tool:<name>', such as tool:csolution or tool:cmsis_action",
+              "source": "knowledge index"
+            }
+          ]
+        },
+        {
+          "ev": "warning",
+          "message": "CMSIS Developer Assistant: the knowledge units of proj have 1 error, 0 warnings; no index was written. Fix the errors and build again.",
+          "items": [
+            "Show Problems"
+          ],
+          "answer": "<dismissed>"
+        },
+        {
+          "ev": "step",
+          "name": "command after the fix: built again, the problems cleared"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/proj/.cmsis/units/proc-bad.md"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/proj/.cmsis/units/proc-bad.md"
+        },
+        {
+          "ev": "step",
+          "name": "command cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "rename",
+          "from": "<w>/proj/.cmsis/.knowledge.db.tmp-<pid>",
+          "to": "<w>/proj/.cmsis/knowledge.db"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/proj/.cmsis/.knowledge.db.tmp-<pid>"
+        },
+        {
+          "ev": "diagnostics.delete",
+          "name": "cmsis-knowledge",
+          "file": "<w>/proj/.cmsis/units/proc-bad.md"
+        },
+        {
+          "ev": "info",
+          "message": "CMSIS Developer Assistant: built the knowledge index of proj: 2 units."
+        },
+        {
+          "ev": "diagnostics.dispose",
+          "name": "cmsis-knowledge"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/proj/.cmsis/knowledge.db"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/proj/.cmsis/knowledge.db"
+        }
+      ],
+      "result": {
+        "afterStart": {
+          "units": [
+            "concept-a",
+            "concept-b"
+          ],
+          "info": {
+            "builder": "cmsis-developer-assistant",
+            "edges": "1",
+            "format_version": "2",
+            "license_Apache-2.0": "2",
+            "nodes": "2",
+            "schema_version": "1",
+            "scope": "workspace",
+            "units": "2"
+          }
+        },
+        "indexKept": true,
+        "afterFix": {
+          "units": [
+            "concept-a",
+            "concept-b"
+          ],
+          "info": {
+            "builder": "cmsis-developer-assistant",
+            "edges": "1",
+            "format_version": "2",
+            "license_Apache-2.0": "2",
+            "nodes": "2",
+            "schema_version": "1",
+            "scope": "workspace",
+            "units": "2"
+          }
+        }
+      },
+      "globalState": {},
+      "files": {
+        "proj/.cmsis/units/concept-a.md": "---\nid: concept-a\ntype: concept\ntitle: \"Unit concept-a\"\nsummary: A short summary.\nstatus: draft\nlicense: Apache-2.0\ndomain: project\n---\n\n## Text\n\nSome text.\n",
+        "proj/.cmsis/units/sub/concept-b.md": "<unchanged seed>"
+      },
+      "emptyDirs": [
+        "home",
+        "plain"
+      ]
     }
   ]
 }

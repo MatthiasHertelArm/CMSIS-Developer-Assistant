@@ -157,6 +157,11 @@
         "category": "CMSIS Developer Assistant"
       },
       {
+        "command": "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex",
+        "title": "Build Workspace Knowledge Index",
+        "category": "CMSIS Developer Assistant"
+      },
+      {
         "command": "cmsis-developer-assistant.copyRecentProblems",
         "title": "Copy Recent Problems",
         "category": "CMSIS Developer Assistant"

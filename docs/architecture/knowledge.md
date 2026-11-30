@@ -43,6 +43,43 @@ pack a csolution names with `path:` outside the pack root
 (`KnowledgeHost.packFolders`, filled by `namedPackFolders` in
 `src/core/packDocs/targetDocs.ts`). A file found twice is opened once.
 
+## The workspace index, built by the extension
+
+A project keeps its own units as Markdown in `.cmsis/units/` of a workspace
+folder; the index is `.cmsis/knowledge.db` beside them, the file the
+knowledge tools already read for a workspace. The extension builds it, so
+that a project needs no Python tool.
+
+- **One format, two builders.** `src/core/knowledge/indexer.ts` writes what
+  `cmsis-knowledge build --workspace` (cmsis-developer-assistant-tools 0.2.0,
+  format 2, schema 1) writes: the same tables and rows for the units both
+  accept. The fixture `src/test/fixtures/knowledge/workspace` carries an index
+  the Python tool built, and a test compares the rows of both. The checks
+  follow the tool's; the extension's `symptom_regex` check is stricter, and
+  its messages about known ids name its own indexes. A change of the format is
+  made in the tool and here in one go.
+- **Nothing is scoped.** A workspace has no PDSC: no `scoped_to` edge and no
+  `info.pack`, so `packScopeOf` gives no scope and the units are offered to
+  every project their `applies_to` fits. The names of `applies_to` are
+  written in the form a project yields (`contextEntities`), unconfirmed,
+  unless the core index or a pack's index has the entity
+  (`KnowledgeHandler.knownIndexFiles`); those indexes also make their ids
+  valid relation targets. `runs` links a procedure to `tool:` nodes.
+- **The reader's checks, not a copy of them.** A `symptom_regex` is checked
+  with `compileSymptomPattern`, the grammar the reader matches with.
+- **Never half an index.** The new file is written next to the old one and
+  renamed over it; the window's open index set is closed first, since
+  Windows refuses to replace an open file. An index with errors is not
+  written, and the old one stays.
+- **Asked, not done.** `src/workspaceKnowledge.ts` checks each folder at
+  activation, when a folder is added and a moment after a unit changes
+  (`indexState`: missing, or older than the newest file or folder under
+  `.cmsis/units`, so a deleted unit counts). A missing or stale index gets one
+  notification that offers the build; *Not Now* and a failed build are not
+  asked again until a unit changes. The findings go to the Problems view by
+  unit file and line. The command **Build Workspace Knowledge Index** builds
+  on demand.
+
 - **Knowledge first.** A skill is loaded because its description matches
   the task; a knowledge unit is not. So after the tool rules, the instructions
   open with one sentence that says it: before a CMSIS task, look the
@@ -187,6 +224,8 @@ nothing. The browser and the tools both use the mandatory knowledge index.
 | `src/core/knowledge/store.ts` | `KnowledgeReader`, `KnowledgeIndex` (one file: the SQL over `nodes`, `edges`, `nodes_fts`), `KnowledgeSet` (several, merged) |
 | `src/core/knowledge/symptomPattern.ts` | The restricted symptom grammar and bounded, non-backtracking matcher |
 | `src/core/knowledge/packIndexes.ts` | Where pack and workspace indexes are found (`PACK_INDEX`, `WORKSPACE_INDEX`), the folders of the active target's packs included (`packFolderIndexes`) |
+| `src/core/knowledge/indexer.ts` | The workspace index builder: `buildWorkspaceIndex`, `indexState`, the unit checks |
+| `src/workspaceKnowledge.ts` | When to ask for a build, the command, the Problems view |
 | `src/core/knowledge/search.ts` | `searchKnowledge`, `contextEntities`, `inScope`, `appliesIn`, `isIncomplete`, `knownMessages` |
 | `src/core/knowledge/projectFacts.ts` | The facts of the active target |
 | `src/knowledgeHandler.ts` | `handleKnowledgeSearch`, `handleKnowledgeGet`, `handleKnowledgeExpand`, the reply texts |
@@ -195,3 +234,4 @@ nothing. The browser and the tools both use the mandatory knowledge index.
 | `src/knowledgePanel.ts`, `src/knowledgePanelPage.ts` | The knowledge browser: messages and guards; the page's style and script |
 | `src/packDocsHost.ts` | The settings read per call (`knowledge.indexPath`, `knowledge.includeIncomplete`) and the host |
 | `src/test/knowledge.test.ts` | An index written in the test, the retrieval cases of the prototype, the handler and the dispatch; a pack built by `cmsis-knowledge` in `src/test/fixtures/knowledge/packs` |
+| `src/test/knowledgeIndexer.test.ts` | The workspace builder against the index `cmsis-knowledge` built in `src/test/fixtures/knowledge/workspace`, the state, the failures |
