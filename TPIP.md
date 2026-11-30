@@ -39,7 +39,7 @@ The core knowledge index `resources/knowledge/core.db` is derived from the sourc
 | vscode-get-started | [Open-CMSIS-Pack/vscode-get-started](https://github.com/Open-CMSIS-Pack/vscode-get-started) | [Apache-2.0](https://github.com/Open-CMSIS-Pack/vscode-get-started/blob/HEAD/LICENSE) | documentation | 6 |
 | cmsis-zephyr | [Arm-Examples/CMSIS-Zephyr](https://github.com/Arm-Examples/CMSIS-Zephyr) | [Apache-2.0](https://github.com/Arm-Examples/CMSIS-Zephyr/blob/HEAD/LICENSE) | documentation | 9 |
 | cmsis-actions | [ARM-software/cmsis-actions](https://github.com/ARM-software/cmsis-actions) | [Apache-2.0](https://github.com/ARM-software/cmsis-actions/blob/HEAD/LICENSE) | documentation | 4 |
-| cda-guides | [Open-CMSIS-Pack/CMSIS-Developer-Assistant](https://github.com/Open-CMSIS-Pack/CMSIS-Developer-Assistant) | [Apache-2.0](https://github.com/Open-CMSIS-Pack/CMSIS-Developer-Assistant/blob/HEAD/LICENSE) | documentation | 26 |
+| cda-guides | [MatthiasHertelArm/CMSIS-Developer-Assistant](https://github.com/MatthiasHertelArm/CMSIS-Developer-Assistant) | [Apache-2.0](https://github.com/MatthiasHertelArm/CMSIS-Developer-Assistant/blob/HEAD/LICENSE) | documentation | 26 |
 | cmsis-freertos | [ARM-software/CMSIS-FreeRTOS](https://github.com/ARM-software/CMSIS-FreeRTOS) | [Apache-2.0](https://github.com/ARM-software/CMSIS-FreeRTOS/blob/HEAD/LICENSE) | documentation | 26 |
 | threadx | [eclipse-threadx/rtos-docs](https://github.com/eclipse-threadx/rtos-docs) | [MIT](https://github.com/eclipse-threadx/rtos-docs/blob/HEAD/LICENSE) | documentation | 246 |
 | threadx-middleware | [eclipse-threadx/rtos-docs](https://github.com/eclipse-threadx/rtos-docs) | [MIT](https://github.com/eclipse-threadx/rtos-docs/blob/HEAD/LICENSE) | documentation | 386 |
