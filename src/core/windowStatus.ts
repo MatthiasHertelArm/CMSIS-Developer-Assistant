@@ -139,7 +139,6 @@ const IRREGULAR_TOOL_NAMES: ReadonlyMap<string, string> = new Map([
     ['handleRestart', 'restart_debugging'],
     ['handleGetVariables', 'get_variables_values'],
     ['handleCmsisCommand', 'cmsis_action'],
-    ['handleOpenInUi', 'serial_open_monitor'],
 ]);
 
 /**

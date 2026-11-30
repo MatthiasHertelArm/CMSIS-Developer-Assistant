@@ -158,6 +158,7 @@ export class BuildInfoHandler {
                     },
                     regionFile,
                     root: this.root(),
+                    sourceBrowsing: this.host.sourceBrowsing?.() === true,
                 });
             }
             const name = args.name!.trim();
@@ -174,7 +175,10 @@ export class BuildInfoHandler {
                 }
             }
             log.debug(`'${name}': ${hits.length} ${matchKind} match(es) among ${defined.length} defined symbols`);
-            return renderLookup({ ctx, image, elf, map, query: name, hits: hits.map(hitFor), matchKind, regionFile, root: this.root() });
+            return renderLookup({
+                ctx, image, elf, map, query: name, hits: hits.map(hitFor), matchKind, regionFile, root: this.root(),
+                sourceBrowsing: this.host.sourceBrowsing?.() === true,
+            });
         });
     }
 

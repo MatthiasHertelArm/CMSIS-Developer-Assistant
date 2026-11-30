@@ -65,8 +65,8 @@ simply forwards to itself.
 | `SourceBrowseHandler` | `src/sourceBrowseHandler.ts`, `src/sourceBrowseTools.ts`, `src/sourceBrowseHost.ts`, `src/core/sourceBrowse/` | Experimental source-browsing tools, off unless `sourceBrowsing.enabled`: `source_find` (what a C or C++ symbol is, where it is declared and defined, what can be asked about it) and `source_get` (its definition, references, callers, callees, type hierarchy), asked of the editor's clangd through the clangd extension's language client. Nothing is installed or configured: a missing clangd or compile database is a refusal that says so | [docs/architecture/sourceBrowsing.md](docs/architecture/sourceBrowsing.md) |
 | `skills/` | `skills/cmsis-help/`, `skills/catalog.json` | The one installed skill and its generated installer catalog. Knowledge procedure sources, assets and routing definitions are authored in `cmsis-knowledge-base/sources/cda-procedures`; the extension consumes their pinned index | [skills/README.md](skills/README.md) |
 
-Smaller parts: `src/serialHandler.ts` with `src/core/serialController.ts`,
-`src/core/serialMonitorBridge.ts` and `src/core/serialLease.ts` (the
+Smaller parts: `src/serialHandler.ts` with `src/core/serialController.ts`
+and `src/core/serialLease.ts` (the
 `serial_*` tools and when a held port is released;
 [docs/architecture/serial.md](docs/architecture/serial.md));
 `src/utils/sessionStateTracker.ts` (which session is active, stop events);
@@ -152,7 +152,7 @@ before its summary fail.
 | `cmsis-developer-assistant.memoryReadTimeoutMs` | 30000 | Deadline of a read that takes several requests (memory, registers, peripherals) |
 | `cmsis-developer-assistant.redactSecrets` | `true` | Withhold variable and expression values that look like credentials; raw target reads are never redacted |
 | `cmsis-developer-assistant.build.diagnosticRerun` | `true` | After a failed build, and after one that exited 0 without rewriting its image (CMSIS Solution reports 0 for failed builds too), re-run cbuild once with `--log` (no pack download, RTE update or clean; 30 min cap, also stopped by `cmsis_action stop_build`, and a stopped re-run reports only what it printed before the stop) so the `cmsis_action` result shows the error lines; off leaves only the csolution messages of `cbuild-idx.yml`. Not used where CMSIS Solution hands out the result it captured for the build task (`getBuildResult` of its API version 3): the exit code and the lines are then the build's own. Scope `window` |
-| `cmsis-developer-assistant.serial.enabled` | `true` | Offer the eleven `serial_*` tools |
+| `cmsis-developer-assistant.serial.enabled` | `true` | Offer the six `serial_*` tools |
 | `cmsis-developer-assistant.serial.idleCloseSeconds` | 300 | Release a serial port an agent opened after this many seconds without a serial tool call; 0 is off. Scope `window` |
 | `cmsis-developer-assistant.telemetry.jsonlPath` | `""` | Append one JSON line per tool call to this file; empty is off |
 | `cmsis-developer-assistant.agentRules.install` | `"ask"` | `ask`: step 2 of the setup offers to add the tool rules to the agents' rule files, each change shown as a diff and written only when confirmed, and activation offers to update the blocks it wrote when the rules change; `never`: no rule file is touched. Scope `application` |

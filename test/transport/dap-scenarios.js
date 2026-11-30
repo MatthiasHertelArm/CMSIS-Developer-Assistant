@@ -1335,10 +1335,10 @@ const SCENARIOS = [
             { tool: 'get_variables_values', args: { variableNames: ['mask', 'counter'] } },
             { tool: 'get_variables_values', args: { variableNames: ['counter'] } },
             { tool: 'get_variables_values', args: { scope: 'global' } },
-            { tool: 'get_frame_variables', args: { frameId: 1001 } },
-            { tool: 'get_frame_variables', args: { frameId: 1001, variableNames: ['config', 'password', 'api_key'] } },
-            { tool: 'get_frame_variables', args: { frameId: 1001, scope: 'local', variableNames: ['nosuch'] } },
-            { tool: 'get_frame_variables', args: { frameId: 1077 } },
+            { tool: 'get_variables_values', args: { frameId: 1001 } },
+            { tool: 'get_variables_values', args: { frameId: 1001, variableNames: ['config', 'password', 'api_key'] } },
+            { tool: 'get_variables_values', args: { frameId: 1001, scope: 'local', variableNames: ['nosuch'] } },
+            { tool: 'get_variables_values', args: { frameId: 1077 } },
         ],
     },
     {
@@ -1400,7 +1400,7 @@ const SCENARIOS = [
             { tool: 'read_peripheral_register', args: { peripheral: 'GPIOB' } },
             { tool: 'read_peripheral_register', args: { peripheral: 'RCC', register: 'CRX' } },
             { tool: 'read_peripheral_register', args: { peripheral: 'UART2' } },
-            { tool: 'lookup_register', args: { peripheral: 'USART2', register: 'CR1' } },
+            { tool: 'lookup_peripheral', args: { name: 'USART2', register: 'CR1' } },
             { tool: 'lookup_peripheral', args: { address: '0x40004404' } },
         ],
     },
@@ -1448,7 +1448,6 @@ const SCENARIOS = [
         calls: [
             { tool: 'get_session_status' },
             { tool: 'get_call_stack' },
-            { tool: 'get_fault_info' },
             { tool: 'diagnose_fault' },
             { tool: 'read_core_registers' },
         ],
@@ -1473,10 +1472,9 @@ const SCENARIOS = [
     },
     {
         name: 'fault-lockup',
-        description: 'The same fault, with the core in lockup (DHCSR.S_LOCKUP): get_fault_info and diagnose_fault say so (#3).',
+        description: 'The same fault, with the core in lockup (DHCSR.S_LOCKUP): diagnose_fault says so (#3).',
         session: { initial: { at: 'hardFault', reason: 'SIGSEGV' }, memory: { ...FAULT_WORDS, 0xe000edf0: 0x000b0003 } },
         calls: [
-            { tool: 'get_fault_info' },
             { tool: 'diagnose_fault' },
         ],
     },
@@ -1486,7 +1484,6 @@ const SCENARIOS = [
             + 'the fault registers and a read_memory there are read one word each, so the fault shows.',
         session: { initial: { at: 'hardFault', reason: 'SIGSEGV' }, memory: FAULT_WORDS, zeroScsBlocks: true },
         calls: [
-            { tool: 'get_fault_info' },
             { tool: 'diagnose_fault' },
             { tool: 'read_memory', args: { address: '0xE000ED28', length: 8 } },
         ],
@@ -1502,12 +1499,11 @@ const SCENARIOS = [
     {
         name: 'probe-wedged',
         description: 'Halted in HardFault, then the probe wedges (#3): GDB answers threads, stack and registers from its caches, but every memory read '
-            + 'fails, DHCSR included. The fault tools and read_memory answer PROBE_WEDGED with each strategy\'s cause and the hint of a launch session. '
+            + 'fails, DHCSR included. diagnose_fault and read_memory answer PROBE_WEDGED with each strategy\'s cause and the hint of a launch session. '
             + 'Afterwards get_session_status names the DHCSR read that got no answer without reading, and check_target_connection reads DHCSR again.',
         session: { initial: { at: 'hardFault', reason: 'SIGSEGV' }, memory: FAULT_WORDS, wedged: true },
         calls: [
             { tool: 'get_session_status' },
-            { tool: 'get_fault_info' },
             { tool: 'diagnose_fault' },
             { tool: 'read_memory', args: { address: '0x20017fa8', length: 32 } },
             { tool: 'get_session_status' },
@@ -1519,7 +1515,7 @@ const SCENARIOS = [
         description: 'The same wedge in a pyOCD attach session: the hint reconnects with cmsis_action detach and attach (#3).',
         session: { initial: { at: 'hardFault', reason: 'SIGSEGV' }, memory: FAULT_WORDS, wedged: true, config: 'pyocd-attach' },
         calls: [
-            { tool: 'get_fault_info' },
+            { tool: 'diagnose_fault' },
         ],
     },
     {
@@ -1852,7 +1848,7 @@ const SCENARIOS = [
             + 'PROBE_WEDGED with the hint of a launch session (#3).',
         session: { initial: { at: 'hardFault', reason: 'SIGSEGV' }, hangAfterStart: true },
         calls: [
-            { tool: 'get_fault_info', args: { timeoutMs: 15000 } },
+            { tool: 'diagnose_fault', args: { timeoutMs: 15000 } },
         ],
     },
     {

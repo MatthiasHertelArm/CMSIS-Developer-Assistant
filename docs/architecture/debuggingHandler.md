@@ -338,7 +338,10 @@ it). Other adapters take breakpoint changes while their target runs.
   agent names the variables it wants. A scope the executor left unread (the
   CMSIS Debugger's Registers) is named in one line that points to
   `read_core_registers`; a read by name shows it only when a name was not
-  found.
+  found. `get_variables_values` with a `frameId` reads that frame instead
+  (`frameVariables()`): the id comes from `get_call_stack`, so there is no
+  focused-frame check and no widening of `global`. It is one tool with the
+  focused read because both answer "what do these variables hold".
 - An expression whose value has children — a struct, an array, a pointer —
   lists them under its `Result:` as `Fields:`, one level unless the call
   asks for `depth` 2 or 3. An agent that gets only `{...}` reads the fields
@@ -387,16 +390,20 @@ it). Other adapters take breakpoint changes while their target runs.
   never a frame read from the current state's MSP or PSP. Each read after the
   fault registers turns into a note when it fails, instead of failing the
   call — except a wedged probe:
-  `get_fault_info` and `diagnose_fault` answer the executor's `PROBE_WEDGED`
+  `diagnose_fault` answers the executor's `PROBE_WEDGED`
   itself rather than a diagnosis built on registers that were not read (#3).
-  Both read DHCSR once more (`probeDebugPort()`) and add a lockup note when
-  `S_LOCKUP` is set. `read_core_registers` reads DHCSR only when a register
+  It reads DHCSR once more (`probeDebugPort()`) and adds a lockup note when
+  `S_LOCKUP` is set. Its report carries the status registers themselves
+  (`faultRegisterLines()`: the values on one line, then a line per set bit),
+  in a fault and without one, so no second tool decodes them. `read_core_registers` reads DHCSR only when a register
   could not be read, and then says whether the core answers; the stopped hint of
   `get_session_status` names a DHCSR read that got no answer, which the
   executor's status carries.
-- `lookup_peripheral` and `lookup_register` answer from the device SVD
-  (`src/core/svdParser.ts`, `src/core/svdLookup.ts`) without a session.
-  During one, they and `diagnose_fault` take the SVD of the session the
+- `lookup_peripheral` answers from the device SVD
+  (`src/core/svdParser.ts`, `src/core/svdLookup.ts`) without a session: the
+  peripheral list, a register map, what sits at an address, and with
+  `register` one register's bit fields.
+  During one, it and `diagnose_fault` take the SVD of the session the
   executor acts on (`getActiveSession()`), focused or not, so they agree
   with `read_peripheral_register`: the tool's `svdFile` when given, else
   that session's launch `svdFile`, then its cbuild-run file, then the

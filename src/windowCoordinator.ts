@@ -33,7 +33,6 @@ import { cbuildRunGdbPorts } from './core/packDocs/cbuildRun';
 import { CHANNEL_TIMINGS, ChannelTimings, OpName, forwardTimeoutMs, mayWaitForUser } from './core/opTable';
 import { problemJournal, type ProblemJournal } from './core/problemJournal';
 import { serialController } from './core/serialController';
-import { serialMonitorBridge } from './core/serialMonitorBridge';
 import { LagMonitor, NoticeGate, RouterWarning, RouterWatch, busyCallsOf, portAnswers, portSilent, secondsText } from './core/windowHealth';
 import { toolNameOf } from './core/windowStatus';
 import { SOLUTION_EXTENSION_ID } from './core/bootstrapState';
@@ -156,7 +155,6 @@ function querySolutionFile(): Thenable<unknown> | undefined {
 
 async function defaultSerialTeardown(): Promise<void> {
     await serialController.close();
-    serialMonitorBridge.unsubscribe();
 }
 
 /**

@@ -126,6 +126,7 @@ const ABOUT = {
     get_variables_values: say(
         'Read variable values where the target is stopped and compare the data the program actually holds with what you ' +
         'expect it to hold — the quickest way to find the value that is wrong.',
+        'frameId (from get_call_stack) reads a caller\'s frame without changing the editor\'s active frame.',
         'Omit variableNames to dump the whole scope (capped at 40 variables per scope and 200 chars per value); pass ' +
         'variableNames to read exactly what you need, uncapped.',
     ),
@@ -154,26 +155,20 @@ const ABOUT = {
         'Provide a peripheral name (e.g. "GPIOA", "UART0", "SPI1") and optionally a register name.',
         'Without an SVD file, provides guidance on using read_memory instead.',
     ),
-    get_fault_info: say(
-        'Read and decode the Cortex-M fault status registers (CFSR, HFSR, BFAR, MMFAR, DFSR, AFSR) bit by bit.',
-        'For a one-call triage with the stacked frame, the call stack and hypotheses, prefer diagnose_fault.',
-    ),
     diagnose_fault: say(
-        'Triage a HardFault / BusFault / MemManage / UsageFault in one call on a stopped target: decoded fault registers, the ' +
-        'stacked exception frame (PC of the faulting instruction, its caller), the top frames, the faulting address resolved ' +
-        'against the SVD, and up to three ranked hypotheses each with the next tool call.',
+        'Triage a HardFault / BusFault / MemManage / UsageFault in one call on a stopped target: the fault status registers ' +
+        '(CFSR, HFSR, DFSR, AFSR, BFAR, MMFAR) decoded bit by bit, the stacked exception frame (PC of the faulting ' +
+        'instruction, its caller), the top frames, the faulting address resolved against the SVD, and up to three ranked ' +
+        'hypotheses each with the next tool call.',
         'Reports a short stop context when no fault flag is set.',
     ),
     lookup_peripheral: say(
-        'Answer "which peripheral is at this address" or "which registers does this peripheral have" from the device SVD — ' +
-        'no session, no target access.',
-        'name: the register map; address: the peripheral and register containing it (resolve a BFAR); neither: the peripheral list.',
+        'Answer "which peripheral is at this address", "which registers does this peripheral have" or "which bits does this ' +
+        'register have" from the device SVD — no session, no target access.',
+        'name: the register map; name and register: that register\'s address, access, reset value and bit fields with their ' +
+        'enumerated values (which bit is the clock enable, before read_peripheral_register or read_memory); address: the ' +
+        'peripheral and register containing it (resolve a BFAR); none: the peripheral list.',
         'Unknown names get suggestions.',
-    ),
-    lookup_register: say(
-        'Describe one register from the device SVD without reading the target: address, access, reset value, bit fields with ' +
-        'their enumerated values.',
-        'Use it to learn which bit is the clock enable before read_peripheral_register or read_memory.',
     ),
     get_device_info:
         'Return information about the connected debug target: session name, debug type, program path, GDB path, GDB server, ' +
@@ -188,7 +183,7 @@ const ABOUT = {
     get_call_stack: say(
         'Return the full call stack (function names, source, line, frameId) for the active thread, or a specific thread when ' +
         'threadId is provided.',
-        'Use the returned frameId values with get_frame_variables to inspect variables of caller frames without changing the ' +
+        'Use the returned frameId values with get_variables_values to inspect variables of caller frames without changing the ' +
         'active frame.',
         'Paths are workspace-relative; beyond 20 frames the rest is counted unless levels is given.',
     ),
@@ -199,12 +194,10 @@ const ABOUT = {
         'Returns the thread id, name and top frame; pair with get_call_stack(threadId=...) to inspect any task\'s call stack.',
         'Lists up to 32 tasks inline.',
     ),
-    get_frame_variables: say(
-        'Inspect variables of a specific stack frame by its frameId (obtained from get_call_stack).',
-        'Lets you walk up the call stack and examine caller-frame state without changing the editor\'s active frame.',
-        'Without variableNames the listing is capped (40 per scope, 200 chars per value); with it, uncapped.',
+    serial_list_ports: say(
+        'List available serial ports: path, friendly name (Windows), manufacturer, serial number, VID:PID.',
+        'Then the OWNED port: open with its buffered bytes and holder, or closed and why.',
     ),
-    serial_list_ports: 'List available serial ports: path, friendly name (Windows), manufacturer, serial number, VID:PID.',
     serial_capture: say(
         'Capture serial output in one call: open the port, send write if given, read until the regex until matches or ' +
         'durationMs ends, close.',
@@ -219,35 +212,14 @@ const ABOUT = {
         'Released after 300 s without a serial call or when this session ends; prefer serial_capture for one-off reads.',
     ),
     serial_close: 'Close the OWNED serial port (does not affect the MS Serial Monitor UI).',
-    serial_status: say(
-        'Report state of both backends: owned port (open / buffer size) and Serial Monitor bridge (extension installed / ' +
-        'activated / data-subscription available / subscribed).',
-        'Includes the discovered API keys so you can see what MS exposes in the installed build.',
-    ),
     serial_write: say(
         'Write to the OWNED serial port.',
         'Encoding utf8 (default) or hex.',
     ),
     serial_read: say(
-        'Read buffered RX bytes from either backend.',
-        'Set from=\'owned\' (default) for the MCP-owned port, from=\'monitor\' for bytes captured via the Serial Monitor bridge subscription.',
+        'Read buffered RX bytes of the OWNED serial port.',
         'consume=true (default) drains the buffer; consume=false peeks.',
         'waitMs blocks up to that many ms when buffer is empty.',
-    ),
-    serial_clear_buffer: say(
-        'Discard buffered RX without reading.',
-        'from=\'owned\' (default) or \'monitor\'.',
-    ),
-    serial_subscribe_monitor: say(
-        'Read the bytes the user\'s MS Serial Monitor session receives, without taking the port, via a data event of its API; ' +
-        'then serial_read from=\'monitor\'.',
-        'Its API (version 0) has no such event: the call fails and says what to do instead.',
-    ),
-    serial_unsubscribe_monitor: 'Stop the Serial Monitor data subscription (the user\'s UI session is unaffected).',
-    serial_open_monitor: say(
-        'Focus the Microsoft Serial Monitor panel so the user can see / drive their existing session.',
-        'UI-only — does not open or read a port.',
-        'Stopping its monitor there frees the port for serial_capture.',
     ),
     cmsis_action: say(
         'Drives CMSIS Solution on the active csolution target like its panel buttons; each result names its target.',
@@ -627,11 +599,13 @@ function registerTools(mcp: McpServer, handlers: SessionHandlers, parts: Session
     mcp.registerTool('get_variables_values', {
         description: ABOUT.get_variables_values,
         inputSchema: {
+            frameId: z.number().int().optional().describe('DAP frame id from get_call_stack; default: the focused frame.'),
             scope: VARIABLE_SCOPE,
             variableNames: z.array(z.string()).min(1).max(50).optional().describe('Optional filter: read only these variables, ' +
                 'e.g. ["adc_raw", "state"]. Names that match nothing are reported back. Omit to return everything in scope.'),
             timeoutMs: CALL_TIMEOUT,
         },
+        annotations: LOOK_ONLY,
     }, (args) => debug.handleGetVariables(args).then(reply));
     mcp.registerTool('evaluate_expression', {
         description: ABOUT.evaluate_expression,
@@ -666,8 +640,6 @@ function registerTools(mcp: McpServer, handlers: SessionHandlers, parts: Session
         },
         annotations: LOOK_ONLY,
     }, (args) => debug.handleReadPeripheralRegister(args).then(reply));
-    mcp.registerTool('get_fault_info', { description: ABOUT.get_fault_info, inputSchema: TIMEOUT_ONLY, annotations: LOOK_ONLY },
-        (args) => debug.handleGetFaultInfo(args).then(reply));
     mcp.registerTool('diagnose_fault', {
         description: ABOUT.diagnose_fault,
         inputSchema: {
@@ -680,6 +652,7 @@ function registerTools(mcp: McpServer, handlers: SessionHandlers, parts: Session
         description: ABOUT.lookup_peripheral,
         inputSchema: {
             name: z.string().optional().describe('Peripheral name, e.g. RCC (case-insensitive)'),
+            register: z.string().optional().describe('With name: one register, e.g. APB1ENR'),
             address: z.string().optional().describe('Address to resolve, e.g. 0x40005400'),
             filter: z.string().optional().describe('Name prefix to narrow the list or the register map'),
             svdFile: z.string().optional().describe(SVD_FILE_DESC),
@@ -688,17 +661,6 @@ function registerTools(mcp: McpServer, handlers: SessionHandlers, parts: Session
         },
         annotations: LOOK_ONLY,
     }, (args) => debug.handleLookupPeripheral(args).then(reply));
-    mcp.registerTool('lookup_register', {
-        description: ABOUT.lookup_register,
-        inputSchema: {
-            peripheral: z.string().describe('Peripheral name, e.g. RCC'),
-            register: z.string().describe('Register name, e.g. APB1ENR'),
-            svdFile: z.string().optional().describe(SVD_FILE_DESC),
-            pname: z.string().optional().describe(PNAME_DESC),
-            timeoutMs: CALL_TIMEOUT,
-        },
-        annotations: LOOK_ONLY,
-    }, (args) => debug.handleLookupRegister(args).then(reply));
     mcp.registerTool('get_device_info', { description: ABOUT.get_device_info, annotations: LOOK_ONLY },
         () => debug.handleGetDeviceInfo().then(reply));
     mcp.registerTool('check_target_connection', { description: ABOUT.check_target_connection, annotations: LOOK_ONLY },
@@ -716,17 +678,6 @@ function registerTools(mcp: McpServer, handlers: SessionHandlers, parts: Session
     }, (args) => debug.handleGetCallStack(args).then(reply));
     mcp.registerTool('get_threads', { description: ABOUT.get_threads, inputSchema: TIMEOUT_ONLY, annotations: LOOK_ONLY },
         (args) => debug.handleGetThreads(args).then(reply));
-    mcp.registerTool('get_frame_variables', {
-        description: ABOUT.get_frame_variables,
-        inputSchema: {
-            frameId: z.number().int().describe('DAP frame id, as returned by get_call_stack.'),
-            scope: VARIABLE_SCOPE,
-            variableNames: z.array(z.string()).min(1).max(50).optional()
-                .describe('Optional filter: read only these variables. Omit to return everything in the frame.'),
-            timeoutMs: CALL_TIMEOUT,
-        },
-        annotations: LOOK_ONLY,
-    }, (args) => debug.handleGetFrameVariables(args).then(reply));
 
     // Serial console, on unless switched off. serial_read counts as read-only although it drains by default.
     if (options.serialEnabled !== false) {
@@ -756,8 +707,6 @@ function registerTools(mcp: McpServer, handlers: SessionHandlers, parts: Session
             },
         }, (args) => serial('handleOpen', args).then(reply));
         mcp.registerTool('serial_close', { description: ABOUT.serial_close }, () => serial('handleClose').then(reply));
-        mcp.registerTool('serial_status', { description: ABOUT.serial_status, annotations: LOOK_ONLY },
-            () => serial('handleStatus').then(reply));
         mcp.registerTool('serial_write', {
             description: ABOUT.serial_write,
             inputSchema: {
@@ -773,20 +722,9 @@ function registerTools(mcp: McpServer, handlers: SessionHandlers, parts: Session
                 waitMs: z.number().int().min(0).max(60000).optional(),
                 consume: z.boolean().optional(),
                 format: z.enum(['utf8', 'hex', 'both']).optional(),
-                from: z.enum(['owned', 'monitor']).optional().describe('Backend to read from (default \'owned\')'),
             },
             annotations: LOOK_ONLY,
         }, (args) => serial('handleRead', args).then(reply));
-        mcp.registerTool('serial_clear_buffer', {
-            description: ABOUT.serial_clear_buffer,
-            inputSchema: { from: z.enum(['owned', 'monitor']).optional() },
-        }, (args) => serial('handleClearBuffer', args).then(reply));
-        mcp.registerTool('serial_subscribe_monitor', { description: ABOUT.serial_subscribe_monitor },
-            () => serial('handleSubscribeMonitor').then(reply));
-        mcp.registerTool('serial_unsubscribe_monitor', { description: ABOUT.serial_unsubscribe_monitor },
-            () => serial('handleUnsubscribeMonitor').then(reply));
-        mcp.registerTool('serial_open_monitor', { description: ABOUT.serial_open_monitor },
-            () => serial('handleOpenInUi').then(reply));
     }
 
     // Documentation and build artefacts: both need the session's dispatch and their own switch.

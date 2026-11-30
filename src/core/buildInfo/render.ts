@@ -255,6 +255,8 @@ export interface LookupRenderInput {
     /** Where the regions came from: the cbuild-run file or the map. */
     regionFile?: string;
     root?: string;
+    /** The session offers the source tools: a found symbol is handed over to `source_find`. */
+    sourceBrowsing?: boolean;
 }
 
 function symbolLine(h: SymbolHit, elfFile: string, mapFile?: string): string {
@@ -290,6 +292,11 @@ export function renderLookup(input: LookupRenderInput): string {
     }
     lines.push('');
     lines.push('Next: lookup_symbol { address: "0x…" } for a fault PC, get_memory_usage for the largest symbols, read_memory (debugger) at the address.');
+    // The image knows the address and the object, not the source line: clangd's index has that. Substring matches name several symbols.
+    const found = input.address ? input.address.hit?.symbol.name : input.matchKind === 'substring' ? undefined : input.hits[0]?.symbol.name;
+    if (input.sourceBrowsing && found !== undefined) {
+        lines.push(`In the source: source_find { name: '${found}' } says where it is declared and defined.`);
+    }
     return lines.join('\n');
 }
 

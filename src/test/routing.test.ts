@@ -737,7 +737,7 @@ suite('Multi-window routing', () => {
             assert.ok(ops.includes('handleListPorts') && !otherOps.includes('handleListPorts'), `${ops.join()} / ${otherOps.join()}`);
             assert.strictEqual(router.describeTarget(), undefined, 'the window does not become the session\'s target');
             // Any other serial call is still a tie.
-            await refusedAs('AMBIGUOUS_WINDOW', router.serialOp('handleStatus'));
+            await refusedAs('AMBIGUOUS_WINDOW', router.serialOp('handleRead'));
         });
 
         test('get_session_status on a tie of idle windows answers no-session with the windows and how to choose, never AMBIGUOUS_WINDOW', async () => {
@@ -1391,7 +1391,7 @@ suite('Multi-window routing', () => {
             const gamma = await openRecorder('gamma', typedOk);
             const router = newRouter();
             await router.serialOp('handleOpen', { path: 'COM7', window: String(alpha.window.pid) });
-            await router.serialOp('handleStatus', {});
+            await router.serialOp('handleRead', {});
             await router.handleFlash({ window: String(beta.window.pid) });
             const before = [alpha.bodies.length, beta.bodies.length, gamma.bodies.length];
             await router.sessionEnded(SESSION);
@@ -1415,7 +1415,7 @@ suite('Multi-window routing', () => {
             // WORKER_TIMEOUT within 200 ms; the session end has its own 2 s.
             const router = newRouter({ budgetMs: () => 200, healthTimeoutMs: 200 });
             for (const w of [refusing, silent, gone]) {
-                await router.serialOp('handleStatus', { window: String(w.window.pid) }).catch(() => undefined);
+                await router.serialOp('handleRead', { window: String(w.window.pid) }).catch(() => undefined);
             }
             livePids.delete(gone.window.pid);
             const started = Date.now();

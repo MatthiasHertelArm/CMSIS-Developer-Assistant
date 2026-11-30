@@ -122,7 +122,7 @@ async function main(): Promise<void> {
 
     const setA: Query[] = [];
     const setB: Query[] = [];
-    /** (c) the bare register name — what an agent types after lookup_register. */
+    /** (c) the bare register name — what an agent types after lookup_peripheral { name, register }. */
     const setC: Query[] = [];
     const seen = new Set<string>();
     for (const peripheral of svd.peripherals) {

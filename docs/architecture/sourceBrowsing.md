@@ -14,7 +14,14 @@ finds text, not symbols: comments, the branches of other devices, statics of
 the same name, across the workspace and the packs. It cannot say what a
 register macro expands to for this device or who calls a function three
 levels up. `lookup_symbol` answers for the linked image and `get_call_stack`
-for a halted target; neither reads the source.
+for a halted target; neither reads the source. The two stay separate tools
+because they read different things and fail for different reasons: the image
+has the address, the size in bytes and the object file and needs a build;
+the index has the source line and the references and needs clangd. They hand
+over to each other: with the source tools on, a `lookup_symbol` answer that
+found one symbol ends with the `source_find` call for it (the path from a
+fault PC to the source), and `source_find` names `lookup_symbol` for a symbol
+of an assembler file.
 
 clangd answers these questions from an index built with the compile commands
 of the active context, and a window with the Keil Studio Pack already runs it

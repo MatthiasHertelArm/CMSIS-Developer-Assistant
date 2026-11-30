@@ -270,7 +270,7 @@
         "cmsis-developer-assistant.redactSecrets": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Withhold variable and expression values whose name or content looks like a credential (API key, token, password, connection string) before they are sent to an AI agent. Numeric scalars are never withheld, so firmware flags and counters named `auth`, `token` or `key` stay readable. Raw target reads — `read_memory`, `read_core_registers`, `read_peripheral_register`, `get_fault_info`, and GDB commands passed through `evaluate_expression` as `-exec …` or `>…` — are never redacted."
+          "markdownDescription": "Withhold variable and expression values whose name or content looks like a credential (API key, token, password, connection string) before they are sent to an AI agent. Numeric scalars are never withheld, so firmware flags and counters named `auth`, `token` or `key` stay readable. Raw target reads — `read_memory`, `read_core_registers`, `read_peripheral_register`, `diagnose_fault`, and GDB commands passed through `evaluate_expression` as `-exec …` or `>…` — are never redacted."
         },
         "cmsis-developer-assistant.dapRequestTimeoutMs": {
           "type": "number",
@@ -298,14 +298,14 @@
         "cmsis-developer-assistant.serial.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "Offer the `serial_*` tools (UART ports and the Serial Monitor) to AI agents. Off removes the eleven serial tools from the MCP tool list, which every agent turn carries — worth it when your workflow never reads a UART. Read once at activation: changing it needs a window reload, and it applies to the next agent connection."
+          "markdownDescription": "Offer the `serial_*` tools (UART ports) to AI agents. Off removes the six serial tools from the MCP tool list, which every agent turn carries — worth it when your workflow never reads a UART. Read once at activation: changing it needs a window reload, and it applies to the next agent connection."
         },
         "cmsis-developer-assistant.serial.idleCloseSeconds": {
           "type": "number",
           "default": 300,
           "minimum": 0,
           "scope": "window",
-          "markdownDescription": "Release a serial port an AI agent opened with `serial_open` after this many seconds without a serial tool call (`serial_read`, `serial_write`, `serial_status`, `serial_clear_buffer`), so the Serial Monitor or a terminal can open it again. Bytes the board sends do not count as use. `0` turns the idle release off; a port is still released when the agent's MCP session ends. Read at each `serial_open`: no reload needed."
+          "markdownDescription": "Release a serial port an AI agent opened with `serial_open` after this many seconds without a serial tool call (`serial_read`, `serial_write`, `serial_list_ports`), so the Serial Monitor or a terminal can open it again. Bytes the board sends do not count as use. `0` turns the idle release off; a port is still released when the agent's MCP session ends. Read at each `serial_open`: no reload needed."
         },
         "cmsis-developer-assistant.packDocs.enabled": {
           "type": "boolean",

@@ -193,7 +193,13 @@ catalog, which every window answers alike, so it takes the ladder and, where
 the ladder would refuse a tie, the router's own window
 (`resolveAnyWindow()`, which `open_solution` uses for its tie too).
 `serial_list_ports` goes the same way: the serial ports belong to the
-machine, and every window lists the same ones. The other serial tools keep
+machine, and every window lists the same ones. Since 2.9.5 its last line is
+the state of the port the answering window owns, and the call restarts that
+port's idle time: for a session with a target that is the target's window,
+which is the port the session opened; on a tie it is the router's own
+window, whose port may be none of the session's, where the separate
+`serial_status` was refused. The list is worth more than a refusal there,
+and the line names the path and the holder. The other serial tools keep
 the ladder, since a port is opened and read in one window.
 
 `get_session_status` is the call agents make when another one failed, and
@@ -539,8 +545,7 @@ and the problem journal. `sessionEnded {sessionId}` (#49) is one: the router
 posts it, fire-and-forget with 2 s, to every window an MCP session forwarded
 to once the session ended (`RoutingDebuggingHandler.sessionEnded()`, which
 remembers those pids per session), and the window releases the serial port
-and the Serial Monitor subscription the session held there (see
-[serial.md](serial.md)). A window of an earlier version answers "not a known
+the session held there (see [serial.md](serial.md)). A window of an earlier version answers "not a known
 operation", which the router ignores.
 
 All other ops run through `runJournaled()`: registered in the window's

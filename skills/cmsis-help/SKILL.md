@@ -48,7 +48,7 @@ These rules cover Arm Cortex-M targets of the CMSIS Debugger (`gdbtarget` launch
 | a grep over the build log | `get_build_diagnostics` |
 | `screen /dev/tty…`, `cat /dev/tty…`, PuTTY or `type COM3` on Windows, a pyserial script | `serial_capture` for one read; `serial_open`, `serial_read`, `serial_write` |
 | `curl localhost:<port>` with the registry token | `list_debug_windows`, `select_debug_window` |
-| reading a PDF, a web search for a register | `list_target_docs`, `search_target_docs`, `read_doc_pages`, `fetch_doc`, `get_peripheral_docs`, `lookup_register` |
+| reading a PDF, a web search for a register | `list_target_docs`, `search_target_docs`, `read_doc_pages`, `fetch_doc`, `get_peripheral_docs`, `lookup_peripheral` |
 <!-- cmsis-developer-assistant:shell-to-tool:end -->
 
 ## Health check (read-only)
@@ -82,7 +82,7 @@ This skill is the entry point for host-side CMSIS work too: builds, refreshes, t
 | `flash`, `PROBE_BUSY`, `start_debugging` | topic `flash` |
 | Breakpoints, logpoints, the breakpoint budget | topic `breakpoints` |
 | Variables, registers, memory, peripherals, run control | topic `inspection` |
-| A HardFault or another fault | topic `faults`: its first step is `diagnose_fault` (`get_fault_info` for the registers alone); `knowledge_search HardFault` for the live-debugging procedure (`proc-cmsis-debug-live`) |
+| A HardFault or another fault | topic `faults`: its first step is `diagnose_fault`, which also decodes the fault registers; `knowledge_search HardFault` for the live-debugging procedure (`proc-cmsis-debug-live`) |
 | A hang, a breakpoint that never hits, a wrong value | topic `troubleshooting` |
 | An error text from a build, csolution, packchk or svdconv | `knowledge_search` with the exact text |
 | A datasheet, reference manual or register meaning | `list_target_docs`, then `search_target_docs`; never read the PDF yourself |

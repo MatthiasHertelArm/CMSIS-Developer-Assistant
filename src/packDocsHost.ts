@@ -48,7 +48,7 @@ import { projectFacts } from './core/knowledge/projectFacts';
 import { setKnownMessageLookup } from './core/knowledge/knownMessageLookup';
 import { KnowledgeHandler, KnowledgeHost } from './knowledgeHandler';
 import { PackDocsHandlers } from './packDocsDispatch';
-import { createSourceBrowseHandler } from './sourceBrowseHost';
+import { createSourceBrowseHandler, readSourceBrowsingGate } from './sourceBrowseHost';
 import { SERVER_VERSION } from './debuggingExecutor';
 import { logger } from './utils/logger';
 
@@ -275,10 +275,13 @@ export function makeKnowledgeHost(docs: PackDocsHost, build: BuildInfoHost, bund
 }
 
 export function makeBuildInfoHost(): BuildInfoHost {
+    // Read once, as the gate of the source tools is: a hand-over must not name a tool the session does not list.
+    const sourceBrowsing = readSourceBrowsingGate();
     return {
         workspaceFolders,
         findFiles: (glob) => findFiles(glob, 200),
         settings: () => readBuildInfoSettings(),
+        sourceBrowsing: () => sourceBrowsing,
         log: logger,
         activeContext,
     };
