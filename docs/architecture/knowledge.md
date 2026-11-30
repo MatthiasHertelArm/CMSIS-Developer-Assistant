@@ -126,18 +126,32 @@ that a project needs no Python tool.
 - **A read link is a pointer, not a statement.** A core index can hold
   edges that no unit states: a model read them out of the text of a unit,
   and the knowledge base stores them under relation names of their own
-  (`READ_RELATIONS` in `store.ts`: `details`, `builds_on`, `see_also`,
-  `about`, `example`, `uses`), each with its quote in the edge's `qual`.
-  They give a section of a manual, which states no relation, a way on to
-  other units and to the entities it is about; nobody reviewed them. So a
-  read link never acts like a stated relation. The search reads none of
-  them: a unit replaces the unit it `refines`, and the knowledge base
-  measured that `details` links under that name take hit@5 of its golden
-  set from 0.94 to 0.70. And `neighbours()` sorts them after the stated
-  relations, so that where `knowledge_expand` and the browser cut a list,
-  no stated relation makes room for a read link; the header of a cut list
-  with read links says that order. An index without read links (an older
-  core index, a pack's, the workspace's) gives the lists it gave before.
+  (`READ_RELATIONS` in `store.ts`: `details`, `builds_on`, `uses`, `about`,
+  `see_also`, `example`), each with its quote in the edge's `qual`. They
+  give a section of a manual, which states no relation, a way on to other
+  units and to the entities it is about; nobody reviewed them. So a read
+  link never acts like a stated relation. The search reads none of them: a
+  unit replaces the unit it `refines`, and the knowledge base measured that
+  `details` links under that name take hit@5 of its golden set from 0.94 to
+  0.70. And `neighbours()` sorts them after the stated relations, so that
+  where `knowledge_expand` and the browser cut a list, no stated relation
+  makes room for a read link. Among themselves they stand in the order of
+  their use to a reader, which is the order of `READ_RELATIONS`: the
+  general text that a unit details first, the entity that it only takes as
+  its example last. An index without read links (an older core index, a
+  pack's, the workspace's) gives the lines it gave before.
+- **The reply says what it leaves out.** A node can have hundreds of
+  relations, and `knowledge_expand` prints 40. The header of a cut list
+  names every relation of the node with its count (`relationCountsOf`), so
+  that the agent knows which `relation` narrows it, and says the order when
+  read links are among the lines. The quotes of a read link, which say why
+  it is there, are shown for one relation only: under every line of a
+  mixed list they would double the reply, and `neighbours()` reads them
+  only when asked. `knowledge_get` names the read links of a unit by their
+  counts, because the stated relations of the frontmatter are all that it
+  shows, and a section of a manual has none: nothing else would point from
+  it to `knowledge_expand`. The browser draws a read link dashed, in the
+  colour of the stated relation nearest to it.
 - **A pack's units stay with the pack.** A unit a pack ships is scoped to
   the pack by its `scoped_to` edge, and when its index was built without
   those edges, by the index it comes from: `packScopeOf` reads the pack from
