@@ -1,6 +1,6 @@
 # TPIP Report for CMSIS Developer Assistant
 
-Generated for release: 2.9.6
+Generated for release: 2.11.0
 
 | *Package* | *Version* | *Repository* | *License* |
 | --- | --- | --- | --- |

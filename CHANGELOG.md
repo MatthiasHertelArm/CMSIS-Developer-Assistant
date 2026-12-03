@@ -4,6 +4,10 @@ All notable changes to CMSIS Developer Assistant will be documented in this file
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [2.11.0] - Unreleased
+
+Previews of the 2.12.0 cycle, built on the 2.9.6 line: the serial tools read through the CMSIS Serial Monitor when it is installed, and the debug actions use what the next CMSIS Solution release adds to its API version 3.
+
 ## [2.9.6] - Unreleased
 
 The 2.9.5 line under its release number: 2.9.5 was published only as previews (`v2.9.5-preview*`, `v2.9.6-preview*` on the fork) and is not released on its own.
