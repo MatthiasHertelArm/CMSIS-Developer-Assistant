@@ -4,7 +4,9 @@ All notable changes to CMSIS Developer Assistant will be documented in this file
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [2.9.5] - Unreleased
+## [2.9.6] - Unreleased
+
+The 2.9.5 line under its release number: 2.9.5 was published only as previews (`v2.9.5-preview*`, `v2.9.6-preview*` on the fork) and is not released on its own.
 
 Source browsing (proposal 2.9.5): two experimental tools that answer where a C or C++ symbol is defined, used and called, from the clangd the editor runs. They are off by default. From this release experimental means off by default: the documentation, build-artefact and knowledge tools, which are on, lose the label. Eight tools are removed: each asked a question that another tool answers, or could not answer at all; a default installation lists 55 tools instead of 63.
 

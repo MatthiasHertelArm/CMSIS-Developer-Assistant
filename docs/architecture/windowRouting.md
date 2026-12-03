@@ -193,7 +193,7 @@ catalog, which every window answers alike, so it takes the ladder and, where
 the ladder would refuse a tie, the router's own window
 (`resolveAnyWindow()`, which `open_solution` uses for its tie too).
 `serial_list_ports` goes the same way: the serial ports belong to the
-machine, and every window lists the same ones. Since 2.9.5 its last line is
+machine, and every window lists the same ones. Since 2.9.6 its last line is
 the state of the port the answering window owns, and the call restarts that
 port's idle time: for a session with a target that is the target's window,
 which is the port the session opened; on a tie it is the router's own

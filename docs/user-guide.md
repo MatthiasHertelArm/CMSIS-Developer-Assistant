@@ -505,7 +505,7 @@ Tools without a file path (`read_memory`, `cmsis_action`, `flash`, `reset`, the 
 
 ### The agent cannot read the Serial Monitor's session
 
-The Serial Monitor extension (0.13) gives other extensions an API (version 0) that lists ports and starts or stops monitoring a port, but has no event for the data it receives. No tool therefore reads a port the Serial Monitor holds (the tools `serial_subscribe_monitor` and `serial_unsubscribe_monitor`, which could only report this, were removed in 2.9.5). Stop monitoring the port in the Serial Monitor so that the agent can read it with `serial_capture`, or `serial_open` and `serial_read`, which own the port from the MCP server; or read the output in the Serial Monitor panel yourself.
+The Serial Monitor extension (0.13) gives other extensions an API (version 0) that lists ports and starts or stops monitoring a port, but has no event for the data it receives. No tool therefore reads a port the Serial Monitor holds (the tools `serial_subscribe_monitor` and `serial_unsubscribe_monitor`, which could only report this, were removed in 2.9.6). Stop monitoring the port in the Serial Monitor so that the agent can read it with `serial_capture`, or `serial_open` and `serial_read`, which own the port from the MCP server; or read the output in the Serial Monitor panel yourself.
 
 ### Kimi Code has no CMSIS tools, or asks before every call
 
