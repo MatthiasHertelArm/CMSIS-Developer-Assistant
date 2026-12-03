@@ -534,14 +534,16 @@ window's CMSIS job tracker (next section):
   (`stopFollowUps()`, #135), since that re-run is no task, and the reply
   waits for the result within the same budget; with nothing to stop it says
   so. It never switches the target.
-- `refresh` issues `cmsis-csolution.refresh`, the panel's Refresh, which in
-  CMSIS Solution 1.72.0 is a convert with `updateRte`: it writes the files a
-  component brings that a build reports as "not found; use --update-rte".
-  It runs no task, so no job follows it; the call waits until the
-  solution's `<name>.cbuild-idx.yml` has changed and stays unchanged for one
-  more look, and answers with the messages csolution recorded there
-  (`idxMessages()`). A failed build whose errors ask for `--update-rte`
-  names `refresh` in its hint.
+- `refresh` is the panel's Refresh (Update RTE) through API version 3:
+  `convertSolution({ updateRte: true })`, the convert with the RTE update
+  that writes the files a component brings that a build reports as "not
+  found; use --update-rte". It runs no task, so no job follows it; the call
+  ends when the convert resolves and answers with csolution's messages, as
+  `convert` does. It does not issue `cmsis-csolution.refresh` and wait
+  for `<name>.cbuild-idx.yml` to change: csolution leaves a file whose
+  content would not change untouched, so such a wait runs to the deadline
+  whenever the refresh changed nothing. A failed build whose errors ask for
+  `--update-rte` names `refresh` in its hint.
 - `activate_environment` issues `environment-manager.reactivate`, the Arm
   Tools Environment Manager's Reactivate Environment, which no tool could
   issue before: an agent could only ask the user, and could not tell
@@ -551,7 +553,7 @@ window's CMSIS job tracker (next section):
   with (`environmentFiles()` finds both). The command takes the manifest's
   Uri, as the Explorer's context menu hands it, and fails without one. The call is refused when the
   command is not registered (the extension is missing) or the solution has
-  no manifest, and otherwise waits as `refresh` does, for the record to
+  no manifest, and otherwise waits for the record to
   change and stay unchanged one more look, then lists the tools it names
   (`readToolsEnvironment()`). The command's promise is the end of the
   activation (#139): the Environment Manager resolves it once vcpkg is done,

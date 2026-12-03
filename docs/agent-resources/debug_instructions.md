@@ -176,7 +176,7 @@ After `cmsis_action load_and_debug` (or `start_debugging`), call `get_device_inf
 | `build` | Build the active context. | Waits for the cbuild task. |
 | `rebuild` | Build the active context from scratch (`cbuild --rebuild`). | Like `build`. |
 | `clean` | Remove the `out` and `tmp` directories of the whole solution (`cbuild --clean`, every target). | Waits for the task; says which images of the active target it removed. Build again before `load`. |
-| `refresh` | The panel's *Refresh (Reload Packs, Update RTE)*: convert with the RTE update, which writes the files a component brings (a build error "not found; use --update-rte"). | Waits until csolution rewrote `<name>.cbuild-idx.yml`, then ✅ or ❌ with its messages. Build next. |
+| `refresh` | Convert with the RTE update (CMSIS Solution's API v3), which writes the files a component brings (a build error "not found; use --update-rte"). | Waits for the convert, then ✅ or ❌ with csolution's messages. Build next. |
 | `activate_environment` | The Arm Tools Environment Manager's *Reactivate Environment*: re-resolve `vcpkg-configuration.json`, install what is missing; CMSIS Solution then rewrites `.cmsis/tools-environment.yml`, the tools its tasks use. A build result "Note: vcpkg-configuration.json is newer than …" or "… has not been activated" needs it. | ✅ with the tools once the record is rewritten, or once the activation ended without that (environment current); `running` while tools download or a prompt waits. Build next. |
 | `load` | Flash the built image. | Waits for the flash task. |
 | `erase` | Erase target flash. | Waits for the task. |

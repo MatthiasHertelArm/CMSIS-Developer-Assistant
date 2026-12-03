@@ -28,7 +28,7 @@ import { PickerCancelled, type IDebugConfigurationManager } from '../utils/debug
 import { REDACTION_NOTICE } from '../utils/secretRedaction';
 import { FRAME_FOCUS_WAIT_MS, type StopWaitResult } from '../utils/sessionStateTracker';
 import { HardwareTimeoutError } from '../utils/timeout';
-import type { SolutionApi } from '../core/solutionApi';
+import type { ApiConvertResult, SolutionApi } from '../core/solutionApi';
 import { activeCbuildRunFile, type SolutionSource } from '../utils/solutionQueries';
 import { LOCKUP_NOTE, wedgeHint } from '../core/probeWedge';
 import { renderResetOutcome, ResetOutcomeView } from '../core/resetAssist';
@@ -434,7 +434,7 @@ async function journaled(callId: string, run: () => Promise<ToolText>): Promise<
 }
 
 /** The text of a call that ends with a reply of the given status. */
-async function replyAnswer(pending: Promise<ToolText>, status: 'running' | 'timeout'): Promise<string> {
+async function replyAnswer(pending: Promise<ToolText>, status: 'ok' | 'running' | 'timeout'): Promise<string> {
     const answered = await pending;
     assert.ok(typeof answered === 'object' && answered.status === status, `expected status ${status}, got ${JSON.stringify(answered)}`);
     return answered.text;
@@ -4959,49 +4959,39 @@ suite('DebuggingHandler', () => {
                 });
             });
 
-            test('refresh: the panel\'s Refresh, then csolution\'s messages from the rewritten index; an index that stays as it was answers running', async () => {
-                const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cda-refresh-'));
-                try {
-                    const index = path.join(dir, 'demo.cbuild-idx.yml');
-                    const idx = (errors: string[], warnings: string[]): string => [
-                        'build-idx:', '  csolution: demo.csolution.yml', '  messages:',
-                        ...(errors.length > 0 ? ['    errors:', ...errors.map((message) => `      - "${message}"`)] : []),
-                        ...(warnings.length > 0 ? ['    warnings:', ...warnings.map((message) => `      - "${message}"`)] : []),
-                        '',
-                    ].join('\n');
-                    fs.writeFileSync(index, idx(['file \'RTE/CMSIS/RTX_Config.c\' not found; use --update-rte'], []));
-                    let next = idx([], ['file \'RTE/CMSIS_Driver_Validation/DV_USART_Config.h.base\' not found; base version unknown']);
-                    let refreshes = 0;
-                    const rewrites = (): void => {
-                        refreshes++;
-                        setTimeout(() => fs.writeFileSync(index, next), 20);
-                    };
-                    solutionOn('HE', {
-                        'cmsis-csolution.getSolutionFile': () => path.join(dir, 'demo.csolution.yml'),
-                        'cmsis-csolution.refresh': rewrites,
-                    });
-                    const w = jobWorld(5);
-                    assert.match(await textAnswer(w.handler.handleCmsisCommand({ action: 'refresh' })),
-                        /^✅ CMSIS 'refresh' on HE: the solution was converted with the RTE update after [\d.]+ s, and demo\.cbuild-idx\.yml records 0 error\(s\), 1 warning\(s\)\. csolution's warnings:\n  warning: file 'RTE\/CMSIS_Driver_Validation\/DV_USART_Config\.h\.base' not found; base version unknown\nNext: cmsis_action build\.$/);
+            test('refresh: convertSolution with the RTE update, answered when it resolves, also when csolution leaves the index as it was', async () => {
+                const asked: unknown[] = [];
+                let answer: ApiConvertResult | 'never' = {
+                    success: true, severity: 'warning', detection: false,
+                    logMessages: { warnings: ['file \'RTE/CMSIS_Driver_Validation/DV_USART_Config.h.base\' not found; base version unknown'] },
+                };
+                const v3 = {
+                    getBoards: async () => [], getDevices: async () => [], getDraftProjects: async () => [], createNewSolution: async () => undefined,
+                    getTargets: async () => ['HE'],
+                    convertSolution: (options?: { updateRte?: boolean }) => {
+                        asked.push(options);
+                        return answer === 'never' ? new Promise<ApiConvertResult>(() => undefined) : Promise.resolve(answer);
+                    },
+                };
+                const handle = { isActive: true, version: '1.72.1', exports: { getApi: (version: number) => { if (version !== 3) { throw new Error('no'); } return v3; } }, activate: async () => undefined };
+                const w = jobWorld(5, { solutionExtension: () => handle });
+                solutionOn('HE', {
+                    'cmsis-csolution.refresh': () => { throw new Error('the panel command is no longer issued'); },
+                });
+                assert.match(await replyAnswer(w.handler.handleCmsisCommand({ action: 'refresh' }), 'ok'),
+                    /^✅ CMSIS 'refresh' on HE: csolution convert succeeded after [\d.]+ s \(0 error\(s\), 1 warning\(s\), with the RTE update\)\. csolution's messages:\n  warning: file 'RTE\/CMSIS_Driver_Validation\/DV_USART_Config\.h\.base' not found; base version unknown\nNext: cmsis_action build\.$/);
+                assert.deepStrictEqual(asked, [{ updateRte: true }]);
 
-                    next = idx(['component \'ARM::CMSIS:RTOS2:Keil RTX6\' not found'], []);
-                    const failed = await refusalOf(w.handler.handleCmsisCommand({ action: 'refresh' }), 'TASK_FAILED');
-                    assert.match(failed.message, /^❌ CMSIS 'refresh' on HE: the convert with the RTE update recorded 1 error\(s\), 0 warning\(s\) in demo\.cbuild-idx\.yml after [\d.]+ s:\n  error: component 'ARM::CMSIS:RTOS2:Keil RTX6' not found$/);
-                    assert.ok(failed.hint?.startsWith('Fix the first error'), failed.hint);
+                answer = { success: false, severity: 'error', detection: false, logMessages: { errors: ['component \'ARM::CMSIS:RTOS2:Keil RTX6\' not found'] } };
+                const failed = await refusalOf(w.handler.handleCmsisCommand({ action: 'refresh' }), 'TASK_FAILED');
+                assert.match(failed.message, /^❌ CMSIS 'refresh' on HE: csolution convert failed \(severity error, 1 error\(s\), 0 warning\(s\)\) after [\d.]+ s:\n  error: component 'ARM::CMSIS:RTOS2:Keil RTX6' not found$/);
+                assert.ok(failed.hint?.endsWith('then cmsis_action refresh again.'), failed.hint);
 
-                    again();
-                    solutionOn('HE', {
-                        'cmsis-csolution.getSolutionFile': () => path.join(dir, 'demo.csolution.yml'),
-                        'cmsis-csolution.refresh': () => {
-                            refreshes++;
-                        },
-                    });
-                    assert.match(await replyAnswer(w.handler.handleCmsisCommand({ action: 'refresh', timeoutMs: 3_000 }), 'running'),
-                        /^CMSIS 'refresh' on HE issued via 'cmsis-csolution\.refresh'; csolution has not rewritten demo\.cbuild-idx\.yml after [\d.]+ s\. /);
-                    assert.strictEqual(refreshes, 3);
-                } finally {
-                    fs.rmSync(dir, { recursive: true, force: true });
-                }
+                answer = 'never';
+                assert.match(await replyAnswer(w.handler.handleCmsisCommand({ action: 'refresh', timeoutMs: 3_000 }), 'running'),
+                    /^CMSIS 'refresh' on HE: csolution convert is still running after [\d.]+ s; it has no cancel\. It may still load or download packs /);
+                assert.strictEqual(asked.length, 3);
+                w.tracker.dispose();
             });
 
             test('a build whose csolution errors ask for --update-rte names refresh in its hint', async () => {
