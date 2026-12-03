@@ -117,7 +117,7 @@ import {
     runtimeOf,
     SETUP_WAIT_MS,
 } from '../core/cmsisTasks';
-import { idxFileName, IdxMessages, idxMessages, readToolsEnvironment, ToolsEnvironment } from '../core/buildFailure';
+import { readToolsEnvironment, ToolsEnvironment } from '../core/buildFailure';
 import {
     applyActiveSolution,
     formatTargetChoices,
@@ -221,7 +221,6 @@ const ACTION_COMMANDS: ReadonlyMap<string, string> = new Map([
     ['build', 'cmsis-csolution.build'],
     ['rebuild', 'cmsis-csolution.rebuild'],
     ['clean', 'cmsis-csolution.clean'],
-    ['refresh', 'cmsis-csolution.refresh'],
     ['activate_environment', ENVIRONMENT_COMMAND],
     ['stop_build', 'cmsis-csolution.stopBuild'],
     ['load', 'cmsis-csolution.cmsisLoad'],
@@ -2026,9 +2025,9 @@ export async function runCmsisAction(
         throw await whyNoSolution(`CMSIS '${action}'`, solution.description, host, executor.getDiagnostics().serverVersion);
     }
 
-    if (action === 'convert') {
+    if (action === 'convert' || action === 'refresh') {
         // Refused before a target switch: 1.72.0 has no convertSolution.
-        requireV3Method(peekSolutionApi(host.solutionExtension()) ?? ({} as SolutionApi), 'convertSolution', `CMSIS 'convert'`);
+        requireV3Method(peekSolutionApi(host.solutionExtension()) ?? ({} as SolutionApi), 'convertSolution', `CMSIS '${action}'`);
     }
     let active = await activeTargetName();
     if (action === 'stop_build') {
@@ -2082,8 +2081,8 @@ export async function runCmsisAction(
         active = outcome.active;
     }
     const tag = active ? ` on ${active}${switchedFrom !== undefined ? `, switched from ${switchedFrom}` : ''}` : '';
-    if (action === 'convert') {
-        return withNote(await convertSolution(host, tag, deadline), dropInNote(solution.solutionPath));
+    if (action === 'convert' || action === 'refresh') {
+        return withNote(await convertSolution(host, tag, deadline, action), dropInNote(solution.solutionPath));
     }
 
     const command = ACTION_COMMANDS.get(action);
@@ -2154,11 +2153,6 @@ export async function runCmsisAction(
             const answer = await sessionPhase(issue, action, '', runAlive, { sinceSeq, focus });
             return withPreface(runAlive ? answer : withoutRunNote(answer, endpoints), preface);
         }
-        case 'refresh':
-            if (!solution.solutionPath) {
-                throw new ToolError('INTERNAL', `CMSIS 'refresh'${tag} not attempted: the CMSIS Solution extension names no solution file.`);
-            }
-            return withNote(await refreshSolution(issue, solution.solutionPath), dropInNote(solution.solutionPath));
         case 'activate_environment':
             if (!solution.solutionPath) {
                 throw new ToolError('INTERNAL', `CMSIS 'activate_environment'${tag} not attempted: the CMSIS Solution extension names no solution file.`);
@@ -2287,10 +2281,8 @@ async function reserveRunPorts(issue: Issue, action: string, folder: string): Pr
     return reservePorts(issue, runTaskGdbPorts(words, fromFile).map((port) => ({ port, start })));
 }
 
-/** How often `refresh` looks at the index csolution rewrites. */
+/** How often `activate_environment` looks at the record CMSIS Solution rewrites. */
 const REFRESH_POLL_MS = 250;
-/** The index lines a `refresh` result shows at most. */
-const REFRESH_LINES = 10;
 
 /** The modification time of a file, or undefined when it is not there. */
 function mtimeOf(file: string): number | undefined {
@@ -2301,79 +2293,22 @@ function mtimeOf(file: string): number | undefined {
     }
 }
 
-/**
- * `refresh`: CMSIS Solution's Refresh (Reload Packs, Update RTE), the button
- * of its panel. In 1.72.0 it reloads the solution's files and asks for a
- * convert with `updateRte`: csolution then writes the RTE files the
- * components need — a build without them fails with "not found; use
- * --update-rte" — and rewrites `<solution>.cbuild-idx.yml`. The call waits
- * until that file has changed and stays unchanged for one more look, then
- * answers with the errors and warnings csolution recorded there; a convert
- * that outlasts the wait (packs to download) answers `running`.
- */
-async function refreshSolution(issue: Issue, solutionPath: string): Promise<ToolText> {
-    const { host } = issue.context;
-    const index = path.join(path.dirname(solutionPath), idxFileName(solutionPath));
-    const before = mtimeOf(index);
-    const issuedAt = host.now();
-    await issueCommand(issue, 'refresh');
-    let seen: number | undefined;
-    for (;;) {
-        const now = mtimeOf(index);
-        if (now !== undefined && now !== before && now === seen) {
-            break;
-        }
-        seen = now;
-        if (host.now() >= answerBy(issue)) {
-            return {
-                text: `CMSIS 'refresh'${issue.tag} issued via '${issue.command}'; csolution has not rewritten ${path.basename(index)} after `
-                    + `${formatDuration(host.now() - issuedAt)}. The convert may still load or download packs (the CMSIS Solution output `
-                    + 'channel shows it): call cmsis_action build once it is done — do not issue refresh again.',
-                status: 'running',
-            };
-        }
-        await host.sleep(REFRESH_POLL_MS);
-    }
-    let messages: IdxMessages;
-    try {
-        messages = idxMessages(fs.readFileSync(index, 'utf8'));
-    } catch (caught) {
-        throw new ToolError('INTERNAL', `CMSIS 'refresh'${issue.tag}: csolution rewrote ${index}, but it could not be read (${failureText(caught)}).`);
-    }
-    return refreshResult(issue.tag, path.basename(index), messages, host.now() - issuedAt);
-}
-
-/** The answer of `refresh`: ✅ with csolution's warnings, or ❌ with its errors first. */
-function refreshResult(tag: string, index: string, messages: IdxMessages, tookMs: number): ToolText {
-    const all = [...messages.errors, ...messages.warnings];
-    const lines = all.slice(0, REFRESH_LINES).map((message) => `  ${message.severity}: ${message.message}${message.context ? ` (${message.context})` : ''}`);
-    if (all.length > REFRESH_LINES) {
-        lines.push(`  … ${all.length - REFRESH_LINES} more in ${index}`);
-    }
-    const counts = `${messages.errors.length} error(s), ${messages.warnings.length} warning(s)`;
-    if (messages.errors.length > 0) {
-        throw new ToolError('TASK_FAILED',
-            `❌ CMSIS 'refresh'${tag}: the convert with the RTE update recorded ${counts} in ${index} after ${formatDuration(tookMs)}:\n${lines.join('\n')}`,
-            'Fix the first error (a missing pack or component, a name the csolution gets wrong), then cmsis_action refresh again; build once it '
-                + 'records no error.');
-    }
-    const warned = lines.length > 0 ? ` csolution's warnings:\n${lines.join('\n')}\n` : ' ';
-    return `✅ CMSIS 'refresh'${tag}: the solution was converted with the RTE update after ${formatDuration(tookMs)}, `
-        + `and ${index} records ${counts}.${warned}Next: cmsis_action build.`;
-}
-
 /** The csolution messages a `convert` result lists at most. */
 const CONVERT_LINES = 12;
 
 /**
- * `convert`: csolution convert of the active target set through API version
- * 3 (`convertSolution`, without the RTE update and without a build). A
- * build in flight is not converted under. Errors are a `TASK_FAILED` with
- * csolution's lines; `detection` (a compiler or layer still to choose) says
- * where to choose it.
+ * `convert` and `refresh`: csolution convert of the active target set
+ * through API version 3 (`convertSolution`, no build); `refresh` asks for
+ * the RTE update, which writes the files a component brings that a build
+ * reports as "not found; use --update-rte". The call ends when the convert
+ * does: csolution leaves an index whose content is unchanged untouched, so
+ * the file is no sign of the end. A build in flight is not converted under.
+ * Errors are a `TASK_FAILED` with csolution's lines; `detection` (a
+ * compiler or layer still to choose) says where to choose it.
  */
-async function convertSolution(host: HandlerHost, tag: string, deadline: number): Promise<ToolText> {
-    const what = `CMSIS 'convert'${tag}`;
+async function convertSolution(host: HandlerHost, tag: string, deadline: number, action: 'convert' | 'refresh'): Promise<ToolText> {
+    const what = `CMSIS '${action}'${tag}`;
+    const updateRte = action === 'refresh';
     const convert = requireV3Method(peekSolutionApi(host.solutionExtension()) ?? ({} as SolutionApi), 'convertSolution', what);
     const tracker = host.cmsisJobs();
     const building = BUILD_ACTIONS.map((kind) => tracker.inFlight(kind)).find((job): job is Job => job !== undefined);
@@ -2383,26 +2318,38 @@ async function convertSolution(host: HandlerHost, tag: string, deadline: number)
     }
     const startedAt = host.now();
     const waitMs = Math.max(1, deadline - DEADLINE_MARGIN_MS - startedAt);
-    let result: ApiConvertResult;
+    let result: ApiConvertResult | undefined;
     try {
-        result = await withTimeout('cmsis convertSolution', waitMs, () => Promise.resolve(convert({ updateRte: false })));
-    } catch (caught) {
-        if (caught instanceof HardwareTimeoutError) {
-            return {
-                text: `${what}: csolution convert is still running after ${formatDuration(waitMs)}; it has no cancel. `
-                    + 'Repeat cmsis_action convert later, or build: the build converts first.',
-                status: 'running',
-                data: { action: 'convert' },
-            };
+        // The wait runs on the host's clock, as the other waits of the call do.
+        let cancel: () => void = () => undefined;
+        const expired = new Promise<undefined>((settle) => {
+            cancel = host.startTimer(waitMs, () => settle(undefined));
+        });
+        try {
+            result = await Promise.race([Promise.resolve(convert({ updateRte })), expired]);
+        } finally {
+            cancel();
         }
+    } catch (caught) {
         throw new ToolError('TASK_FAILED', `❌ ${what}: CMSIS Solution's convertSolution rejected (${failureText(caught)}).`,
             'get_recent_problems shows what the extension reported.');
     }
-    return convertResult(what, result, host.now() - startedAt);
+    if (result === undefined) {
+        return {
+            text: `${what}: csolution convert is still running after ${formatDuration(waitMs)}; it has no cancel. `
+                + (updateRte
+                    ? 'It may still load or download packs (the CMSIS Solution output channel shows it): call cmsis_action build once it is done — do not issue refresh again.'
+                    : 'Repeat cmsis_action convert later, or build: the build converts first.'),
+            status: 'running',
+            data: { action },
+        };
+    }
+    return convertResult(what, result, host.now() - startedAt, updateRte);
 }
 
 /** The answer of `convert`: ✅ with csolution's warnings, or ❌ with its errors first. Exported for the tests. */
-export function convertResult(what: string, result: ApiConvertResult, tookMs: number): ToolText {
+export function convertResult(what: string, result: ApiConvertResult, tookMs: number, updateRte = false): ToolText {
+    const action = updateRte ? 'refresh' : 'convert';
     const texts = (list: unknown): string[] => (Array.isArray(list) ? list.filter((line): line is string => typeof line === 'string' && line.trim().length > 0) : []);
     const errors = texts(result?.logMessages?.errors);
     const warnings = texts(result?.logMessages?.warnings);
@@ -2421,13 +2368,14 @@ export function convertResult(what: string, result: ApiConvertResult, tookMs: nu
         throw new ToolError('TASK_FAILED',
             `❌ ${what}: csolution convert failed (severity ${String(result?.severity ?? 'unknown')}, ${counts}) after ${formatDuration(tookMs)}`
                 + `${lines.length > 0 ? `:\n${lines.join('\n')}` : '.'}${detection}`,
-            'Fix the first error (a missing pack: cmsis_query {what:\'packs\', scope:\'missing\', context}), then convert again.');
+            `Fix the first error (a missing pack: cmsis_query {what:'packs', scope:'missing', context}), then cmsis_action ${action} again.`);
     }
     const warned = lines.length > 0 ? ` csolution's messages:\n${lines.join('\n')}\n` : ' ';
     return {
-        text: `✅ ${what}: csolution convert succeeded after ${formatDuration(tookMs)} (${counts}, without the RTE update).${detection}${warned}Next: cmsis_action build.`,
+        text: `✅ ${what}: csolution convert succeeded after ${formatDuration(tookMs)} (${counts}, ${updateRte ? 'with' : 'without'} the RTE update).`
+            + `${detection}${warned}Next: cmsis_action build.`,
         status: 'ok',
-        data: { action: 'convert', success: true, severity: String(result.severity), detection: result.detection === true, errors: errors.length, warnings: warnings.length },
+        data: { action, success: true, severity: String(result.severity), detection: result.detection === true, errors: errors.length, warnings: warnings.length },
     };
 }
 
