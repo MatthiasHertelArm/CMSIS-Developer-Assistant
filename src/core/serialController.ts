@@ -142,6 +142,10 @@ export interface OwnedPort {
     on(event: 'data', listener: (chunk: Buffer) => void): unknown;
     on(event: 'error', listener: (err: Error) => void): unknown;
     on(event: 'close', listener: (err?: Error | null) => void): unknown;
+    /** The baud rate the port runs at, when it can differ from the one asked for (a port the CMSIS Serial Monitor shares). */
+    readonly baudRate?: number;
+    /** What holds the device, when it is not this extension itself: named in the log. */
+    readonly via?: string;
 }
 
 /** Where ports, timestamps, timers and problem records go and come from; each defaults to the real thing. */
@@ -241,7 +245,7 @@ export class SerialController {
     /** End of the queue of opens and closes. It never rejects, so a failed open does not block the next. */
     private portQueue: Promise<unknown> = Promise.resolve();
     private readonly listeners = new Set<() => void>();
-    private readonly createPort: (options: PortOptions) => OwnedPort;
+    private createPort: (options: PortOptions) => OwnedPort;
     private readonly clock: () => Date;
     private readonly timers: LeaseTimers;
     private readonly journal: (problem: ProblemInput) => void;
@@ -251,6 +255,21 @@ export class SerialController {
         this.clock = deps.clock ?? (() => new Date());
         this.timers = deps.timers ?? (deps.clock ? { ...REAL_TIMERS, now: () => this.clock().getTime() } : REAL_TIMERS);
         this.journal = deps.journal ?? ((problem) => { problemJournal().append(problem); });
+    }
+
+    /**
+     * Where the next open gets its device: `factory`, or serialport again
+     * without one. The extension sets it to the CMSIS Serial Monitor while
+     * that is installed and the setting allows it; a port that is open stays
+     * on the device it has.
+     */
+    usePortFactory(factory: ((options: PortOptions) => OwnedPort) | undefined): void {
+        this.createPort = factory ?? ((options) => this.serialPort(options));
+    }
+
+    /** A port of the `serialport` package: the default device, and the fallback of a factory. */
+    serialPort(options: PortOptions): OwnedPort {
+        return new SerialPort(options);
     }
 
     async listPorts(): Promise<SerialPortInfo[]> {
@@ -348,7 +367,7 @@ export class SerialController {
                     this.port = p;
                     this.openedAt = this.clock();
                     this.currentPath = opts.path;
-                    this.currentBaud = baudRate;
+                    this.currentBaud = p.baudRate ?? baudRate;
                     this.buffer = Buffer.alloc(0);
                     this.lastRelease = null;
                     this.capturing = terms.capture === true;
@@ -370,7 +389,8 @@ export class SerialController {
             }
             throw err;
         }
-        logger.info(`Serial port '${opts.path}' opened at ${baudRate} baud${terms.owner ? ` for MCP session ${terms.owner.slice(0, 8)}` : ''}`);
+        logger.info(`Serial port '${opts.path}' opened at ${this.currentBaud ?? baudRate} baud${this.port?.via ? ` through the ${this.port.via}` : ''}`
+            + `${terms.owner ? ` for MCP session ${terms.owner.slice(0, 8)}` : ''}`);
         this.changed();
         return this.generation;
     }

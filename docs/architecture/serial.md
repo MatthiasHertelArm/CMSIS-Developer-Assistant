@@ -7,11 +7,14 @@ its own serial state.
 
 ## Why it is built this way
 
-- **One backend.** The owned port
-  (`src/core/serialController.ts`) opens the device through the `serialport`
-  package and buffers what arrives, up to 1 MiB; `src/serialHandler.ts` turns
-  it into the tool answers. Nothing reads the user's Serial Monitor session:
-  its API has no data event (see
+- **One owned port, two devices underneath.** The owned port
+  (`src/core/serialController.ts`) buffers what arrives, up to 1 MiB;
+  `src/serialHandler.ts` turns it into the tool answers. Since 2.11.0 the
+  device comes from the CMSIS Serial Monitor (`Arm.vscode-serial-monitor`)
+  while that extension is installed and `serial.useCmsisSerialMonitor` is on
+  (see [Through the CMSIS Serial Monitor](#through-the-cmsis-serial-monitor)),
+  else from the `serialport` package, as before. Nothing reads the user's
+  Microsoft Serial Monitor session: its API has no data event (see
   [Why no tool reads the Serial Monitor](#why-no-tool-reads-the-serial-monitor)).
 - **Six tools, by what an agent asks.** `serial_list_ports` answers "which
   ports are there, and is mine open": the list, then the state of the owned
@@ -113,6 +116,38 @@ prints. The Serial Monitor's API does not allow it:
   which the Arm Device Manager requires, has another id and API (`getApi(1)`
   or `getApi(2)`: open, reveal, pause and resume a port, list ports) and no
   data event either.
+
+## Through the CMSIS Serial Monitor
+
+The CMSIS Serial Monitor (`Arm.vscode-serial-monitor`, Apache-2.0) owns the
+devices of its window and shares a connection between owners; its API
+version 1 passes on what it receives (`onData`). Through it the agent and the
+user's monitor tab read one port at once, where the `serialport` device
+makes the second of them fail with `PORT_HELD`.
+
+- **Only the device changes.** `MonitorPort`
+  (`src/core/serialMonitorPort.ts`) is an `OwnedPort`, so the lease, the
+  turns, `serial_capture` and the release rules stay as they are.
+  `src/serialMonitorBackend.ts` sets the controller's port factory at
+  activation (`usePortFactory()`); at each open it reads the setting and
+  whether the extension is installed, so neither needs a reload, and it
+  activates the extension on first use.
+- **Owner and sharing.** The port opens under the owner
+  `cmsis-developer-assistant`, with `reconnect: false`. When a tab shows the
+  port already, the open attaches to that connection: its settings are the
+  tab's, and the baud rate the tools report is the tab's
+  (`OwnedPort.baudRate`). What the tab received before is not replayed.
+  `serial_close` and every release give up this extension's share only; the
+  tab keeps the port.
+- **The end of a connection is the port's own close.** The monitor's
+  connection waiting for its device (`reconnecting`, an unplug) is released
+  as `disconnected`; one that closed or failed as `closed-unexpectedly`;
+  one whose owners no longer include this extension likewise. A device that
+  another program holds is refused by the monitor with the OS text, which is
+  `PORT_HELD` as before.
+- **Not here yet.** RTT, semihosting and the Event Recorder, which the
+  monitor also serves, have no tool: the window has one owned port, and a
+  second kind of connection beside a UART is a decision of its own.
 
 ## One read in one call
 
@@ -216,6 +251,9 @@ Nothing in VS Code said who held a port the Serial Monitor could not open.
   programming tools and the status-bar item say about a held port
 - `src/serialStatus.ts`: `SerialStatus`, `releaseSerialPort()`,
   `registerSerialHandle()`
+- `src/core/serialMonitorPort.ts`: `MonitorPort`, `SERIAL_MONITOR_OWNER`;
+  `src/serialMonitorBackend.ts`: `monitorPortFactory()`,
+  `registerSerialMonitorBackend()`, `serialMonitorApi()`
 - `src/core/serialCapture.ts`: `CaptureRecord`, `untilPattern()`,
   `renderCapture()`
 - `src/serialHandler.ts`: the tools, the setting, `handleListPorts()` with
@@ -242,6 +280,9 @@ Nothing in VS Code said who held a port the Serial Monitor could not open.
   `serial_open` is in flight
 - `src/test/debuggingHandler.test.ts`: the serial line of
   `get_session_status`, the note of `flash` and `cmsis_action load_and_run`
+- `src/test/serialMonitorPort.test.ts`: the port through a stand-in of the
+  CMSIS Serial Monitor: owner, data, write, close, a tab's shared connection
+  and its baud rate, an unplug, a failure, `PORT_HELD`, the factory's choice
 - `src/test/serialFixtures.ts`: the hand-moved clock, the scripted port, the
   path fixtures
 - `src/test/routing.test.ts`: the session id in the envelope, `sessionEnded`

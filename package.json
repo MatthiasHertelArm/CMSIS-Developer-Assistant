@@ -305,6 +305,12 @@
           "default": true,
           "markdownDescription": "Offer the `serial_*` tools (UART ports) to AI agents. Off removes the six serial tools from the MCP tool list, which every agent turn carries — worth it when your workflow never reads a UART. Read once at activation: changing it needs a window reload, and it applies to the next agent connection."
         },
+        "cmsis-developer-assistant.serial.useCmsisSerialMonitor": {
+          "type": "boolean",
+          "default": true,
+          "scope": "window",
+          "markdownDescription": "Open the `serial_*` tools' port through the CMSIS Serial Monitor (`Arm.vscode-serial-monitor`) when it is installed. The agent and your monitor tab then read the same port at once, instead of the second one failing as held. Off, or without that extension, the tools open the device themselves. Read at each `serial_open` and `serial_capture`: no reload needed."
+        },
         "cmsis-developer-assistant.serial.idleCloseSeconds": {
           "type": "number",
           "default": 300,

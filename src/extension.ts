@@ -53,6 +53,7 @@ import { registerTargetDocsView } from './targetDocsView';
 import type { PackDocsHandlers } from './packDocsDispatch';
 import { createPackDocsHandlers, readPackDocsGates, tellAboutLegacyUserDocs } from './packDocsHost';
 import { registerSerialHandle } from './serialStatus';
+import { registerSerialMonitorBackend } from './serialMonitorBackend';
 import { tellWhenSolutionTooOld, windowSolutionNoticeHost } from './solutionNotice';
 import { readSourceBrowsingGate } from './sourceBrowseHost';
 import { AgentConfigurationManager } from './utils/agentConfigurationManager';
@@ -345,6 +346,7 @@ export async function activate(extensionContext: vscode.ExtensionContext): Promi
     registerAgentCommands(extensionContext);
     registerWindowCommand(extensionContext);
     registerSerialHandle(extensionContext);
+    registerSerialMonitorBackend();
 
     if (!hostsTests) {
         setTimeout(() => setupWhenDue(manager), SETUP_DELAY_MS);
