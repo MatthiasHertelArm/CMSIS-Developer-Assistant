@@ -604,6 +604,48 @@ function apiBuildStart(action: string, host: HandlerHost): (() => Thenable<unkno
     return () => build.call(api, { clean: action === 'clean', rebuild: action === 'rebuild', packs });
 }
 
+/**
+ * The start of load_and_debug or attach through `loadAndDebug()` / `attachDebugger()` of CMSIS Solution's API
+ * (vscode-cmsis-solution #771, after 1.74.0); undefined where the command starts it, as with 1.74.0. The API's
+ * answer says whether VS Code started the session (#757): `false` is a start that will not come.
+ */
+function apiDebugStart(action: 'load_and_debug' | 'attach', host: HandlerHost): (() => Thenable<unknown>) | undefined {
+    let api: SolutionApi | undefined;
+    try {
+        api = peekSolutionApi(host.solutionExtension());
+    } catch {
+        return undefined;
+    }
+    const start = v3Method(api, action === 'attach' ? 'attachDebugger' : 'loadAndDebug');
+    return start ? () => Promise.resolve(start()) : undefined;
+}
+
+/**
+ * Issues load_and_debug or attach, through the API when CMSIS Solution has it. When the API answers false
+ * — VS Code did not start the session — the GDB-port reservation goes at once instead of staying pending, and
+ * an answer within the kick-off refuses the call; `declined` reads whether it came.
+ */
+async function issueDebugStart(issue: Issue, action: 'load_and_debug' | 'attach'): Promise<{ declined: () => boolean; viaApi: boolean }> {
+    const start = apiDebugStart(action, issue.context.host);
+    let declined = false;
+    await issueCommand(issue, action, (value) => {
+        if (start && value === false) {
+            declined = true;
+            releaseFailedStart(issue);
+        }
+    }, [], undefined, start);
+    return { declined: () => declined, viaApi: start !== undefined };
+}
+
+/** The refusal of a load_and_debug or attach whose API start answered false within the kick-off. */
+function declinedStart(issue: Issue, action: 'load_and_debug' | 'attach'): ToolError {
+    const call = action === 'attach' ? 'attachDebugger()' : 'loadAndDebug()';
+    return new ToolError('TASK_FAILED',
+        `CMSIS '${action}'${issue.tag} not started: CMSIS Solution's ${call} answered that VS Code did not start the debug session.`,
+        'get_recent_problems {sources:[\'task\',\'dap\',\'ui\']} shows why (a missing launch configuration, a failed pre-launch task, a picker the user closed); '
+            + 'get_debug_instructions topic cmsis-action has the next steps.');
+}
+
 /** ` on HE`, or nothing when the target is unknown. */
 function onTarget(target: string | undefined): string {
     return target ? ` on ${target}` : '';
@@ -1523,11 +1565,17 @@ async function loadAndDebug(issue: Issue, loadFirst: boolean, servers: readonly 
     const job = tracker.begin('load_and_debug', issue.target);
     const completion = issue.portReservations?.length ? followStartJob(issue, job) : undefined;
     expectSessionOf(issue);
+    let started: { declined: () => boolean; viaApi: boolean };
     try {
-        await issueCommand(issue, 'load_and_debug');
+        started = await issueDebugStart(issue, 'load_and_debug');
     } catch (caught) {
         tracker.settle(job.id, 'not-started', 'Its command failed.');
         throw caught;
+    }
+    if (started.declined()) {
+        completion?.dispose();
+        tracker.settle(job.id, 'not-started', 'CMSIS Solution answered that VS Code did not start the session.');
+        throw declinedStart(issue, 'load_and_debug');
     }
     tracker.issued(job.id);
     let first = await loadOrSession(issue, job.id, SESSION_WAIT_MS);
@@ -2149,7 +2197,10 @@ export async function runCmsisAction(
             const sinceSeq = journalStart(issue);
             const focus = executor.watchStartFocus();
             expectSessionOf(issue);
-            await issueCommand(issue, action);
+            const started = await issueDebugStart(issue, action);
+            if (started.declined()) {
+                throw declinedStart(issue, action);
+            }
             const answer = await sessionPhase(issue, action, '', runAlive, { sinceSeq, focus });
             return withPreface(runAlive ? answer : withoutRunNote(answer, endpoints), preface);
         }

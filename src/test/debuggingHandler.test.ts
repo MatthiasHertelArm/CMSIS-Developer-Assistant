@@ -4386,6 +4386,83 @@ suite('DebuggingHandler', () => {
                         /^tasks\.json had no CMSIS tasks; Update Debug Tasks wrote them for the debugger 'CMSIS-DAP@pyOCD'\. CMSIS 'load_and_debug' completed on HE — 'CMSIS Load' exited 0 after [\d.]+ s \(job d-1\); debug session survived the connect/);
                 });
 
+                suite('through loadAndDebug() and attachDebugger() of API version 3 (vscode-cmsis-solution #771)', () => {
+                    const V2_METHODS = { getBoards: async () => [], getDevices: async () => [], getDraftProjects: async () => [], createNewSolution: async () => undefined };
+                    const handleOf = (api: Record<string, unknown>) => ({
+                        isActive: true, version: '1.75.0', activate: async () => undefined,
+                        exports: { getApi: (version: number) => { if (version !== 3) { throw new Error('no'); } return api; } },
+                    });
+                    const NOT_THE_COMMAND = {
+                        'cmsis-csolution.cmsisLoadAndDebug': () => { throw new Error('the command went out'); },
+                        'cmsis-csolution.cmsisAttachDebugger': () => { throw new Error('the command went out'); },
+                    };
+
+                    test('load_and_debug calls loadAndDebug(), not the command; its Load and the session answer as before', async () => {
+                        let calls = 0;
+                        const world: { current?: ReturnType<typeof tasksWorld> } = {};
+                        const api = {
+                            ...V2_METHODS,
+                            loadAndDebug: async () => {
+                                calls++;
+                                const w = world.current as ReturnType<typeof tasksWorld>;
+                                const load = w.tasks.execution(shellTask('CMSIS Load'));
+                                setTimeout(() => {
+                                    w.tasks.start(load);
+                                    w.tasks.finish(load, 0);
+                                    w.x.session = true;
+                                }, 5);
+                                return true;
+                            },
+                        };
+                        const w = tasksWorld({ solutionExtension: () => handleOf(api) });
+                        world.current = w;
+                        named = cbuildRun('CMSIS-DAP@pyOCD');
+                        w.tasks.fetched = workspaceTasks('/w', LOAD_LABELS);
+                        w.x.sessionStatus = status('running');
+                        w.x.getThreads = async () => [{ id: 1, name: 'main' }];
+                        solutionOn('HE', NOT_THE_COMMAND);
+                        assert.match(await textAnswer(w.handler.handleCmsisCommand({ action: 'load_and_debug' })),
+                            /^CMSIS 'load_and_debug' completed on HE — 'CMSIS Load' exited 0 after [\d.]+ s \(job d-1\); debug session survived the connect/);
+                        assert.strictEqual(calls, 1);
+                    });
+
+                    test('false from loadAndDebug() or attachDebugger() within the kick-off: TASK_FAILED, the job not started', async () => {
+                        const api = { ...V2_METHODS, loadAndDebug: async () => false, attachDebugger: async () => false };
+                        const w = tasksWorld({ solutionExtension: () => handleOf(api) });
+                        named = cbuildRun('CMSIS-DAP@pyOCD');
+                        w.tasks.fetched = workspaceTasks('/w', LOAD_LABELS);
+                        solutionOn('HE', NOT_THE_COMMAND);
+                        const launch = await refusalOf(w.handler.handleCmsisCommand({ action: 'load_and_debug' }), 'TASK_FAILED');
+                        assert.match(launch.message, /^CMSIS 'load_and_debug' on HE not started: CMSIS Solution's loadAndDebug\(\) answered that VS Code did not start the debug session\.$/);
+                        assert.match(await textAnswer(w.handler.handleCmsisCommand({ action: 'status' })), /load_and_debug on HE ❌ nothing started .* \(job d-1\)/);
+                        const attach = await refusalOf(w.handler.handleCmsisCommand({ action: 'attach' }), 'TASK_FAILED');
+                        assert.match(attach.message, /attachDebugger\(\) answered that VS Code did not start the debug session/);
+                        w.tracker.dispose();
+                    });
+
+                    test('CMSIS Solution 1.74.0 (no loadAndDebug): the command goes out as before', async () => {
+                        const w = tasksWorld({ solutionExtension: () => handleOf({ ...V2_METHODS, getBuildResult: async () => undefined }) });
+                        named = cbuildRun('CMSIS-DAP@pyOCD');
+                        w.tasks.fetched = workspaceTasks('/w', LOAD_LABELS);
+                        w.x.sessionStatus = status('running');
+                        w.x.getThreads = async () => [{ id: 1, name: 'main' }];
+                        let commands = 0;
+                        solutionOn('HE', {
+                            'cmsis-csolution.cmsisLoadAndDebug': () => {
+                                commands++;
+                                const load = w.tasks.execution(shellTask('CMSIS Load'));
+                                setTimeout(() => {
+                                    w.tasks.start(load);
+                                    w.tasks.finish(load, 0);
+                                    w.x.session = true;
+                                }, 5);
+                            },
+                        });
+                        assert.match(await textAnswer(w.handler.handleCmsisCommand({ action: 'load_and_debug' })), /^CMSIS 'load_and_debug' completed on HE/);
+                        assert.strictEqual(commands, 1);
+                    });
+                });
+
                 test('the launch configuration: none of CMSIS Solution\'s while the setting is off is refused; a Load that never starts is the answer and stays in status', async () => {
                     const w = tasksWorld({
                         autoDebugLaunch: () => false,

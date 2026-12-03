@@ -249,6 +249,29 @@ export interface SolutionApiV3Methods {
      * of the loaded solution and its active target set, or undefined.
      */
     getBuildResult(execution?: unknown): PromiseLike<unknown>;
+    /**
+     * Load and debug with the active launch configuration (vscode-cmsis-solution #771, after 1.74.0): true when
+     * VS Code started the session, false when it could not or the configuration is missing. It waits for a
+     * configuration update in progress and for VS Code's start decision, so for the pyOCD and J-Link
+     * configurations it resolves after their pre-launch Load.
+     */
+    loadAndDebug(): PromiseLike<boolean>;
+    /** `loadAndDebug` with the active attach configuration (#771). */
+    attachDebugger(): PromiseLike<boolean>;
+    /** The clangd context of the loaded solution (vscode-cmsis-solution #760, after 1.74.0), or undefined. */
+    getClangdContext(): PromiseLike<ApiClangdContext | undefined>;
+    /** Makes the project file (`*.cproject.yml`) the clangd context, writes its setup, restarts clangd (#760). */
+    setClangdContext(projectFile: string): PromiseLike<void>;
+}
+
+/** What `getClangdContext` of API version 3 answers (#760). */
+export interface ApiClangdContext {
+    /** Absolute path of the project file (`*.cproject.yml`). */
+    projectFile: string;
+    /** The context name, `project[.build]+target`. */
+    context: string;
+    /** Absolute folder of its `compile_commands.json`. */
+    compileCommandsDir: string;
 }
 
 /** The API object `acquireSolutionApi` returns: version 2's methods, and whichever of version 3's the extension offers. */

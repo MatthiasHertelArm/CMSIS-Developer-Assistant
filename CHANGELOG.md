@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and this
 
 Previews of the 2.12.0 cycle, built on the 2.9.6 line: the serial tools read through the CMSIS Serial Monitor when it is installed, and the debug actions use what the next CMSIS Solution release adds to its API version 3.
 
+### Added
+- **`cmsis_action load_and_debug` and `attach` start through CMSIS Solution's API where it offers them** (`loadAndDebug()` and `attachDebugger()` of API version 3, vscode-cmsis-solution #771, after 1.74.0; with 1.74.0 the commands go out as before). The API says whether VS Code started the session (#757): when it answers that it did not within the first seconds, the call is refused as `TASK_FAILED` (`CMSIS 'load_and_debug' on HE not started: CMSIS Solution's loadAndDebug() answered that VS Code did not start the debug session.`) and the job stays in `status` as not started; a later answer of that kind releases the reserved GDB ports at once instead of leaving them pending. Agent-visible text: that refusal.
+
 ## [2.9.6] - Unreleased
 
 The 2.9.5 line under its release number: 2.9.5 was published only as previews (`v2.9.5-preview*`, `v2.9.6-preview*` on the fork) and is not released on its own.

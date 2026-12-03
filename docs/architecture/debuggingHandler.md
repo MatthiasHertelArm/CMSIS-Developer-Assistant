@@ -461,6 +461,14 @@ window's CMSIS job tracker (next section):
   target changed meanwhile, or the setup outlasted that limit; a build of the
   action that started meanwhile (the panel) becomes its result instead.
   load, erase and run are not held: they do not run cbuild.
+- `load_and_debug` and `attach` start through `loadAndDebug()` and
+  `attachDebugger()` of CMSIS Solution's API where it has them
+  (`apiDebugStart`, vscode-cmsis-solution #771, after 1.74.0), else through
+  their commands. The API answers whether VS Code started the session
+  (#757): `false` within the kick-off refuses the call as `TASK_FAILED`
+  (`declinedStart`) with the job not started, and a later `false` releases
+  the GDB-port reservation at once instead of leaving it pending. A `true`
+  changes nothing: the waits below still decide.
 - `load_and_debug` waits for its pre-launch `CMSIS Load` when the launch
   configuration has one (a failed Load is the answer, before any session
   probe); then it and `attach` wait for a live session and probe its threads
