@@ -30,7 +30,13 @@
  */
 
 import { clipValue } from './textBudget';
+import type { CmsisTaskKind } from './cmsisTasks';
 import type { JsonObject } from './toolResult';
+
+/** The kinds of task whose output CMSIS Solution hands over (#756): its managed pyOCD Load and Run. */
+export const RESULT_TASK_KINDS: ReadonlySet<CmsisTaskKind> = new Set<CmsisTaskKind>(['load', 'run']);
+/** The exit code CMSIS Solution reports for a managed pyOCD task that was stopped (#756). */
+export const STOPPED_TASK_EXIT_CODE = 130;
 
 /** A Run's output is kept up to this many characters as received; the oldest are dropped and counted. */
 export const OUTPUT_KEPT_CHARS = 64 * 1024;

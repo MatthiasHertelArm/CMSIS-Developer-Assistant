@@ -179,10 +179,10 @@ import { failureText, LONG_LIMIT_CAP_MS } from './fence';
 import { createSolution, CreateRequest } from './createSolution';
 import type { HandlerHost } from './host';
 import {
-    flashFailedHint,
     formatDuration,
     idleStatus,
     jobResult,
+    loadFailure,
     missingLaunchSetupRefusal,
     MissingTasksNote,
     missingTaskRefusal,
@@ -1600,11 +1600,11 @@ async function loadAndDebug(issue: Issue, loadFirst: boolean, servers: readonly 
         return stillRunning(outcome, { tag: issue.tag, now: host.now() });
     }
     if (outcome.state !== 'ok') {
-        const ended = load.exitCode !== undefined ? `exited with code ${load.exitCode}` : 'ended without an exit code';
-        throw new ToolError('TASK_FAILED',
-            `❌ CMSIS 'load_and_debug' FAILED${issue.tag} — its pre-launch task '${load.name}' ${ended} after `
-                + `${formatDuration(runtimeOf(load, host.now()))}; no debug session was started (job ${outcome.id}).`,
-            flashFailedHint(load.name, failedTaskProgram(host, tracker, issue.solutionPath)(load)));
+        // CMSIS Solution hands over a managed Load's last lines when the task has ended (#756).
+        const output = await runOutputsOf(tracker, [outcome], host.now(), answerBy(issue) - host.now());
+        throw loadFailure(outcome, { tag: issue.tag, now: host.now(), program: failedTaskProgram(host, tracker, issue.solutionPath), output }, load,
+            `❌ CMSIS 'load_and_debug' FAILED${issue.tag} — its pre-launch task '${load.name}' `,
+            `; no debug session was started (job ${outcome.id}).`);
     }
     const loadNote = `'${load.name}' exited 0 after ${formatDuration(runtimeOf(load, host.now()))} (job ${outcome.id})`;
     return sessionPhase(issue, 'load_and_debug', loadNote, false, launch);

@@ -16,7 +16,8 @@
 
 /**
  * The output of this window's CMSIS Run tasks (#134), read through VS
- * Code's stable shell-integration API.
+ * Code's stable shell-integration API, and of its managed pyOCD Load and Run
+ * tasks, handed over by CMSIS Solution (#756).
  *
  * VS Code's task system writes the sequences of its shell integration into
  * the terminal of every shell and process task it runs, around the task's
@@ -38,17 +39,28 @@
  * data arrives a few milliseconds after the task process end that settles a
  * job, so a reply waits for it (`runOutputsOf`, at most `OUTPUT_SETTLE_MS`).
  *
+ * The managed pyOCD tasks are CMSIS Solution's own: where its API version 3
+ * has `getTaskResult` (vscode-cmsis-solution #758, after 1.74.0), the capture
+ * asks it for every Load and Run that starts, and the result, the task's
+ * exit code and the end of what it wrote to its pseudoterminal, comes when
+ * the task has ended. A stopped task ends up to `TASK_RESULT_SETTLE_MS` after
+ * VS Code reports its end (pyOCD's shutdown, then the drain of its output),
+ * so a reply waits that long for it. Any other task is refused by CMSIS
+ * Solution, and then has no output here; a shell Run keeps its terminal. The
+ * results of the last `KEPT_RESULTS` tasks are kept, in memory only.
+ *
  * One capture per tracker (`attachRunOutput`, `runOutputOf`): the window's
  * comes with `windowJobTracker()`; tests attach one over fake events. It
- * reads shell executions from a `ShellExecutionSource` and time from the
- * tracker's clock.
+ * reads shell executions from a `ShellExecutionSource`, task results from a
+ * `TaskResultLookup` and time from the tracker's clock.
  */
 
 import * as vscode from 'vscode';
-import { executionIn, Job, JobExecution } from './core/cmsisTasks';
-import { commandLineMatches, TerminalOutput } from './core/runOutput';
+import { capturedResultOf } from './core/buildResult';
+import type { Job, JobExecution } from './core/cmsisTasks';
+import { commandLineMatches, RESULT_TASK_KINDS, TerminalOutput } from './core/runOutput';
 import { logger } from './utils/logger';
-import type { CmsisJobTracker, LiveExecution, TrackerClock } from './cmsisJobTracker';
+import type { CmsisJobTracker, ExecutionLike, LiveExecution, TrackerClock } from './cmsisJobTracker';
 
 /** A shell execution as the capture reads it: its command line, and the data its terminal receives. */
 export interface ShellExecutionLike {
@@ -64,12 +76,20 @@ export interface ShellExecutionSource {
     onDidStartTerminalShellExecution?: Listen<{ readonly execution: ShellExecutionLike }>;
 }
 
+/**
+ * CMSIS Solution's result of a task execution (`getTaskResult` of its API version 3, #756): a promise of
+ * `{ exitCode, output }`, or undefined when it has no such method.
+ */
+export type TaskResultLookup = (execution: ExecutionLike) => PromiseLike<unknown> | undefined;
+
 /** What a reply reads of the capture. */
 export interface RunOutputSource {
-    /** The output of the CMSIS Run with this tracker key, when its terminal was captured. */
+    /** The output of the task with this tracker key: a CMSIS Run's terminal, or the result CMSIS Solution handed over. */
     outputOf(key: number): TerminalOutput | undefined;
     /** Resolves once all of that output has arrived, or after `ms` on the tracker's clock. */
     whenComplete(key: number, ms: number): Promise<void>;
+    /** How long after its task's end the output of this key may still come. */
+    settleMs(key: number): number;
 }
 
 /** A shell execution is paired with a CMSIS Run that the tracker sees within this long of it, before or after. */
@@ -78,6 +98,14 @@ export const MATCH_WINDOW_MS = 5_000;
 export const KEPT_RUNS = 4;
 /** A reply waits at most this long for the rest of the output of a Run that ended; it comes within milliseconds. */
 export const OUTPUT_SETTLE_MS = 1_000;
+/**
+ * A reply waits at most this long after a task's end for the result CMSIS Solution captured: a stopped pyOCD task
+ * ends up to 6 s after the stop request (its shutdown timer) and 2 s after that (the drain of its output), while VS
+ * Code may report the end at the stop.
+ */
+export const TASK_RESULT_SETTLE_MS = 10_000;
+/** The results of this many tasks are kept, the newest. */
+export const KEPT_RESULTS = 8;
 
 /** One shell execution and what its terminal received. */
 interface Capture {
@@ -96,6 +124,13 @@ interface WaitingRun {
     readonly seenAt: number;
 }
 
+/** A result asked of CMSIS Solution: its output once it arrived. */
+interface ResultCapture {
+    output?: TerminalOutput;
+    settled: boolean;
+    readonly waiters: Set<() => void>;
+}
+
 /** The part of the tracker the capture reads. */
 type RunSightings = Pick<CmsisJobTracker, 'onDidStartExecution' | 'commandOf'>;
 
@@ -103,9 +138,15 @@ export class RunOutputCapture implements RunOutputSource {
     private unmatched: Capture[] = [];
     private waiting: WaitingRun[] = [];
     private readonly byKey = new Map<number, Capture>();
+    private readonly results = new Map<number, ResultCapture>();
     private readonly subscriptions: Array<{ dispose(): unknown }> = [];
 
-    constructor(private readonly tracker: RunSightings, source: ShellExecutionSource, private readonly clock: TrackerClock) {
+    constructor(
+        private readonly tracker: RunSightings,
+        source: ShellExecutionSource,
+        private readonly clock: TrackerClock,
+        private readonly taskResult?: TaskResultLookup,
+    ) {
         const started = source.onDidStartTerminalShellExecution;
         if (typeof started === 'function') {
             try {
@@ -114,16 +155,28 @@ export class RunOutputCapture implements RunOutputSource {
                 logger.warn('CMSIS Run output: could not subscribe to the terminal shell executions', caught);
             }
         }
-        this.subscriptions.push(tracker.onDidStartExecution((live) => this.runStarted(live)));
+        this.subscriptions.push(tracker.onDidStartExecution((live) => {
+            this.askResult(live);
+            this.runStarted(live);
+        }));
     }
 
     outputOf(key: number): TerminalOutput | undefined {
-        return this.byKey.get(key)?.output;
+        return this.byKey.get(key)?.output ?? this.results.get(key)?.output;
+    }
+
+    settleMs(key: number): number {
+        return this.results.has(key) ? TASK_RESULT_SETTLE_MS : OUTPUT_SETTLE_MS;
     }
 
     whenComplete(key: number, ms: number): Promise<void> {
-        const capture = this.byKey.get(key);
-        if (!capture || capture.output.complete || ms <= 0) {
+        const shell = this.byKey.get(key);
+        const result = this.results.get(key);
+        // A shell Run's terminal comes first; a result is waited for only while CMSIS Solution has not answered.
+        const capture: { readonly waiters: Set<() => void> } | undefined = shell
+            ? (shell.output.complete ? undefined : shell)
+            : (result && !result.settled ? result : undefined);
+        if (!capture || ms <= 0) {
             return Promise.resolve();
         }
         return new Promise((resolve) => {
@@ -146,10 +199,62 @@ export class RunOutputCapture implements RunOutputSource {
                 // A failing dispose must not keep the others.
             }
         }
-        for (const capture of this.byKey.values()) {
+        for (const capture of [...this.byKey.values(), ...this.results.values()]) {
             for (const wake of [...capture.waiters]) {
                 wake();
             }
+        }
+    }
+
+    /**
+     * A managed pyOCD Load or Run started: ask CMSIS Solution for its result, which comes when the task has ended.
+     * A refusal (another kind of task, or a CMSIS Solution without the method) leaves it without one.
+     */
+    private askResult(live: LiveExecution): void {
+        if (!this.taskResult || !RESULT_TASK_KINDS.has(live.kind)) {
+            return;
+        }
+        let pending: PromiseLike<unknown> | undefined;
+        try {
+            pending = this.taskResult(live.execution);
+        } catch (caught) {
+            logger.debug(`Task output: CMSIS Solution has no result for '${live.name}'`, caught);
+            return;
+        }
+        if (pending === undefined) {
+            return;
+        }
+        const capture: ResultCapture = { settled: false, waiters: new Set() };
+        this.results.set(live.key, capture);
+        for (const oldest of [...this.results.keys()].slice(0, Math.max(0, this.results.size - KEPT_RESULTS))) {
+            this.results.delete(oldest);
+        }
+        Promise.resolve(pending).then((value) => {
+            const result = capturedResultOf(value);
+            if (!result) {
+                logger.info(`Task output: CMSIS Solution's result of '${live.name}' has another shape than { exitCode, output }`);
+                this.dropResult(live.key, capture);
+                return;
+            }
+            const output = new TerminalOutput();
+            output.append(result.output);
+            output.finish();
+            capture.output = output;
+            logger.debug(`Task output: CMSIS Solution handed over ${result.output.length} characters of '${live.name}' (exit ${result.exitCode ?? 'none'})`);
+        }, (caught: unknown) => {
+            logger.debug(`Task output: CMSIS Solution has no result for '${live.name}'`, caught);
+            this.dropResult(live.key, capture);
+        }).then(() => {
+            capture.settled = true;
+            for (const wake of [...capture.waiters]) {
+                wake();
+            }
+        });
+    }
+
+    private dropResult(key: number, capture: ResultCapture): void {
+        if (this.results.get(key) === capture) {
+            this.results.delete(key);
         }
     }
 
@@ -236,8 +341,13 @@ export class RunOutputCapture implements RunOutputSource {
 const captures = new WeakMap<object, RunOutputCapture>();
 
 /** Attach a capture to `tracker`, which `runOutputOf` then finds; dispose it with the tracker. */
-export function attachRunOutput(tracker: CmsisJobTracker, source: ShellExecutionSource, clock: TrackerClock): { dispose(): void } {
-    const capture = new RunOutputCapture(tracker, source, clock);
+export function attachRunOutput(
+    tracker: CmsisJobTracker,
+    source: ShellExecutionSource,
+    clock: TrackerClock,
+    taskResult?: TaskResultLookup,
+): { dispose(): void } {
+    const capture = new RunOutputCapture(tracker, source, clock, taskResult);
     captures.set(tracker, capture);
     return {
         dispose: () => {
@@ -255,11 +365,13 @@ export function runOutputOf(tracker: CmsisJobTracker): RunOutputSource | undefin
 }
 
 /**
- * The output of the CMSIS Run of each of `jobs` for a reply, once every Run
- * that ended has all of its output, its end is `OUTPUT_SETTLE_MS` past at
- * `now` (the tracker's clock), or `waitMs` has passed: an output whose end
- * VS Code never reports (a terminated task) delays no later reply. Undefined
- * when the tracker has no capture.
+ * The output of the CMSIS Run and the managed Load of each of `jobs` for a
+ * reply, once every such task that ended has all of its output, its end is
+ * the capture's settle time past at `now` (the tracker's clock:
+ * `OUTPUT_SETTLE_MS` for a terminal, `TASK_RESULT_SETTLE_MS` for a result
+ * CMSIS Solution hands over), or `waitMs` has passed: an output whose end
+ * never comes (a terminated task) delays no later reply. Undefined when the
+ * tracker has no capture.
  */
 export async function runOutputsOf(
     tracker: CmsisJobTracker,
@@ -272,10 +384,10 @@ export async function runOutputsOf(
         return undefined;
     }
     const waits: Array<Promise<void>> = [];
-    for (const run of jobs.map((job) => executionIn(job, 'run'))) {
-        const endedAt = run?.processEndedAt ?? run?.endedAt;
-        if (run && endedAt !== undefined) {
-            waits.push(capture.whenComplete(run.key, Math.min(waitMs, OUTPUT_SETTLE_MS - (now - endedAt))));
+    for (const execution of jobs.flatMap((job) => job.executions)) {
+        const endedAt = execution.processEndedAt ?? execution.endedAt;
+        if (RESULT_TASK_KINDS.has(execution.kind) && endedAt !== undefined) {
+            waits.push(capture.whenComplete(execution.key, Math.min(waitMs, capture.settleMs(execution.key) - (now - endedAt))));
         }
     }
     await Promise.all(waits);

@@ -1178,6 +1178,24 @@ waits for the end of the stream, until at most 1 s after the Run's end
 (`runOutputsOf()`): a stream whose end VS Code never reports, as for a
 terminated task, delays no later reply.
 
+CMSIS Solution's managed pyOCD tasks, CMSIS Load and CMSIS Run of the
+CMSIS-DAP and ST-Link templates, run in its pseudoterminal, so no terminal
+command is reported for them; their output comes from CMSIS Solution
+instead (#756). Where its API version 3 has `getTaskResult`
+(vscode-cmsis-solution #758, after 1.74.0), the capture asks it for every
+Load and Run the tracker sees start (`TaskResultLookup`, wired in
+`windowJobTracker()`), and keeps the end of the output it hands over once
+the task has ended, for the last eight tasks. CMSIS Solution refuses any
+other task, and a refused task simply has no output; a shell Run keeps its
+terminal. A stopped pyOCD task ends after its shutdown and the drain of its
+output, up to 8 s after the stop, while VS Code may report the end at once,
+so a reply waits up to 10 s after the end for a result
+(`TASK_RESULT_SETTLE_MS`), and a later `status` shows one that came after
+the reply. A failed or stopped Load then shows its last lines, and its hint
+reads them instead of pointing at `flash` or the user (`loadFailure()` in
+`src/handler/jobText.ts`); exit 130, CMSIS Solution's code for a stopped
+task, reads as stopped. Without the method everything stays as above.
+
 The texts are in `src/handler/jobText.ts`: a completed run, and an `ended`
 one, show the last 30 lines (3 000 characters) of the Run's output — for
 `ended` the output is what tells a completed run from a server that went
@@ -1333,7 +1351,7 @@ by #56.
 | `src/handler/pendingStarts.ts` | starts that reserved a GDB port and got no session or task (#127): their status lines, what they wait for, the take-over by the window's next start, the cancel `stop_debugging` asks for, the note of the `running` reply of `load_and_debug` |
 | `src/core/programLookup.ts`, `src/handler/taskProgram.ts` | The kind of a task's program, the PATH of the CMSIS tasks and VS Code's, the lookup and the SEGGER folders; `failedTaskProgram()`, `gdbServerMissingHint()` |
 | `src/cmsisJobTracker.ts` | `CmsisJobTracker`: live CMSIS executions, jobs, probe owners, the label pre-check, work that completes a settled job; the window's instance |
-| `src/runOutputCapture.ts`, `src/core/runOutput.ts` | The terminal output of the CMSIS Run tasks (#134): the pairing of terminal commands with Runs, the kept output and its bound, the lines a reader sees, the block and `data` of a reply |
+| `src/runOutputCapture.ts`, `src/core/runOutput.ts` | The terminal output of the CMSIS Run tasks (#134) and the output CMSIS Solution hands over for its managed pyOCD Load and Run (#756): the pairing of terminal commands with Runs, the results asked for, the kept output and its bound, the lines a reader sees, the block and `data` of a reply |
 | `src/cmsisBuildDiagnosis.ts` | The error lines of a failed build or rebuild: csolution's index, the diagnostic re-run of cbuild and its guards (#15); the check of a build that exited 0, and of a clean; the diagnosis from the result CMSIS Solution captured for a build task (#140) |
 | `src/core/buildResult.ts` | The captured result of a build task (#140): its shape, the terminal output as the lines of a log, the log's place |
 | `src/core/buildFailure.ts` | The readers of `cbuild-idx.yml` and `tools-environment.yml`, the re-run's arguments and environment, the reasons for no re-run; `renderBuildFailure()` is in `src/core/buildInfo/render.ts` |

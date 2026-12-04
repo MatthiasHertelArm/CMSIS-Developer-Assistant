@@ -250,6 +250,13 @@ export interface SolutionApiV3Methods {
      */
     getBuildResult(execution?: unknown): PromiseLike<unknown>;
     /**
+     * The result CMSIS Solution captured for a managed pyOCD task, CMSIS Load or CMSIS Run of the CMSIS-DAP and
+     * ST-Link templates (#756, vscode-cmsis-solution #758, after 1.74.0): its exit code, 130 for a stopped task, and
+     * the text the task wrote to its pseudoterminal, the end of it. It settles when the process and its output
+     * streams have ended; it rejects any other execution. Read by `capturedResultOf`.
+     */
+    getTaskResult(execution: unknown): PromiseLike<unknown>;
+    /**
      * Load and debug with the active launch configuration (vscode-cmsis-solution #771, after 1.74.0): true when
      * VS Code started the session, false when it could not or the configuration is missing. It waits for a
      * configuration update in progress and for VS Code's start decision, so for the pyOCD and J-Link

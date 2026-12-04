@@ -74,8 +74,10 @@ import {
     renderOutput,
     RESULT_CHARS,
     RESULT_LINES,
+    RESULT_TASK_KINDS,
     STATUS_CHARS,
     STATUS_LINES,
+    STOPPED_TASK_EXIT_CODE,
     TerminalOutput,
 } from '../core/runOutput';
 import { JsonObject, ToolError, ToolReply, ToolText } from '../core/toolResult';
@@ -191,9 +193,15 @@ function jlinkFailedHint(task: string, facts: ProgramFacts): string {
  * what the task ran (`src/handler/taskProgram.ts`): a pyOCD task, or one
  * whose command is not known, is pointed at `flash`, which returns pyOCD's
  * own lines; a J-Link task at its PATH or at J-Link's own messages; any
- * other at the terminal alone.
+ * other at the terminal alone. `captured`: the result shows the task's last
+ * lines, which CMSIS Solution handed over (#756), so they are read there.
  */
-export function flashFailedHint(task: string, facts?: ProgramFacts): string {
+export function flashFailedHint(task: string, facts?: ProgramFacts, captured = false): string {
+    if (captured) {
+        const meaning = facts?.kind === 'jlink' ? ` ${JLINK_CONNECT_MEANING}`
+            : facts?.kind === 'fvp' || facts?.kind === 'other' ? '' : ` ${PROBE_WAIT_MEANING}`;
+        return `Its last lines are above.${meaning} ${TERMINAL_RESULT}`;
+    }
     if (facts?.kind === 'jlink') {
         return jlinkFailedHint(task, facts);
     }
@@ -481,6 +489,40 @@ function runOutputView(run: JobExecution, context: ResultContext): OutputView | 
     return context.output?.(run)?.view(RESULT_LINES, RESULT_CHARS);
 }
 
+/**
+ * How a failed Load ended: CMSIS Solution reports 130 for a managed task
+ * that was stopped (#756), and that is no failure of the task's own.
+ */
+function loadEnded(load: JobExecution, now: number): string {
+    const how = load.exitCode === undefined ? 'ended without an exit code'
+        : load.exitCode === STOPPED_TASK_EXIT_CODE && RESULT_TASK_KINDS.has(load.kind) ? `was stopped (exit code ${STOPPED_TASK_EXIT_CODE})`
+        : `exited with code ${load.exitCode}`;
+    return `${how} after ${ranFor(load, now)}`;
+}
+
+/** The output block of a failed Load and its `data`, when CMSIS Solution handed its last lines over (#756). */
+function loadOutput(load: JobExecution, job: Job, context: ResultContext): { block: string; data?: JsonObject } {
+    const view = runOutputView(load, context);
+    if (!view) {
+        return { block: '' };
+    }
+    return {
+        block: `\n${renderOutput(load.name, view, false)}`,
+        data: { job: jobData(job, context.now), load: runData(load, context.now), output: outputData(load.name, view) },
+    };
+}
+
+/**
+ * A failed Load of a load, an erase, the Load of a load_and_run or the
+ * pre-launch Load of load_and_debug: `head`, how the task ended, `tail`,
+ * its last lines when CMSIS Solution handed them over (#756), the hint.
+ */
+export function loadFailure(job: Job, context: ResultContext, load: JobExecution, head: string, tail: string): ToolError {
+    const output = loadOutput(load, job, context);
+    return new ToolError('TASK_FAILED', `${head}${loadEnded(load, context.now)}${tail}${meanwhile(job)}${output.block}`,
+        flashFailedHint(load.name, context.program?.(load), output.data !== undefined), output.data);
+}
+
 /** A Run as `data` carries it: its task, its exit code and how long it ran. */
 function runData(run: JobExecution, now: number): JsonObject {
     return { task: run.name, exitCode: run.exitCode ?? null, ranMs: runtimeOf(run, now) };
@@ -566,10 +608,8 @@ function failed(job: Job, context: ResultContext, decided: JobExecution): ToolEr
     const id = job.id;
     if (job.action === 'load_and_run' && decided.role !== 'main') {
         if (decided.role === 'load') {
-            return new ToolError('TASK_FAILED',
-                `${preface}❌ CMSIS 'load_and_run' FAILED${tag} — '${decided.name}' exited with code ${code} after ${ranFor(decided, now)}, `
-                    + `so 'CMSIS Run' was not started (job ${id}).${meanwhile(job)}`,
-                flashFailedHint(decided.name, context.program?.(decided)));
+            return loadFailure(job, context, decided, `${preface}❌ CMSIS 'load_and_run' FAILED${tag} — '${decided.name}' `,
+                `, so 'CMSIS Run' was not started (job ${id}).`);
         }
         return runFailure(job, context, decided);
     }
@@ -584,10 +624,7 @@ function failed(job: Job, context: ResultContext, decided: JobExecution): ToolEr
     if (isBuildAction(job.action)) {
         return failedBuild(job, context, decided);
     }
-    return new ToolError('TASK_FAILED',
-        `${preface}❌ CMSIS '${job.action}' FAILED${tag} — task '${decided.name}' exited with code ${code} after ${ranFor(decided, now)} `
-            + `(job ${id}).${meanwhile(job)}`,
-        flashFailedHint(decided.name, context.program?.(decided)));
+    return loadFailure(job, context, decided, `${preface}❌ CMSIS '${job.action}' FAILED${tag} — task '${decided.name}' `, ` (job ${id}).`);
 }
 
 /**
@@ -737,8 +774,8 @@ export function jobResult(job: Job, context: ResultContext): ToolText {
                     `cmsis_action ${job.action} starts it again.`);
             }
             const task = decided ? `task '${decided.name}' ended without an exit code after ${ranFor(decided, now)}` : 'its task ended without an exit code';
-            // A CMSIS Run's lines show what it did before it was stopped (#134).
-            const view = decided && decided.role === 'run' ? runOutputView(decided, context) : undefined;
+            // A CMSIS Run's or a managed Load's lines show what it did before it was stopped (#134, #756).
+            const view = decided && RESULT_TASK_KINDS.has(decided.kind) ? runOutputView(decided, context) : undefined;
             throw new ToolError('TASK_FAILED',
                 `${preface}CMSIS '${job.action}'${tag} — ${task} (it may have been cancelled; job ${job.id}).${meanwhile(job)}`
                     + `${view && decided ? `\n${renderOutput(decided.name, view, false)}` : ''}`,
@@ -844,6 +881,15 @@ function latestRunLines(recent: readonly Job[], now: number, output?: (execution
     return lines;
 }
 
+/** The last lines of the newest failed or stopped Load among `recent`, when CMSIS Solution handed them over (#756). */
+function latestLoadLines(recent: readonly Job[], output?: (execution: JobExecution) => TerminalOutput | undefined): string[] {
+    // The newest job with a Load says; an older failure that a later Load followed is no news.
+    const job = recent.find((candidate) => candidate.executions.some((execution) => execution.kind === 'load'));
+    const load = job?.executions.find((execution) => execution.kind === 'load' && execution.key === job.decidedBy);
+    const captured = load && job?.state !== 'ok' ? output?.(load) : undefined;
+    return load && captured ? [renderOutput(load.name, captured.view(STATUS_LINES, STATUS_CHARS), false)] : [];
+}
+
 /**
  * The `status` answer when no job is open: recent results with the error
  * lines of a failed build, the live CMSIS tasks of the window, and how the
@@ -901,7 +947,7 @@ export function idleStatus(
             lines.push(stuckFlashText(stuck));
         }
     }
-    lines.push(...latestRunLines(recent, now, output));
+    lines.push(...latestLoadLines(recent, output), ...latestRunLines(recent, now, output));
     return lines.join('\n');
 }
 

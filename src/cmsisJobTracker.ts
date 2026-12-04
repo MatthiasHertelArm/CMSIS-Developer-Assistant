@@ -62,7 +62,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { attachBuildDiagnosis, vscodeDiagnosisHost } from './cmsisBuildDiagnosis';
-import { samePath } from './core/bootstrapState';
+import { samePath, SOLUTION_EXTENSION_ID } from './core/bootstrapState';
 import { problemJournal } from './core/problemJournal';
 import { attachJobJournal } from './windowProblems';
 import {
@@ -91,6 +91,7 @@ import {
     WORKSPACE_SOURCE,
 } from './core/cmsisTasks';
 import { runTaskKind, taskCommandWords } from './core/gdbServerPorts';
+import { peekSolutionApi, v3Method } from './core/solutionApi';
 import { attachRunOutput, vscodeShellSource } from './runOutputCapture';
 import { logger } from './utils/logger';
 
@@ -1068,14 +1069,16 @@ let windowRunOutput: { dispose(): void } | undefined;
 /**
  * This window's tracker, created on first use, with the error lines of
  * failed builds (#15), its failures journaled in the window's problem
- * journal (#48), and the output of its CMSIS Run tasks (#134).
+ * journal (#48), and the output of its CMSIS Run tasks (#134) and of
+ * its managed pyOCD Load and Run tasks (#756).
  */
 export function windowJobTracker(): CmsisJobTracker {
     if (!windowTracker) {
         windowTracker = new CmsisJobTracker(vscodeTaskSource(), SYSTEM_CLOCK, (message) => logger.info(message));
         windowDiagnosis = attachBuildDiagnosis(windowTracker, vscodeDiagnosisHost(SYSTEM_CLOCK));
         windowJournal = attachJobJournal(windowTracker, problemJournal());
-        windowRunOutput = attachRunOutput(windowTracker, vscodeShellSource(), SYSTEM_CLOCK);
+        windowRunOutput = attachRunOutput(windowTracker, vscodeShellSource(), SYSTEM_CLOCK,
+            (execution) => v3Method(peekSolutionApi(vscode.extensions.getExtension(SOLUTION_EXTENSION_ID)), 'getTaskResult')?.(execution));
     }
     return windowTracker;
 }

@@ -26,7 +26,20 @@ import {
     TerminalOutput,
     terminalLines,
 } from '../core/runOutput';
-import { attachRunOutput, KEPT_RUNS, MATCH_WINDOW_MS, OUTPUT_SETTLE_MS, RunOutputCapture, runOutputOf, runOutputsOf } from '../runOutputCapture';
+import { flashFailedHint, idleStatus, jobResult } from '../handler/jobText';
+import {
+    attachRunOutput,
+    KEPT_RESULTS,
+    KEPT_RUNS,
+    MATCH_WINDOW_MS,
+    OUTPUT_SETTLE_MS,
+    RunOutputCapture,
+    runOutputOf,
+    runOutputsOf,
+    TASK_RESULT_SETTLE_MS,
+} from '../runOutputCapture';
+import { ToolError } from '../core/toolResult';
+import type { ExecutionLike } from '../cmsisJobTracker';
 import { FakeShell, FakeTasks, FixtureTask, ManualClock, settle } from './cmsisTaskFixtures';
 
 /**
@@ -271,6 +284,148 @@ suite('CMSIS Run output', () => {
             attached.dispose();
             assert.strictEqual(runOutputOf(tracker), undefined);
             assert.strictEqual(shell.listenerCount(), 0, 'dispose drops the subscription');
+        });
+    });
+
+    suite('managed pyOCD task results (#756)', () => {
+        const PROBE_WAIT = 'Waiting for a debug probe matching unique ID \'stlink:\' to be connected...\r\n';
+        const managed = (name: string, args: readonly string[]): FixtureTask => ({
+            name, source: 'Workspace', definition: { type: 'cmsis-csolution.pyocd', command: 'pyocd', args: [...args] },
+        });
+        const LOAD = managed('CMSIS Load', ['load', '--cbuild-run', 'x.cbuild-run.yml']);
+
+        /** CMSIS Solution's `getTaskResult` over a hand-held promise per execution, or a refusal. */
+        class FakeResults {
+            readonly asked: ExecutionLike[] = [];
+            private readonly pending = new Map<ExecutionLike, { resolve(value: unknown): void; reject(reason: unknown): void }>();
+            refuse = false;
+            readonly lookup = (execution: ExecutionLike): PromiseLike<unknown> => {
+                this.asked.push(execution);
+                if (this.refuse) {
+                    return Promise.reject(new Error('No captured task result is available for this task execution'));
+                }
+                return new Promise((resolve, reject) => this.pending.set(execution, { resolve, reject }));
+            };
+            answer(execution: ExecutionLike, value: unknown): void {
+                this.pending.get(execution)?.resolve(value);
+            }
+        }
+
+        function world(): { tasks: FakeTasks; clock: ManualClock; tracker: CmsisJobTracker; shell: FakeShell; results: FakeResults; capture: RunOutputCapture } {
+            const tasks = new FakeTasks();
+            const clock = new ManualClock(1_000);
+            const tracker = new CmsisJobTracker(tasks, clock);
+            const shell = new FakeShell();
+            const results = new FakeResults();
+            return { tasks, clock, tracker, shell, results, capture: new RunOutputCapture(tracker, shell, clock, results.lookup) };
+        }
+
+        test('a managed Load\'s result is asked for at its start and is its output once CMSIS Solution answers', async () => {
+            const { tasks, tracker, results, capture } = world();
+            const load = tasks.start(tasks.execution(LOAD));
+            const key = tracker.liveExecutions()[0].key;
+            assert.deepStrictEqual(results.asked, [load]);
+            assert.strictEqual(capture.settleMs(key), TASK_RESULT_SETTLE_MS);
+            assert.strictEqual(capture.outputOf(key), undefined, 'nothing until the task has ended');
+            tasks.finish(load, 1);
+            results.answer(load, { exitCode: 1, output: `0001 I Loading x.hex\r\n${PROBE_WAIT}0002 C No connected debug probe\r\n` });
+            await settle();
+            const view = capture.outputOf(key)?.view(RESULT_LINES, RESULT_CHARS);
+            assert.strictEqual(view?.complete, true);
+            assert.deepStrictEqual(view?.lines.slice(-1), ['0002 C No connected debug probe']);
+        });
+
+        test('a refusal, a result of another shape or no method leaves the task without output; a shell Run keeps its terminal', async () => {
+            const refused = world();
+            refused.results.refuse = true;
+            refused.shell.start(FVP_COMMAND_LINE).write('Hello\r\n');
+            refused.tasks.start(refused.tasks.execution(runTask(FVP_WORDS)));
+            const runKey = refused.tracker.liveExecutions()[0].key;
+            await settle();
+            assert.strictEqual(refused.results.asked.length, 1, 'every Load and Run is asked for');
+            assert.strictEqual(refused.capture.settleMs(runKey), OUTPUT_SETTLE_MS, 'a refused result waits no longer than a terminal');
+            assert.deepStrictEqual(refused.capture.outputOf(runKey)?.view(5, 100).lines, ['Hello']);
+
+            const odd = world();
+            const load = odd.tasks.start(odd.tasks.execution(LOAD));
+            odd.results.answer(load, { exitCode: '1', output: 'x' });
+            await settle();
+            assert.strictEqual(odd.capture.outputOf(odd.tracker.liveExecutions()[0].key), undefined);
+
+            const tasks = new FakeTasks();
+            const clock = new ManualClock(1_000);
+            const tracker = new CmsisJobTracker(tasks, clock);
+            const without = new RunOutputCapture(tracker, new FakeShell(), clock, () => undefined);
+            tasks.start(tasks.execution(LOAD));
+            assert.strictEqual(without.settleMs(tracker.liveExecutions()[0].key), OUTPUT_SETTLE_MS, 'no method: nothing is waited for');
+
+            const erase = world();
+            erase.tasks.start(erase.tasks.execution(managed('CMSIS Erase', ['erase', '--chip'])));
+            assert.deepStrictEqual(erase.results.asked, [], 'Erase is not CMSIS Solution\'s to capture');
+        });
+
+        test(`a reply waits up to ${TASK_RESULT_SETTLE_MS} ms after a stopped Load ends for its result; the results of the last ${KEPT_RESULTS} tasks are kept`, async () => {
+            const { tasks, clock, tracker, shell, results } = world();
+            const attached = attachRunOutput(tracker, shell, clock, results.lookup);
+            const job = tracker.begin('load', undefined);
+            const load = tasks.start(tasks.execution(LOAD));
+            tasks.finish(load, 130);
+            const settled = tracker.job(job.id) ?? job;
+            let answered = false;
+            const pending = runOutputsOf(tracker, [settled], clock.now(), 60_000).then((outputs) => {
+                answered = true;
+                return outputs;
+            });
+            clock.advance(clock.now() + 2 * OUTPUT_SETTLE_MS);
+            await settle();
+            assert.strictEqual(answered, false, 'pyOCD is still shutting down: the reply waits longer than for a terminal');
+            results.answer(load, { exitCode: 130, output: PROBE_WAIT });
+            const outputs = await pending;
+            const execution = settled.executions[0];
+            assert.deepStrictEqual(outputs?.(execution)?.view(5, 300).lines, ['Waiting for a debug probe matching unique ID \'stlink:\' to be connected...']);
+
+            let error: unknown;
+            try {
+                jobResult(settled, { tag: '', now: clock.now(), output: outputs, program: () => ({ kind: 'pyocd' }) });
+            } catch (caught) {
+                error = caught;
+            }
+            assert.ok(error instanceof ToolError);
+            assert.strictEqual(error.message,
+                `❌ CMSIS 'load' FAILED — task 'CMSIS Load' was stopped (exit code 130) after 0.0 s (job ${job.id}).\n`
+                + 'Output of \'CMSIS Load\' (1 line):\nWaiting for a debug probe matching unique ID \'stlink:\' to be connected...');
+            assert.strictEqual(error.hint, flashFailedHint('CMSIS Load', { kind: 'pyocd' }, true));
+            assert.ok(error.hint?.startsWith('Its last lines are above. "Waiting for a debug probe" there means'), error.hint);
+            assert.strictEqual((error.data?.output as { shownLines?: number } | undefined)?.shownLines, 1);
+            assert.ok(idleStatus(tracker.recent(), [], clock.now(), outputs).includes('Output of \'CMSIS Load\' (1 line):'),
+                'status shows the last lines of the newest failed Load');
+
+            for (let index = 0; index < KEPT_RESULTS; index++) {
+                const next = tasks.start(tasks.execution(LOAD));
+                tasks.finish(next, 0);
+                results.answer(next, { exitCode: 0, output: `load ${index}\r\n` });
+            }
+            await settle();
+            assert.strictEqual(outputs?.(execution), undefined, 'the oldest result went');
+            attached.dispose();
+        });
+
+        test('without a captured output a failed Load keeps the flash hint and its text', () => {
+            const tasks = new FakeTasks();
+            const clock = new ManualClock(1_000);
+            const tracker = new CmsisJobTracker(tasks, clock);
+            const job = tracker.begin('load', undefined);
+            tasks.finish(tasks.start(tasks.execution(LOAD)), 1);
+            let error: unknown;
+            try {
+                jobResult(tracker.job(job.id) ?? job, { tag: '', now: clock.now() });
+            } catch (caught) {
+                error = caught;
+            }
+            assert.ok(error instanceof ToolError);
+            assert.strictEqual(error.message, `❌ CMSIS 'load' FAILED — task 'CMSIS Load' exited with code 1 after 0.0 s (job ${job.id}).`);
+            assert.strictEqual(error.hint, flashFailedHint('CMSIS Load'));
+            assert.strictEqual(error.data, undefined);
         });
     });
 });
