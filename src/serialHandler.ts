@@ -116,17 +116,19 @@ export class SerialHandler {
      * `serial_list_ports`: the ports serialport finds, with the friendly name
      * Windows gives a port, the manufacturer, the serial number and VID:PID,
      * then the state of the port this window owns: open with its buffer and
-     * holder, or closed with the reason of a release. The Serial Monitor's
-     * API lists the same ports without the serial numbers, so it is not asked.
+     * holder, or closed with the reason of a release. While the CMSIS Serial
+     * Monitor is available it lists the ports, and names those a monitor tab
+     * or another extension has open there; otherwise serialport does.
      */
     async handleListPorts(): Promise<string> {
         this.owned.touch();
-        const fromOwn = await this.owned.listPorts();
-        const lines = fromOwn.length === 0 ? ['No serial ports detected.'] : [`Available serial ports (${fromOwn.length}, via serialport):`];
+        const { ports: fromOwn, via } = await this.owned.listing();
+        const lines = fromOwn.length === 0 ? ['No serial ports detected.'] : [`Available serial ports (${fromOwn.length}, via ${via}):`];
         for (const p of fromOwn) {
             const id = [p.friendlyName, p.manufacturer, p.serialNumber].filter(Boolean).join(' / ');
             const usb = p.vendorId && p.productId ? ` [VID:PID ${p.vendorId}:${p.productId}]` : '';
-            lines.push(`  ${p.path}${id ? `  — ${id}` : ''}${usb}`);
+            const shown = p.shownBy !== undefined && p.shownBy.length > 0 ? `  (open in the CMSIS Serial Monitor: ${p.shownBy.join(', ')}; serial_open shares it)` : '';
+            lines.push(`  ${p.path}${id ? `  — ${id}` : ''}${usb}${shown}`);
         }
         const s = this.owned.status();
         const hold = this.owned.hold();
@@ -141,9 +143,12 @@ export class SerialHandler {
         const idleSeconds = this.idleCloseSeconds();
         await this.owned.open(portOptions(args), { owner: callingSession(), rule, idleSeconds });
         const s = this.owned.status();
+        const via = this.owned.openVia();
+        const device = via !== undefined
+            ? `Opened through the ${via}: a monitor tab that shows this port shares it, and serial_close gives up only this share. `
+            : 'Note: if another program (a serial monitor, a terminal) also holds this port the OS will reject one of you. ';
         return `Owned serial port opened: ${s.path} @ ${s.baudRate} baud. ${ruleSentence(rule, idleSeconds)} ` +
-            `Note: if MS Serial Monitor is also holding this port the OS will reject one of you. ` +
-            `Use serial_read / serial_write / serial_close for this owned connection.`;
+            device + 'Use serial_read / serial_write / serial_close for this owned connection.';
     }
 
     /**

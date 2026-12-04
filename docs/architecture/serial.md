@@ -129,9 +129,21 @@ makes the second of them fail with `PORT_HELD`.
   (`src/core/serialMonitorPort.ts`) is an `OwnedPort`, so the lease, the
   turns, `serial_capture` and the release rules stay as they are.
   `src/serialMonitorBackend.ts` sets the controller's port factory at
-  activation (`usePortFactory()`); at each open it reads the setting and
-  whether the extension is installed, so neither needs a reload, and it
-  activates the extension on first use.
+  activation (`usePortFactory()`); at each open it asks whether the monitor
+  is available: the setting on, the extension installed and active, and
+  `getApi(1)` answering. Nothing needs a reload. An installed monitor that
+  is not active yet is activated for the next call, and this open goes
+  through `serialport`: an open never waits for another extension's
+  activation and never fails because of it.
+- **The list and the replies say which.** `serial_list_ports` asks the
+  monitor's `listPorts()` while it is available (`usePortLister()`), names
+  it in its first line (`via CMSIS Serial Monitor`, else `via serialport`),
+  and marks a port the monitor has open for a tab or another extension
+  (`open in the CMSIS Serial Monitor: ui:0; serial_open shares it`). A
+  lister that fails falls back to `serialport`. `serial_open` says that the
+  port was opened through the monitor and shares a tab's connection; through
+  `serialport` it keeps the warning that another program can hold the
+  port.
 - **Owner and sharing.** The port opens under the owner
   `cmsis-developer-assistant`, with `reconnect: false`. When a tab shows the
   port already, the open attaches to that connection: its settings are the

@@ -15,15 +15,16 @@
  */
 
 /**
- * Chooses the device of the window's owned port at each open: the CMSIS
- * Serial Monitor (src/core/serialMonitorPort.ts) while it is installed and
- * `serial.useCmsisSerialMonitor` is on, serialport otherwise. The setting
- * and the installation are read at each open, so neither needs a reload.
+ * Chooses the device of the window's owned port at each open, and the
+ * source of `serial_list_ports` at each call: the CMSIS Serial Monitor
+ * (src/core/serialMonitorPort.ts) while it is available (installed, active,
+ * `serial.useCmsisSerialMonitor` on), serialport otherwise. All three are
+ * read at each call, so none needs a reload.
  */
 
 import * as vscode from 'vscode';
-import { OwnedPort, PortOptions, SerialController, serialController } from './core/serialController';
-import { MonitorPort, SERIAL_MONITOR_EXTENSION_ID, SerialMonitorApi } from './core/serialMonitorPort';
+import { OwnedPort, PortListing, PortOptions, SerialController, serialController } from './core/serialController';
+import { MonitorPort, SERIAL_MONITOR_EXTENSION_ID, SERIAL_MONITOR_OWNER, SerialMonitorApi } from './core/serialMonitorPort';
 
 const SETTING = 'serial.useCmsisSerialMonitor';
 
@@ -38,42 +39,67 @@ const VSCODE_HOST: SerialMonitorHost = {
     extension: () => vscode.extensions.getExtension(SERIAL_MONITOR_EXTENSION_ID),
 };
 
-/** The CMSIS Serial Monitor's API version 1; it activates the extension when it is not active yet. */
-export async function serialMonitorApi(host: SerialMonitorHost = VSCODE_HOST): Promise<SerialMonitorApi> {
+/**
+ * The CMSIS Serial Monitor's API version 1 when it is available now: the
+ * extension is installed, active and offers `getApi(1)`. An installed one
+ * that is not active yet is activated for the next call, and this one is
+ * answered without it (serialport): an open never waits on another
+ * extension's activation, and never fails because of it.
+ */
+export function availableMonitorApi(host: SerialMonitorHost = VSCODE_HOST): SerialMonitorApi | undefined {
+    if (!host.enabled()) {
+        return undefined;
+    }
     const extension = host.extension();
     if (!extension) {
-        throw new Error('the CMSIS Serial Monitor is not installed');
+        return undefined;
     }
-    // VS Code throws for the exports of an extension that is not active: they are read only once it is.
-    const exported = extension.isActive ? extension.exports : await extension.activate();
-    const getApi = (exported as { getApi?: (version: number) => unknown } | undefined)?.getApi;
-    if (typeof getApi !== 'function') {
-        throw new Error('the CMSIS Serial Monitor offers no getApi');
+    if (!extension.isActive) {
+        void Promise.resolve(extension.activate()).catch(() => undefined);
+        return undefined;
     }
-    return getApi.call(exported, 1) as SerialMonitorApi;
+    try {
+        const exported = extension.exports as { getApi?: (version: number) => unknown } | undefined;
+        const api = typeof exported?.getApi === 'function' ? exported.getApi.call(exported, 1) : undefined;
+        return api !== null && typeof api === 'object' && typeof (api as SerialMonitorApi).open === 'function' ? api as SerialMonitorApi : undefined;
+    } catch {
+        return undefined;
+    }
 }
 
-/** The port factory: the monitor's port when it is installed and allowed, else undefined (serialport). */
+/** The port factory: the monitor's port while it is available, else undefined (serialport). */
 export function monitorPortFactory(host: SerialMonitorHost = VSCODE_HOST): (options: PortOptions) => OwnedPort | undefined {
-    let api: Promise<SerialMonitorApi> | undefined;
     return (options) => {
-        if (!host.enabled() || !host.extension()) {
-            api = undefined;
-            return undefined;
-        }
-        const resolve = (): Promise<SerialMonitorApi> => {
-            api ??= serialMonitorApi(host).catch((err: unknown) => {
-                api = undefined;
-                throw err;
-            });
-            return api;
-        };
-        return new MonitorPort(resolve, options);
+        const api = availableMonitorApi(host);
+        return api === undefined ? undefined : new MonitorPort(async () => api, options);
     };
 }
 
-/** Makes `controller` open its ports through the CMSIS Serial Monitor where it can. */
+/** The port lister: the monitor's ports and which of them it has open, while it is available. */
+export function monitorPortLister(host: SerialMonitorHost = VSCODE_HOST): () => Promise<PortListing> | undefined {
+    return () => {
+        const api = availableMonitorApi(host);
+        if (api === undefined || typeof api.listPorts !== 'function') {
+            return undefined;
+        }
+        const listPorts = api.listPorts.bind(api);
+        return (async () => {
+            const ports = await listPorts();
+            const open = (api.list?.() ?? []).filter((c) => c.state !== 'closed' && c.state !== 'error');
+            return {
+                via: 'CMSIS Serial Monitor',
+                ports: ports.map((p) => {
+                    const shownBy = open.filter((c) => c.details.path === p.path).flatMap((c) => c.owners).filter((o) => o !== SERIAL_MONITOR_OWNER);
+                    return { ...p, shownBy: shownBy.length > 0 ? [...new Set(shownBy)] : undefined };
+                }),
+            };
+        })();
+    };
+}
+
+/** Makes `controller` open and list its ports through the CMSIS Serial Monitor where it can, through serialport otherwise. */
 export function registerSerialMonitorBackend(controller: SerialController = serialController, host: SerialMonitorHost = VSCODE_HOST): void {
     const monitor = monitorPortFactory(host);
     controller.usePortFactory((options) => monitor(options) ?? controller.serialPort(options));
+    controller.usePortLister(monitorPortLister(host));
 }

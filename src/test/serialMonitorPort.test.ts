@@ -19,6 +19,7 @@ import type { ProblemInput } from '../core/problemJournal';
 import { PortOptions, SerialController } from '../core/serialController';
 import { MonitorConnection, MonitorPort, SERIAL_MONITOR_OWNER, SerialMonitorApi } from '../core/serialMonitorPort';
 import { ToolError } from '../core/toolResult';
+import { SerialHandler } from '../serialHandler';
 import { monitorPortFactory, registerSerialMonitorBackend, SerialMonitorHost } from '../serialMonitorBackend';
 
 /**
@@ -58,6 +59,14 @@ class FakeMonitor implements SerialMonitorApi {
 
     get(id: string): MonitorConnection | undefined {
         return this.connections.get(id);
+    }
+
+    async listPorts(): Promise<Array<{ path: string; serialNumber?: string; manufacturer?: string }>> {
+        return [{ path: '/dev/ttyACM0', serialNumber: 'L5', manufacturer: 'SEGGER' }, { path: '/dev/ttyACM1' }];
+    }
+
+    list(): MonitorConnection[] {
+        return [...this.connections.values()];
     }
 
     async write(id: string, data: Uint8Array, owner?: string): Promise<void> {
@@ -209,5 +218,33 @@ suite('the owned port through the CMSIS Serial Monitor', () => {
         await c.open({ path: '/dev/ttyACM0', baudRate: 115200 });
         assert.strictEqual(monitor.connections.size, 1, 'the registered controller opened through the monitor');
         await c.close();
+    });
+
+    test('installed but not active yet: this open goes through serialport, and the monitor is activated for the next', () => {
+        let activated = 0;
+        const host: SerialMonitorHost = {
+            enabled: () => true,
+            extension: () => ({ isActive: false, exports: undefined, activate: async () => { activated++; return undefined; } }),
+        };
+        const options: PortOptions = { path: '/dev/ttyACM0', baudRate: 115200, dataBits: 8, parity: 'none', stopBits: 1, rtscts: false, autoOpen: false };
+        assert.strictEqual(monitorPortFactory(host)(options), undefined);
+        assert.strictEqual(activated, 1);
+    });
+
+    test('serial_list_ports and serial_open name the CMSIS Serial Monitor while it is available', async () => {
+        const host: SerialMonitorHost = { enabled: () => true, extension: () => ({ isActive: true, exports: { getApi: () => monitor }, activate: async () => undefined }) };
+        const c = new SerialController({ journal: () => undefined });
+        registerSerialMonitorBackend(c, host);
+        monitor.tab('/dev/ttyACM0', 115200);
+        const handler = new SerialHandler(c, { idleCloseSeconds: () => 0 });
+        const listed = await handler.handleListPorts();
+        assert.match(listed, /^Available serial ports \(2, via CMSIS Serial Monitor\):\n {2}\/dev\/ttyACM0 {2}— SEGGER \/ L5 {2}\(open in the CMSIS Serial Monitor: ui:0; serial_open shares it\)\n {2}\/dev\/ttyACM1\n/);
+        const opened = await handler.handleOpen({ path: '/dev/ttyACM0', baudRate: 115200 });
+        assert.match(opened, /Opened through the CMSIS Serial Monitor: a monitor tab that shows this port shares it/);
+        assert.ok(!opened.includes('MS Serial Monitor'));
+        await c.close();
+        const off = new SerialController({ journal: () => undefined });
+        registerSerialMonitorBackend(off, { enabled: () => false, extension: host.extension });
+        assert.strictEqual((await off.listing()).via, 'serialport', 'the setting off: serialport lists');
     });
 });

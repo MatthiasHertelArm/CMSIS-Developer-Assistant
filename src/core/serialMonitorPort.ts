@@ -72,6 +72,10 @@ export interface SerialMonitorApi {
     onData(id: string, listener: (e: { id: string; data: Uint8Array }) => void): Disposable;
     onDidChangeConnections(listener: (connections: MonitorConnection[]) => void): Disposable;
     close(id: string, owner?: string): Promise<boolean>;
+    /** The serial ports the monitor finds. */
+    listPorts?(): Promise<Array<{ path: string; serialNumber?: string; manufacturer?: string; vendorId?: string; productId?: string; pnpId?: string; friendlyName?: string }>>;
+    /** Its open connections. */
+    list?(): Array<MonitorConnection & { kind?: string }>;
 }
 
 /** An `OwnedPort` whose device the CMSIS Serial Monitor holds. */

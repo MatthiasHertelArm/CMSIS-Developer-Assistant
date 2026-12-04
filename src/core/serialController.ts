@@ -148,6 +148,12 @@ export interface OwnedPort {
     readonly via?: string;
 }
 
+/** The ports a lister found, and what it asked; a port a CMSIS Serial Monitor tab shows says so. */
+export interface PortListing {
+    ports: Array<SerialPortInfo & { shownBy?: string[] }>;
+    via: string;
+}
+
 /** Where ports, timestamps, timers and problem records go and come from; each defaults to the real thing. */
 export interface SerialControllerDeps {
     createPort?: (options: PortOptions) => OwnedPort;
@@ -233,6 +239,7 @@ export function reopenAdvice(release: SerialRelease): string {
 
 export class SerialController {
     private port: OwnedPort | null = null;
+    private lister: (() => Promise<PortListing> | undefined) | undefined;
     private buffer: Buffer = Buffer.alloc(0);
     private openedAt: Date | null = null;
     private currentPath: string | null = null;
@@ -265,6 +272,32 @@ export class SerialController {
      */
     usePortFactory(factory: ((options: PortOptions) => OwnedPort) | undefined): void {
         this.createPort = factory ?? ((options) => this.serialPort(options));
+    }
+
+    /**
+     * Where `serial_list_ports` gets its ports: `lister` when it answers
+     * (undefined: not available now), serialport otherwise.
+     */
+    usePortLister(lister: (() => Promise<PortListing> | undefined) | undefined): void {
+        this.lister = lister;
+    }
+
+    /** The ports, from the lister when it is available, else from serialport. */
+    async listing(): Promise<PortListing> {
+        const fromLister = this.lister?.();
+        if (fromLister !== undefined) {
+            try {
+                return await fromLister;
+            } catch {
+                // The lister failed: serialport answers.
+            }
+        }
+        return { ports: await this.listPorts(), via: 'serialport' };
+    }
+
+    /** What holds the open port's device: the CMSIS Serial Monitor, else undefined (serialport). */
+    openVia(): string | undefined {
+        return this.isOpen() ? this.port?.via : undefined;
     }
 
     /** A port of the `serialport` package: the default device, and the fallback of a factory. */
