@@ -32,6 +32,8 @@ import type { PackDocsDispatch } from './packDocsDispatch';
 import { SOURCE_RELATIONS } from './sourceBrowseHandler';
 
 const readOnly = { readOnlyHint: true, destructiveHint: false };
+/** source_find reads, except that `project` switches clangd's context. */
+const switching = { readOnlyHint: false, destructiveHint: false, idempotentHint: true };
 
 /** The MCP result of a dispatched op's outcome, built by the one mapping in `MeasuredMcpServer`. */
 function reply(result: ToolText): CallToolResult {
@@ -44,12 +46,13 @@ export function registerSourceBrowseTools(mcpServer: McpServer, dispatch: PackDo
             'size, macro expansion), where it is declared and defined, its id, and what source_get returns for it. Pass name; or ' +
             'fileFullPath and line (with name) for a symbol used there, which a macro or a local needs; or fileFullPath alone for the ' +
             'outline of the file.',
-        annotations: readOnly,
+        annotations: switching,
         inputSchema: {
             name: z.string().optional().describe('Symbol name, plain or qualified'),
             fileFullPath: z.string().optional().describe('Source file'),
             line: z.number().int().min(1).optional().describe('Line in it, from 1'),
             limit: z.number().int().min(1).max(100).optional(),
+            project: z.string().optional().describe('*.cproject.yml to make clangd\'s context first; switches the editor\'s too'),
         },
     }, async (args) => reply(await dispatch('handleSourceFind', args)));
 

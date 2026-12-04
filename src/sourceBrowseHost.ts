@@ -30,6 +30,8 @@ import * as os from 'os';
 import * as path from 'path';
 import type { BuildInfoHost } from './core/buildInfo/host';
 import { resolveBuildContext } from './core/buildInfo/artifacts';
+import { SOLUTION_EXTENSION_ID } from './core/bootstrapState';
+import { peekSolutionApi, v3Method } from './core/solutionApi';
 import { silentLog } from './core/packDocs/host';
 import { CLANGD_EXTENSION_ID, ClangdExtensionHandle } from './core/sourceBrowse/clangdApi';
 import { openDocumentIndex } from './core/sourceBrowse/filePaths';
@@ -131,6 +133,15 @@ export function makeSourceBrowseHost(packRoot: () => Promise<string | undefined>
             };
         },
         variable: clangdVariable,
+        solutionClangd: () => {
+            const api = peekSolutionApi(vscode.extensions.getExtension(SOLUTION_EXTENSION_ID));
+            const get = v3Method(api, 'getClangdContext');
+            const set = v3Method(api, 'setClangdContext');
+            return {
+                get: get === undefined ? undefined : async () => (await get()) ?? undefined,
+                set: set === undefined ? undefined : async (projectFile) => { await set(projectFile); },
+            };
+        },
         openDocument: async (file) => {
             // The editor's own document of the file when it has one: opening the path as clangd spells it would be a
             // second document of the same file for VS Code and for clangd, without the editor's unsaved text.

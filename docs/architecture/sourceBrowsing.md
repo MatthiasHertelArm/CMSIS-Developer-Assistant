@@ -45,7 +45,27 @@ Everything that makes clangd answer belongs to someone else, and stays there:
 | clangd pointed at it | CMSIS Solution writes `--compile-commands-dir=<out folder>` into the setting `clangd.arguments` and a `.clangd` file beside the project (`cmsis-csolution.generateClangSetup`), then restarts clangd |
 | The index | clangd builds it in the background and keeps it beside the compile database |
 
-The tools write nothing, install nothing and repair nothing. Where one of the
+**Which compile database.** Where CMSIS Solution offers `getClangdContext()`
+(API version 3, after 1.74.0, vscode-cmsis-solution #760), its answer names
+the folder, the context and the project, all absolute: the setting and its
+`${workspaceFolder}` are not needed, and relative paths start at the
+workspace folder that holds the project rather than the first one (one of
+the multi-root gaps of #150). While CMSIS Solution is a step ahead of the
+running clangd (it has set up another context, and the setting still names
+the old folder), the answers come from the setting's folder, which clangd was
+started with, and the reply says so. Without that method, or when it answers
+none, fails or takes more than two seconds, the setting is read as before.
+
+The tools install nothing and repair nothing, and write one thing only on
+request: `source_find {project}` calls CMSIS Solution's
+`setClangdContext(projectFile)`, which writes that project's `.clangd` and
+`clangd.arguments` and restarts clangd. The editor's IntelliSense moves with
+it, so the reply says so and the note about another target than the active
+one tells the agent to switch only when the user asks or agrees. Its
+refusals: no such method (`TOOL_DISABLED`), no loaded solution
+(`TOOL_DISABLED`), an unknown project (`INVALID_ARGUMENT`),
+`generateClangSetup` off (`TOOL_DISABLED`). The restart makes a new client,
+which the next step takes like any other (it is primed again). Where one of the
 rows is missing, the call is refused with what is missing and whose step it
 is (`TOOL_DISABLED`, or `TIMEOUT` for a client that is still starting). Two
 things the tools do themselves, because nobody else does them for a caller

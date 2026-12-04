@@ -4342,12 +4342,17 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100
+              },
+              "project": {
+                "description": "*.cproject.yml to make clangd's context first; switches the editor's too",
+                "type": "string"
               }
             }
           },
           "annotations": {
-            "readOnlyHint": true,
-            "destructiveHint": false
+            "readOnlyHint": false,
+            "destructiveHint": false,
+            "idempotentHint": true
           },
           "execution": {
             "taskSupport": "forbidden"

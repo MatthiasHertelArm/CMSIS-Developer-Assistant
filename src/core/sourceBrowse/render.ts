@@ -59,6 +59,10 @@ export interface IndexState {
     server?: string;
     /** Set when the index is not the active target's: the folders that hold its images. */
     otherThanActive?: string[];
+    /** Lines about the context this call switched to, or one CMSIS Solution set up that clangd has not loaded yet. */
+    notes?: string[];
+    /** True when CMSIS Solution can switch the context (`setClangdContext`), so `source_find {project}` works. */
+    canSwitch?: boolean;
 }
 
 /** How often each relation of a symbol occurs, as far as it was counted. */
@@ -108,9 +112,14 @@ export function renderIndexState(state: IndexState, roots: PathRoots): string {
         facts.push(server);
     }
     const lines = [`Source index: ${name}${facts.length > 0 ? ` (${facts.join('; ')})` : ''}.`];
+    for (const note of state.notes ?? []) {
+        lines.push(`Note: ${note}`);
+    }
     if (state.otherThanActive !== undefined && state.otherThanActive.length > 0) {
         lines.push(`Note: this is the project CMSIS Solution set up for clangd, not the active target's (${state.otherThanActive.map((folder) => displayPath(folder, roots)).join(', ')}); `
-            + 'the user chooses it in the CMSIS view (Activate Clangd Information).');
+            + (state.canSwitch
+                ? 'source_find with project (that target\'s *.cproject.yml) switches clangd to it, and the editor\'s IntelliSense with it, so do that only when the user asks or agrees; the user can also choose it in the CMSIS view (Activate Clangd Information).'
+                : 'the user chooses it in the CMSIS view (Activate Clangd Information).'));
     }
     const starts: string[] = [];
     if (roots.solution !== undefined) {

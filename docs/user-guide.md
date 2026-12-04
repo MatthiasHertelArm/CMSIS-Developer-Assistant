@@ -203,7 +203,7 @@ Where a C or C++ symbol is declared, defined, used and called, asked of the clan
 
 | Tool | Description |
 |------|-------------|
-| `source_find` | What a symbol is: kind, signature or type, size, documentation comment, for a macro its definition and expansion; where it is declared and defined; its id; and what `source_get` returns for it, with counts. Takes a name; or a file and a line (with a name) for a symbol used there, which a macro or a local variable needs; or a file alone for its outline. |
+| `source_find` | What a symbol is: kind, signature or type, size, documentation comment, for a macro its definition and expansion; where it is declared and defined; its id; and what `source_get` returns for it, with counts. Takes a name; or a file and a line (with a name) for a symbol used there, which a macro or a local variable needs; or a file alone for its outline. With `project` (a `*.cproject.yml`, CMSIS Solution after 1.74.0) it first makes that project clangd's context, which restarts clangd and moves IntelliSense in the editor with it. |
 | `source_get` | One answer about a symbol, by its id or a unique name: `definition` (the source text), `references`, `callers`, `callees` (with `depth` up to 3), `supertypes`, `subtypes` or `implementations`. Every entry is `file:line` with the source line. |
 
 What it needs is what IntelliSense needs, and none of it is installed or configured by these tools:

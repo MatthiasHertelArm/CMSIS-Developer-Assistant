@@ -24,9 +24,11 @@
 
 import * as assert from 'assert';
 import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { pathToFileURL } from 'url';
 import type { ClangdExtensionHandle } from '../core/sourceBrowse/clangdApi';
+import type { SolutionClangdContext } from '../core/sourceBrowse/host';
 import { ToolError, textOf } from '../core/toolResult';
 import { SOURCE_RELATIONS, SourceBrowseHandler, SourceFindArgs, SourceGetArgs } from '../sourceBrowseHandler';
 import { ScriptedClangd, SkippingClock, WindowScript, scriptedHost, serverError } from './sourceBrowseScript';
@@ -383,5 +385,93 @@ suite('Source browsing: the handler', () => {
         const text = await find({ name: 'main' }, windowWith({ arguments: ['--header-insertion=never'] }));
         assert.match(text, /^Source index: \S+ \(clangd has written no index yet/);
         assert.match(text, /main: function/);
+    });
+
+    // ------------------------------------- CMSIS Solution's clangd context (#760)
+
+    suite('the clangd context of CMSIS Solution (getClangdContext, setClangdContext)', () => {
+        const contextOf = (folder: string, context = 'Demo.Debug+Api', projectFile = server.file('Demo.cproject.yml')): SolutionClangdContext =>
+            ({ projectFile, context, compileCommandsDir: path.join(server.root, folder) });
+        /** A second compile database, as CMSIS Solution writes one per context. */
+        const secondDatabase = (): void => {
+            fs.cpSync(path.join(server.root, 'out'), path.join(server.root, 'out2'), { recursive: true });
+        };
+
+        test('the folder and the name come from getClangdContext, without the setting and from any workspace folder', async () => {
+            const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cda-source-other-')));
+            try {
+                const text = await find({ name: 'led_on' }, windowWith({
+                    folders: [other, server.root], arguments: [], solutionClangd: { get: () => Promise.resolve(contextOf('out')) },
+                }));
+                assert.match(text, /^Source index: Demo\.Debug\+Api \(3 translation units indexed; clangd 21\.0\.0\)\.\nPaths: relative paths start at /);
+                assert.ok(text.includes(`relative paths start at ${server.root}.`), 'the workspace folder that holds the project, not the first one');
+                assert.match(text, /id {9}led_on@src\/led\.c:10:6/);
+            } finally {
+                fs.rmSync(other, { recursive: true, force: true });
+            }
+        });
+
+        test('no answer, a failure or a hang of getClangdContext: the setting is read, as with CMSIS Solution 1.74.0', async () => {
+            for (const get of [() => Promise.resolve(undefined), () => Promise.reject(new Error('rpc down')), () => new Promise<undefined>(() => undefined)]) {
+                assert.match(await find({ name: 'main' }, windowWith({ solutionClangd: { get } })), /^Source index: Demo\.Debug\+Sim \(/);
+            }
+        });
+
+        test('CMSIS Solution a step ahead of the running clangd: the answers come from the setting\'s folder, and the reply says so', async () => {
+            secondDatabase();
+            const text = await find({ name: 'main' }, windowWith({ solutionClangd: { get: () => Promise.resolve(contextOf('out2', 'Other.Debug+Sim')) } }));
+            assert.match(text, /^Source index: Demo\.Debug\+Sim \(/);
+            assert.match(text, /\nNote: CMSIS Solution has set up Other\.Debug\+Sim for clangd, but the setting clangd\.arguments still names this folder/);
+        });
+
+        test('project switches the context through setClangdContext, says so, and answers from the new one; the same project switches nothing', async () => {
+            secondDatabase();
+            const script: WindowScript = {};
+            let current = contextOf('out');
+            const asked: string[] = [];
+            script.solutionClangd = {
+                get: () => Promise.resolve(current),
+                set: (projectFile) => {
+                    asked.push(projectFile);
+                    current = contextOf('out2', 'Other.Debug+Sim', server.file('other/Other.cproject.yml'));
+                    script.arguments = ['--compile-commands-dir=${workspaceFolder}/out2'];
+                    return Promise.resolve();
+                },
+            };
+            const window = windowWith(script);
+            const text = await find({ name: 'main', project: 'other/Other.cproject.yml' }, window);
+            assert.deepStrictEqual(asked, ['other/Other.cproject.yml']);
+            assert.match(text, /^Source index: Other\.Debug\+Sim \(3 translation units indexed; clangd 21\.0\.0\)\.\nNote: Switched clangd to Other\.Debug\+Sim for this call: CMSIS Solution rewrote its \.clangd and restarted clangd, so the editor's IntelliSense follows that project too\.\n/);
+            assert.match(text, /main: function/);
+            const again = await find({ name: 'main', project: 'other/Other.cproject.yml' }, window);
+            assert.deepStrictEqual(asked, ['other/Other.cproject.yml'], 'the context is that project already');
+            assert.ok(!again.includes('Switched'));
+        });
+
+        test('project refused: no setClangdContext, an unknown project, no solution, generateClangSetup off', async () => {
+            const get = (): Promise<SolutionClangdContext> => Promise.resolve(contextOf('out'));
+            const missing = await refusal(find({ name: 'main', project: 'x.cproject.yml' }, windowWith({ solutionClangd: { get } })));
+            assert.strictEqual(missing.code, 'TOOL_DISABLED');
+            assert.match(missing.message, /project needs CMSIS Solution's setClangdContext\(\), which this CMSIS Solution does not offer/);
+            const cases: Array<[string, string]> = [
+                ['Unknown project file: x.cproject.yml', 'INVALID_ARGUMENT'],
+                ['Setting the clangd context requires a loaded solution', 'TOOL_DISABLED'],
+                ['Clangd setup generation is disabled', 'TOOL_DISABLED'],
+                ['something else', 'TASK_FAILED'],
+            ];
+            for (const [message, code] of cases) {
+                const refused = await refusal(find({ name: 'main', project: 'x.cproject.yml' }, windowWith({ solutionClangd: { get, set: () => Promise.reject(new Error(message)) } })));
+                assert.strictEqual(refused.code, code, message);
+            }
+            assert.strictEqual(server.asked.length, 0, 'clangd is not asked after a refused switch');
+        });
+
+        test('another target than the active one: the note names project where CMSIS Solution can switch', async () => {
+            const text = await find({ name: 'main' }, windowWith({
+                imageFolders: [path.join(server.root, 'out', 'Other')],
+                solutionClangd: { get: () => Promise.resolve(contextOf('out')), set: () => Promise.resolve() },
+            }));
+            assert.match(text, /\nNote: this is the project CMSIS Solution set up for clangd, not the active target's \(out\/Other\); source_find with project \(that target's \*\.cproject\.yml\) switches clangd to it/);
+        });
     });
 });

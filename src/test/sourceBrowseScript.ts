@@ -32,7 +32,7 @@ import * as path from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 import type { Clock } from '../core/solutionApi';
 import type { ClangdExtensionHandle, LanguageClientLike } from '../core/sourceBrowse/clangdApi';
-import type { SourceBrowseHost } from '../core/sourceBrowse/host';
+import type { SolutionClangdMethods, SourceBrowseHost } from '../core/sourceBrowse/host';
 import type { Position, Range } from '../core/sourceBrowse/protocol';
 
 /** The files of the project, by path under its folder. */
@@ -443,6 +443,8 @@ export interface WindowScript {
     /** The extension the window has; the scripted one by default, `null` for none. */
     extension?: ClangdExtensionHandle | null;
     imageFolders?: string[];
+    /** CMSIS Solution's clangd-context methods; none (as with 1.74.0) by default. */
+    solutionClangd?: SolutionClangdMethods;
 }
 
 /** The window around a scripted clangd: an active clangd extension whose client it is. */
@@ -461,6 +463,7 @@ export function scriptedHost(server: ScriptedClangd, clock: Clock, script: Windo
             return Promise.resolve({ uri, languageId, text: fs.readFileSync(file, 'utf8') });
         },
         readText: (file) => Promise.resolve(fs.existsSync(file) ? fs.readFileSync(file, 'utf8') : undefined),
+        solutionClangd: script.solutionClangd === undefined ? undefined : () => script.solutionClangd ?? {},
         activeImageFolders: script.imageFolders === undefined ? undefined : () => Promise.resolve(script.imageFolders),
         log: { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined },
         clock,

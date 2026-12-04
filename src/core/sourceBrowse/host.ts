@@ -37,6 +37,29 @@ export interface ClangdWindowSettings {
     arguments: readonly unknown[];
 }
 
+/** The clangd context CMSIS Solution reports (API version 3, after 1.74.0). */
+export interface SolutionClangdContext {
+    /** Absolute path of the project file, `*.cproject.yml`. */
+    projectFile: string;
+    /** The context name, `project[.build]+target`. */
+    context: string;
+    /** Absolute folder of its `compile_commands.json`. */
+    compileCommandsDir: string;
+}
+
+export interface SolutionClangdMethods {
+    /**
+     * `getClangdContext()`: undefined when CMSIS Solution has none (no solution
+     * loaded, `generateClangSetup` off, no out folder).
+     */
+    get?(): Promise<SolutionClangdContext | undefined>;
+    /**
+     * `setClangdContext(projectFile)`: makes that project the context, writes
+     * its `.clangd` and `clangd.arguments`, and restarts clangd.
+     */
+    set?(projectFile: string): Promise<void>;
+}
+
 /** What a request to the language server can be cancelled with. */
 export interface Cancellation {
     /** Handed to the client's `sendRequest`. */
@@ -67,6 +90,12 @@ export interface SourceBrowseHost {
     openDocument(file: string): Promise<OpenedDocument>;
     /** The text of `file`: the editor's when the document is open there, else the file's; undefined when it cannot be read. */
     readText(file: string): Promise<string | undefined>;
+    /**
+     * CMSIS Solution's clangd-context methods (API version 3, after 1.74.0),
+     * as the active extension offers them at this moment; each is undefined
+     * while it lacks it, and then the setting `clangd.arguments` is read.
+     */
+    solutionClangd?(): SolutionClangdMethods;
     /** A cancellation for one request; the tests run without. */
     cancellation?(): Cancellation;
     /** The folders that hold the images of the active target, to tell whether the index covers it; undefined when unknown. */
