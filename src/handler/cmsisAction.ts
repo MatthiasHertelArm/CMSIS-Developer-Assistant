@@ -192,12 +192,14 @@ import {
 } from './jobText';
 import { runInstallPack } from './installPack';
 import { cancelPreparedLaunches, pendingLaunchNote, pendingStartLines, startsToTakeOver, takeOverNote } from './pendingStarts';
+import { clangdContextAction } from '../core/clangdContext';
 import { runOutputsOf } from '../runOutputCapture';
 import { FVP_BREAK_FIRST, NO_FRAME_SELECTED } from './sessionText';
 import { failedTaskProgram, gdbServerMissingHint } from './taskProgram';
 
 export type CmsisAction = 'build' | 'rebuild' | 'clean' | 'refresh' | 'convert' | 'activate_environment' | 'load' | 'erase' | 'run' | 'load_and_run'
-    | 'load_and_debug' | 'attach' | 'detach' | 'stop_run' | 'stop_build' | 'status' | 'open_solution' | 'install_pack' | 'create_solution';
+    | 'load_and_debug' | 'attach' | 'detach' | 'stop_run' | 'stop_build' | 'status' | 'open_solution' | 'install_pack' | 'create_solution'
+    | 'clangd_context';
 
 /**
  * The Arm Tools Environment Manager's Reactivate Environment: it resolves
@@ -2032,7 +2034,7 @@ function openHere(context: CmsisActionContext, place: SolutionPlace, remembered:
  * the call's whole wait; everything, the checks and a target switch
  * included, comes out of it. `openPath` is the path of `open_solution`,
  * `pack` the pack of `install_pack`, `creation` the arguments of
- * `create_solution`.
+ * `create_solution`, `project` the project of `clangd_context`.
  */
 export async function runCmsisAction(
     context: CmsisActionContext,
@@ -2043,6 +2045,7 @@ export async function runCmsisAction(
     client?: string,
     pack?: string,
     creation?: CreateRequest,
+    project?: string,
 ): Promise<ToolText> {
     const { executor, host } = context;
     const deadline = host.now() + waitMs;
@@ -2073,6 +2076,17 @@ export async function runCmsisAction(
         throw await whyNoSolution(`CMSIS '${action}'`, solution.description, host, executor.getDiagnostics().serverVersion);
     }
 
+    if (action === 'clangd_context') {
+        // Which project clangd serves, or the switch to another: no target switch, no task, no probe.
+        const api = peekSolutionApi(host.solutionExtension());
+        const get = v3Method(api, 'getClangdContext');
+        const set = v3Method(api, 'setClangdContext');
+        return clangdContextAction({
+            get: get === undefined ? undefined : async () => (await get()) ?? undefined,
+            set: set === undefined ? undefined : async (file) => { await set(file); },
+        }, project?.trim() || undefined, solution.solutionPath ? path.dirname(solution.solutionPath) : undefined, host, deadline - DEADLINE_MARGIN_MS,
+        (file) => fs.realpathSync(file));
+    }
     if (action === 'convert' || action === 'refresh') {
         // Refused before a target switch: 1.72.0 has no convertSolution.
         requireV3Method(peekSolutionApi(host.solutionExtension()) ?? ({} as SolutionApi), 'convertSolution', `CMSIS '${action}'`);

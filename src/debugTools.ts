@@ -747,7 +747,7 @@ function registerTools(mcp: McpServer, handlers: SessionHandlers, parts: Session
         description: ABOUT.cmsis_action,
         inputSchema: {
             action: z.enum(['build', 'rebuild', 'clean', 'refresh', 'convert', 'activate_environment', 'load', 'erase', 'run', 'load_and_run', 'load_and_debug', 'attach', 'detach', 'stop_run',
-                'stop_build', 'status', 'open_solution', 'install_pack', 'create_solution'])
+                'stop_build', 'status', 'open_solution', 'install_pack', 'create_solution', 'clangd_context'])
                 .describe('Which CMSIS Solution action to invoke'),
             path: z.string().optional().describe('Absolute. open_solution: a *.csolution.yml or its folder; create_solution: the new project\'s folder.'),
             pack: z.string().optional().describe('install_pack only: the Vendor::Name@version to install; needs no open project.'),
@@ -755,6 +755,7 @@ function registerTools(mcp: McpServer, handlers: SessionHandlers, parts: Session
             device: z.string().optional(),
             draft: z.string().optional().describe('create_solution: example or template; it, board and device are ids from cmsis_query'),
             git: z.boolean().optional().describe('create_solution: git init, default off'),
+            project: z.string().optional().describe('clangd_context: which project clangd (source_find) serves; this *.cproject.yml switches it, and IntelliSense'),
             target: z.string().optional().describe('Target-type or type@set from the csolution (e.g. "MPS3", "HP@debug"). ' +
                 'Switched and verified when it differs from the active one; omit to use the panel selection.'),
             timeoutMs: z.number().int().min(100).max(600_000).optional()

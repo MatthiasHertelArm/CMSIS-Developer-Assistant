@@ -1046,7 +1046,8 @@
                   "status",
                   "open_solution",
                   "install_pack",
-                  "create_solution"
+                  "create_solution",
+                  "clangd_context"
                 ],
                 "description": "Which CMSIS Solution action to invoke"
               },
@@ -1071,6 +1072,10 @@
               "git": {
                 "description": "create_solution: git init, default off",
                 "type": "boolean"
+              },
+              "project": {
+                "description": "clangd_context: which project clangd (source_find) serves; this *.cproject.yml switches it, and IntelliSense",
+                "type": "string"
               },
               "target": {
                 "description": "Target-type or type@set from the csolution (e.g. \"MPS3\", \"HP@debug\"). Switched and verified when it differs from the active one; omit to use the panel selection.",
@@ -2449,7 +2454,8 @@
                   "status",
                   "open_solution",
                   "install_pack",
-                  "create_solution"
+                  "create_solution",
+                  "clangd_context"
                 ],
                 "description": "Which CMSIS Solution action to invoke"
               },
@@ -2474,6 +2480,10 @@
               "git": {
                 "description": "create_solution: git init, default off",
                 "type": "boolean"
+              },
+              "project": {
+                "description": "clangd_context: which project clangd (source_find) serves; this *.cproject.yml switches it, and IntelliSense",
+                "type": "string"
               },
               "target": {
                 "description": "Target-type or type@set from the csolution (e.g. \"MPS3\", \"HP@debug\"). Switched and verified when it differs from the active one; omit to use the panel selection.",
@@ -4342,17 +4352,12 @@
                 "type": "integer",
                 "minimum": 1,
                 "maximum": 100
-              },
-              "project": {
-                "description": "*.cproject.yml to make clangd's context first; switches the editor's too",
-                "type": "string"
               }
             }
           },
           "annotations": {
-            "readOnlyHint": false,
-            "destructiveHint": false,
-            "idempotentHint": true
+            "readOnlyHint": true,
+            "destructiveHint": false
           },
           "execution": {
             "taskSupport": "forbidden"
@@ -4438,7 +4443,8 @@
                   "status",
                   "open_solution",
                   "install_pack",
-                  "create_solution"
+                  "create_solution",
+                  "clangd_context"
                 ],
                 "description": "Which CMSIS Solution action to invoke"
               },
@@ -4463,6 +4469,10 @@
               "git": {
                 "description": "create_solution: git init, default off",
                 "type": "boolean"
+              },
+              "project": {
+                "description": "clangd_context: which project clangd (source_find) serves; this *.cproject.yml switches it, and IntelliSense",
+                "type": "string"
               },
               "target": {
                 "description": "Target-type or type@set from the csolution (e.g. \"MPS3\", \"HP@debug\"). Switched and verified when it differs from the active one; omit to use the panel selection.",
@@ -6243,7 +6253,8 @@
                   "status",
                   "open_solution",
                   "install_pack",
-                  "create_solution"
+                  "create_solution",
+                  "clangd_context"
                 ],
                 "description": "Which CMSIS Solution action to invoke"
               },
@@ -6268,6 +6279,10 @@
               "git": {
                 "description": "create_solution: git init, default off",
                 "type": "boolean"
+              },
+              "project": {
+                "description": "clangd_context: which project clangd (source_find) serves; this *.cproject.yml switches it, and IntelliSense",
+                "type": "string"
               },
               "target": {
                 "description": "Target-type or type@set from the csolution (e.g. \"MPS3\", \"HP@debug\"). Switched and verified when it differs from the active one; omit to use the panel selection.",
@@ -8125,7 +8140,8 @@
                   "status",
                   "open_solution",
                   "install_pack",
-                  "create_solution"
+                  "create_solution",
+                  "clangd_context"
                 ],
                 "description": "Which CMSIS Solution action to invoke"
               },
@@ -8150,6 +8166,10 @@
               "git": {
                 "description": "create_solution: git init, default off",
                 "type": "boolean"
+              },
+              "project": {
+                "description": "clangd_context: which project clangd (source_find) serves; this *.cproject.yml switches it, and IntelliSense",
+                "type": "string"
               },
               "target": {
                 "description": "Target-type or type@set from the csolution (e.g. \"MPS3\", \"HP@debug\"). Switched and verified when it differs from the active one; omit to use the panel selection.",

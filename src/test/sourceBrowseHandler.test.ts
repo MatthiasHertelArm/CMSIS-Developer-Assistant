@@ -389,7 +389,7 @@ suite('Source browsing: the handler', () => {
 
     // ------------------------------------- CMSIS Solution's clangd context (#760)
 
-    suite('the clangd context of CMSIS Solution (getClangdContext, setClangdContext)', () => {
+    suite('the clangd context of CMSIS Solution (getClangdContext)', () => {
         const contextOf = (folder: string, context = 'Demo.Debug+Api', projectFile = server.file('Demo.cproject.yml')): SolutionClangdContext =>
             ({ projectFile, context, compileCommandsDir: path.join(server.root, folder) });
         /** A second compile database, as CMSIS Solution writes one per context. */
@@ -424,54 +424,12 @@ suite('Source browsing: the handler', () => {
             assert.match(text, /\nNote: CMSIS Solution has set up Other\.Debug\+Sim for clangd, but the setting clangd\.arguments still names this folder/);
         });
 
-        test('project switches the context through setClangdContext, says so, and answers from the new one; the same project switches nothing', async () => {
-            secondDatabase();
-            const script: WindowScript = {};
-            let current = contextOf('out');
-            const asked: string[] = [];
-            script.solutionClangd = {
-                get: () => Promise.resolve(current),
-                set: (projectFile) => {
-                    asked.push(projectFile);
-                    current = contextOf('out2', 'Other.Debug+Sim', server.file('other/Other.cproject.yml'));
-                    script.arguments = ['--compile-commands-dir=${workspaceFolder}/out2'];
-                    return Promise.resolve();
-                },
-            };
-            const window = windowWith(script);
-            const text = await find({ name: 'main', project: 'other/Other.cproject.yml' }, window);
-            assert.deepStrictEqual(asked, ['other/Other.cproject.yml']);
-            assert.match(text, /^Source index: Other\.Debug\+Sim \(3 translation units indexed; clangd 21\.0\.0\)\.\nNote: Switched clangd to Other\.Debug\+Sim for this call: CMSIS Solution rewrote its \.clangd and restarted clangd, so the editor's IntelliSense follows that project too\.\n/);
-            assert.match(text, /main: function/);
-            const again = await find({ name: 'main', project: 'other/Other.cproject.yml' }, window);
-            assert.deepStrictEqual(asked, ['other/Other.cproject.yml'], 'the context is that project already');
-            assert.ok(!again.includes('Switched'));
-        });
-
-        test('project refused: no setClangdContext, an unknown project, no solution, generateClangSetup off', async () => {
-            const get = (): Promise<SolutionClangdContext> => Promise.resolve(contextOf('out'));
-            const missing = await refusal(find({ name: 'main', project: 'x.cproject.yml' }, windowWith({ solutionClangd: { get } })));
-            assert.strictEqual(missing.code, 'TOOL_DISABLED');
-            assert.match(missing.message, /project needs CMSIS Solution's setClangdContext\(\), which this CMSIS Solution does not offer/);
-            const cases: Array<[string, string]> = [
-                ['Unknown project file: x.cproject.yml', 'INVALID_ARGUMENT'],
-                ['Setting the clangd context requires a loaded solution', 'TOOL_DISABLED'],
-                ['Clangd setup generation is disabled', 'TOOL_DISABLED'],
-                ['something else', 'TASK_FAILED'],
-            ];
-            for (const [message, code] of cases) {
-                const refused = await refusal(find({ name: 'main', project: 'x.cproject.yml' }, windowWith({ solutionClangd: { get, set: () => Promise.reject(new Error(message)) } })));
-                assert.strictEqual(refused.code, code, message);
-            }
-            assert.strictEqual(server.asked.length, 0, 'clangd is not asked after a refused switch');
-        });
-
-        test('another target than the active one: the note names project where CMSIS Solution can switch', async () => {
+        test('another target than the active one: the note names cmsis_action clangd_context where CMSIS Solution can switch', async () => {
             const text = await find({ name: 'main' }, windowWith({
                 imageFolders: [path.join(server.root, 'out', 'Other')],
                 solutionClangd: { get: () => Promise.resolve(contextOf('out')), set: () => Promise.resolve() },
             }));
-            assert.match(text, /\nNote: this is the project CMSIS Solution set up for clangd, not the active target's \(out\/Other\); source_find with project \(that target's \*\.cproject\.yml\) switches clangd to it/);
+            assert.match(text, /\nNote: this is the project CMSIS Solution set up for clangd, not the active target's \(out\/Other\); cmsis_action \{action:'clangd_context', project\} \(that target's \*\.cproject\.yml\) switches clangd to it/);
         });
     });
 });

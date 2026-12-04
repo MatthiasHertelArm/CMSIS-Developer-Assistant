@@ -157,6 +157,8 @@ interface CmsisRequest {
     pack?: string;
     /** create_solution: the board, device and draft ids from cmsis_query, and whether to run git init. */
     board?: string; device?: string; draft?: string; git?: boolean;
+    /** clangd_context: the *.cproject.yml to make clangd's context. */
+    project?: string;
 }
 interface FlashRequest { cbuildRunFile?: string; timeoutMs?: number }
 interface ProblemsRequest { sinceSeq?: number; sources?: ProblemSource[]; minSeverity?: ProblemSeverity; limit?: number }
@@ -2201,7 +2203,7 @@ export class DebuggingHandler
             awaitLiveSession: (overrideMs) => this.awaitLiveSession(overrideMs, true),
             renderFullState: (state) => this.fullState(state),
             journal: this.journal,
-        }, args.action, args.target, waitMs, args.path, args.client, args.pack, args), { capMs: LONG_LIMIT_CAP_MS, advice: CMSIS_FENCE_ADVICE });
+        }, args.action, args.target, waitMs, args.path, args.client, args.pack, args, args.project), { capMs: LONG_LIMIT_CAP_MS, advice: CMSIS_FENCE_ADVICE });
         return PROGRAMMING_ACTIONS.has(args.action) ? this.noteHeldSerialPort(run) : run();
     }
 

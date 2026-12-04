@@ -27,11 +27,10 @@
  * time), open a translation unit when this client has none yet (clangd loads
  * the compile database and its index with the first document), open the
  * units that changed on disk since they were indexed, then ask. Nothing is
- * repaired: a missing extension, language server or compile database is a
- * refusal that says what is missing. The one change a call can make is
- * `source_find {project}`: CMSIS Solution's `setClangdContext()` makes that
- * project clangd's context, which rewrites its `.clangd`, restarts clangd
- * and moves the editor's IntelliSense with it; the reply says so.
+ * written and nothing is repaired: a missing extension, language server or
+ * compile database is a refusal that says what is missing. Switching the
+ * context is `cmsis_action {action:'clangd_context', project}`
+ * (src/core/clangdContext.ts), never a side effect of these tools.
  *
  * No `vscode` import: the window arrives as a `SourceBrowseHost`.
  */
@@ -76,8 +75,6 @@ export interface SourceFindArgs {
     /** A line of that file, counted from 1. */
     line?: number;
     limit?: number;
-    /** A project of the solution (`*.cproject.yml`) to make clangd's context first. */
-    project?: string;
 }
 
 export interface SourceGetArgs {
@@ -129,29 +126,11 @@ interface Session {
     deadline: number;
 }
 
-/** A log that drops everything. */
-const nullLog: PackDocsLog = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined };
-
 /** The workspace folder that holds `file`, the innermost of several; undefined when none does. */
 function ownerFolder(folders: readonly string[], file: string): string | undefined {
     const target = canonicalPath(file);
     return folders.filter((folder) => liesInside(target, canonicalPath(folder)) && !samePath(target, canonicalPath(folder)))
         .sort((a, b) => b.length - a.length)[0];
-}
-
-/**
- * Whether `given` names the project file `current`: an absolute path the
- * same file, a relative one its tail (CMSIS Solution resolves it against the
- * solution's folder, which may lie below the workspace folder).
- */
-function sameProject(current: string, given: string, solution: string): boolean {
-    const have = canonicalPath(current);
-    if (path.isAbsolute(given)) {
-        return samePath(have, canonicalPath(given));
-    }
-    const tail = path.normalize(given).replace(/^(\.[\\/])+/, '');
-    const parent = have.slice(0, Math.max(0, have.length - tail.length - 1));
-    return samePath(have, canonicalPath(path.resolve(solution, given))) || (parent.length > 0 && samePath(have, path.join(parent, tail)));
 }
 
 /** A trimmed string argument; undefined when it is empty or no string. */
@@ -248,7 +227,7 @@ export class SourceBrowseHandler {
                 return 'line counts from 1.';
             }
             const limit = bounded(args.limit, 20, 1, 100);
-            const session = await this.connect('source_find', deadline, log, textOf(args.project));
+            const session = await this.connect('source_find', deadline, log);
             const { lookup, roots } = session;
             let body: string;
             if (given !== undefined) {
@@ -387,69 +366,17 @@ export class SourceBrowseHandler {
         }
     }
 
-    /**
-     * Makes `project` clangd's context through CMSIS Solution's
-     * `setClangdContext()`, unless it is that already. Returns the line the
-     * reply carries about it, or undefined when nothing changed.
-     */
-    private async switchContext(what: string, project: string, current: SolutionClangdContext | undefined, solution: string, deadline: number): Promise<string | undefined> {
-        const set = this.host.solutionClangd?.().set;
-        if (set === undefined) {
-            throw new ToolError('TOOL_DISABLED',
-                `${what} not attempted: project needs CMSIS Solution's setClangdContext(), which this CMSIS Solution does not offer (a release after 1.74.0 does).`,
-                'Call again without project: the answers come from the context clangd has now. The user can choose another one in the CMSIS view (Activate Clangd Information).');
-        }
-        if (current !== undefined && sameProject(current.projectFile, project, solution)) {
-            return undefined;
-        }
-        const remaining = deadline - this.host.clock.now();
-        let answered: { value: void } | undefined;
-        try {
-            answered = await settleWithin(set(project), Math.max(0, remaining - 5_000), this.host.clock);
-        } catch (caught) {
-            const message = messageOf(caught);
-            if (/requires a loaded solution/i.test(message)) {
-                throw new ToolError('TOOL_DISABLED', `${what} not attempted: CMSIS Solution has no solution loaded, so it has no project '${project}' to set up for clangd.`,
-                    'cmsis_action {action:\'open_solution\'} loads one.');
-            }
-            if (/unknown project/i.test(message)) {
-                throw new ToolError('INVALID_ARGUMENT', `${what} not attempted: '${project}' is no project of the loaded solution's active target set (${message}).`,
-                    'Pass the *.cproject.yml of one of its projects, absolute or relative to the solution folder.');
-            }
-            if (/disabled/i.test(message)) {
-                throw new ToolError('TOOL_DISABLED', `${what} not attempted: CMSIS Solution sets up no clangd context while cmsis-csolution.generateClangSetup is off.`,
-                    'Ask the user to switch the setting on, or call again without project.');
-            }
-            throw new ToolError('TASK_FAILED', `${what} not attempted: CMSIS Solution could not make '${project}' clangd's context (${message}).`,
-                'get_recent_problems shows what CMSIS Solution reported.');
-        }
-        if (answered === undefined) {
-            throw new ToolError('TIMEOUT', `${what} not attempted: CMSIS Solution did not finish making '${project}' clangd's context in time.`,
-                'clangd may be restarting: repeat the call without project in a few seconds.');
-        }
-        const now = await this.solutionContext(deadline, nullLog);
-        return `Switched clangd to ${now?.context ?? project} for this call: CMSIS Solution rewrote its .clangd and restarted clangd, `
-            + 'so the editor\'s IntelliSense follows that project too.';
-    }
-
     /** Everything a call needs, or the refusal that says what is missing. */
-    private async connect(what: string, deadline: number, log: PackDocsLog, project?: string): Promise<Session> {
+    private async connect(what: string, deadline: number, log: PackDocsLog): Promise<Session> {
         const folders = this.host.workspaceFolders();
         if (folders.length === 0) {
             throw noWorkspaceRefusal(what);
         }
         const notes: string[] = [];
-        let fromSolution = await this.solutionContext(deadline, log);
+        const fromSolution = await this.solutionContext(deadline, log);
         // The workspace folder that holds the context's project, else the first: relative paths and ids start there.
         const owner = fromSolution === undefined ? undefined : ownerFolder(folders, fromSolution.projectFile);
         const solution = canonicalPath(owner ?? folders[0]);
-        if (project !== undefined) {
-            const switched = await this.switchContext(what, project, fromSolution, solution, deadline);
-            if (switched !== undefined) {
-                notes.push(switched);
-                fromSolution = await this.solutionContext(deadline, log);
-            }
-        }
         const packRoot = await this.host.packRoot().catch(() => undefined);
         const roots: PathRoots = { solution, packRoot: packRoot === undefined ? undefined : canonicalPath(packRoot) };
         // The running clangd reads the folder the setting named when it started; CMSIS Solution can be a step ahead of it.

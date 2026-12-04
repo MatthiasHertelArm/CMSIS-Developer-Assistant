@@ -56,16 +56,18 @@ the old folder), the answers come from the setting's folder, which clangd was
 started with, and the reply says so. Without that method, or when it answers
 none, fails or takes more than two seconds, the setting is read as before.
 
-The tools install nothing and repair nothing, and write one thing only on
-request: `source_find {project}` calls CMSIS Solution's
-`setClangdContext(projectFile)`, which writes that project's `.clangd` and
-`clangd.arguments` and restarts clangd. The editor's IntelliSense moves with
-it, so the reply says so and the note about another target than the active
-one tells the agent to switch only when the user asks or agrees. Its
+The tools write nothing, install nothing and repair nothing, and stay
+read-only. Switching the context is an action of its own,
+`cmsis_action {action:'clangd_context', project}` (`src/core/clangdContext.ts`):
+it calls CMSIS Solution's `setClangdContext(projectFile)`, which writes that
+project's `.clangd` and `clangd.arguments` and restarts clangd. The editor's
+IntelliSense moves with it, so the reply says so, and the note about another
+target than the active one tells the agent to switch only when the user asks
+or agrees. Without `project` the action names the context clangd serves. Its
 refusals: no such method (`TOOL_DISABLED`), no loaded solution
 (`TOOL_DISABLED`), an unknown project (`INVALID_ARGUMENT`),
 `generateClangSetup` off (`TOOL_DISABLED`). The restart makes a new client,
-which the next step takes like any other (it is primed again). Where one of the
+which the next source call takes like any other (it is primed again). Where one of the
 rows is missing, the call is refused with what is missing and whose step it
 is (`TOOL_DISABLED`, or `TIMEOUT` for a client that is still starting). Two
 things the tools do themselves, because nobody else does them for a caller
