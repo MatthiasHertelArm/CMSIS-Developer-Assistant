@@ -38,7 +38,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import { noWorkspaceRefusal } from './core/bootstrapState';
+import { liesInside, noWorkspaceRefusal, samePath } from './core/bootstrapState';
 import type { PackDocsLog } from './core/packDocs/host';
 import { settleWithin } from './core/solutionApi';
 import { LanguageClientLike, acquireClangdClient, isRunning } from './core/sourceBrowse/clangdApi';
@@ -135,7 +135,7 @@ const nullLog: PackDocsLog = { debug: () => undefined, info: () => undefined, wa
 /** The workspace folder that holds `file`, the innermost of several; undefined when none does. */
 function ownerFolder(folders: readonly string[], file: string): string | undefined {
     const target = canonicalPath(file);
-    return folders.filter((folder) => target.startsWith(canonicalPath(folder) + path.sep))
+    return folders.filter((folder) => liesInside(target, canonicalPath(folder)) && !samePath(target, canonicalPath(folder)))
         .sort((a, b) => b.length - a.length)[0];
 }
 
@@ -147,10 +147,11 @@ function ownerFolder(folders: readonly string[], file: string): string | undefin
 function sameProject(current: string, given: string, solution: string): boolean {
     const have = canonicalPath(current);
     if (path.isAbsolute(given)) {
-        return have === canonicalPath(given);
+        return samePath(have, canonicalPath(given));
     }
     const tail = path.normalize(given).replace(/^(\.[\\/])+/, '');
-    return have === canonicalPath(path.resolve(solution, given)) || have.endsWith(path.sep + tail);
+    const parent = have.slice(0, Math.max(0, have.length - tail.length - 1));
+    return samePath(have, canonicalPath(path.resolve(solution, given))) || (parent.length > 0 && samePath(have, path.join(parent, tail)));
 }
 
 /** A trimmed string argument; undefined when it is empty or no string. */
@@ -455,7 +456,7 @@ export class SourceBrowseHandler {
         const setting = this.settingFolder(folders[0]);
         let folder: string;
         let contextName: string | undefined;
-        if (fromSolution !== undefined && (setting === undefined || canonicalPath(setting) === canonicalPath(fromSolution.compileCommandsDir))) {
+        if (fromSolution !== undefined && (setting === undefined || samePath(canonicalPath(setting), canonicalPath(fromSolution.compileCommandsDir)))) {
             folder = fromSolution.compileCommandsDir;
             contextName = fromSolution.context;
         } else {
