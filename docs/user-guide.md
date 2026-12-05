@@ -190,9 +190,7 @@ Deterministic reads of the current target's build output — no debug session ne
 
 The CMSIS procedures, rules, concepts and the causes and fixes of tool messages, from the core index the extension ships (`resources/knowledge/core.db`), the `.knowledge/knowledge.db` of the installed packs, your own `~/.cmsis/knowledge.db` and a workspace folder's `.cmsis/knowledge.db`. See [Agent Skills](#agent-skills) for the procedures and [How It Works](#how-it-works) for the scoping.
 
-A project adds its own knowledge as Markdown files in `.cmsis/kb/` of the workspace folder, one unit per file, in sub-folders where that helps (`.cmsis/kb/segger/`), in the unit format of a pack's knowledge (`cmsis-knowledge`, format 2: frontmatter with `id`, `type`, `title`, `summary`, `status`, optional `applies_to`, relations and `symptoms`, then the text). The extension builds `.cmsis/knowledge.db` from them: when the index is missing or older than the units, a notification offers **Build Index**; the command **Build Workspace Knowledge Index** does it at any time. The units hold for every project their `applies_to` fits, not only for one pack's users. `cmsis-knowledge build --workspace` writes the same index outside VS Code, for CI. The previews 2.9.5 and 2.9.6-preview1 named the folder `.cmsis/units/`: a workspace that still has it, and no `.cmsis/kb/`, is told to rename it, and nothing is read from the old folder.
-
-Knowledge of your own, which holds for every project you work on (the debug probe on your desk, the conventions of your team), goes to `.cmsis/kb/` of your home folder: `~/.cmsis/kb/`, on Windows `%USERPROFILE%\.cmsis\kb\`, beside your documents. The format is the same. The extension builds `~/.cmsis/knowledge.db` from it: when the index is missing or older than the units, a notification offers **Build Index**, once for each change of the units and only in the window you are working in, however many are open; the command **Build User Knowledge Index** does it at any time. The knowledge tools read that index in every window, with or without a workspace: `knowledge_search` lists it as `user`. The indexes are asked in a fixed order (the core index, the packs, your own, the workspace), so when two of them have a unit with the same id, the first answers; a workspace unit whose id your own index has gets a warning when the workspace's index is built.
+A project and a user add their own knowledge as Markdown units, in `.cmsis/kb/` of a workspace folder and of the home folder, and the extension builds their indexes: [Your own knowledge](#your-own-knowledge) has the layout, the unit format and the checks. The indexes are asked in a fixed order (the core index, the packs, your own, the workspace), so when two of them have a unit with the same id, the first answers.
 
 | Tool | Description |
 |------|-------------|
@@ -274,7 +272,128 @@ The CMSIS procedures that were skills in earlier releases are units of the knowl
 - **`proc-create-csolution-github-action`** (from cmsis-skills, DevOps) — write a GitHub Actions workflow that builds the solution's targets and optionally tests the FVP targets.
 - **The bring-up, debug-description, pack, Ethos-U and CMSIS-Stream procedures** of cmsis-skills — debug-access and trace knowledge records, debug descriptions, debug and trace sequences and debug variables for a PDSC file or a cbuild-run file, Ethos-U variant evaluation, CMSIS-Stream components — for authors of CMSIS-Pack content and of debug setups; `route-bring-up`, `route-debug-description` and `route-pack` lead to them. These categories are not vendored under `skills/`; they can still be installed from the cmsis-skills repository by hand as skills.
 
-The agent reaches a procedure with `knowledge_search`, given the task in a few words or the exact text of an error message, then `knowledge_get` with the id for the whole unit, and `knowledge_expand` for the units and entities one relates to. The server instructions say so first ("Knowledge first"), `cmsis-help` names the procedure for a task, and clients that do not load the skill get the same guidance from `get_debug_instructions`. A unit's templates and scripts (the starter `vcpkg-configuration.json` of the bootstrap, the FVP model shim) are files of the unit that `knowledge_get` lists and returns. Software packs ship their own units in `.knowledge/` and a workspace folder in `.cmsis/knowledge.db`; both are read next to the core index, and the units of a pack apply only in projects that use it. **CMSIS Developer Assistant: Open Knowledge Browser** shows every unit of the index with its text, files and relations.
+The agent reaches a procedure with `knowledge_search`, given the task in a few words or the exact text of an error message, then `knowledge_get` with the id for the whole unit, and `knowledge_expand` for the units and entities one relates to. The server instructions say so first ("Knowledge first"), `cmsis-help` names the procedure for a task, and clients that do not load the skill get the same guidance from `get_debug_instructions`. A unit's templates and scripts (the starter `vcpkg-configuration.json` of the bootstrap, the FVP model shim) are files of the unit that `knowledge_get` lists and returns. Software packs ship their own units in `.knowledge/`; a project and a user write theirs in `.cmsis/kb/` (see [Your own knowledge](#your-own-knowledge)). All are read next to the core index, and the units of a pack apply only in projects that use it. **CMSIS Developer Assistant: Open Knowledge Browser** shows every unit of the index with its text, files and relations.
+
+## Your own knowledge
+
+The knowledge tools read the core index the extension ships and the indexes of the installed packs. Two more are yours to write: a project's, which everybody who works on the project shares, and your own, which you have in every workspace.
+
+| Whose | Units | Index | Read |
+|-------|-------|-------|------|
+| A project | `.cmsis/kb/**/*.md` of a workspace folder | `.cmsis/knowledge.db` of that folder | In a window that has the folder open |
+| You | `.cmsis/kb/**/*.md` of your home folder: `~/.cmsis/kb/`, on Windows `%USERPROFILE%\.cmsis\kb\` | `~/.cmsis/knowledge.db`, beside your documents | In every window, with or without a workspace |
+
+A unit is one Markdown file about one thing: how a task is done on your board, a rule of your team, the cause and the fix of an error message. Sub-folders are for your own order and mean nothing to the index (`.cmsis/kb/segger/`); a `README.md` and a folder whose name starts with a dot are not read. Keep the units under version control with the project; the index is built from them and can be built again at any time. The units of a project hold for every project their `applies_to` fits, and those without `applies_to` for every project. The previews 2.9.5 and 2.9.6-preview1 named the folder of a workspace `.cmsis/units/`: a workspace folder that still has it, and no `.cmsis/kb/`, is told to rename it, and nothing is read from the old folder.
+
+### Building the index
+
+- **By the question.** When an index is missing or older than its units, a notification offers **Build Index**. It asks once for each change of the units; _Not Now_ holds until a unit changes. The question about your own units appears in one window only, the one you are working in, however many are open.
+- **By command.** **CMSIS Developer Assistant: Build Workspace Knowledge Index** and **CMSIS Developer Assistant: Build User Knowledge Index** build at any time.
+- **Outside VS Code.** `cmsis-knowledge build --workspace <folder>` writes the same index, for CI. The tool is part of [cmsis-developer-assistant-tools](https://github.com/MatthiasHertelArm/cmsis-developer-assistant-tools), from 0.2.1.
+
+Every build checks every unit and reports what it finds, each time it runs: in the Problems view with the file and the line, in the _CMSIS Developer Assistant_ output channel, and as a count in the notification that ends the build, whose **Show Problems** opens the view. An index is written only when no unit has an error; until then the index of the last good build stays in use. Warnings do not hold a build back. The agent finds the new units with its next `knowledge_search`, which names the indexes it read in its `Indexes:` line (`user`, `workspace`); nothing has to be restarted.
+
+### A unit
+
+A unit starts with YAML frontmatter between two lines `---`; the text follows in Markdown. The file is UTF-8. This is the least a unit needs, five fields and a text; it builds with one warning, because it names no licence:
+
+```markdown
+---
+id: rule-no-heap
+type: rule
+title: "No heap in the firmware"
+summary: The firmware uses no heap. Use static buffers and RTOS memory pools instead of malloc and new.
+status: draft
+---
+
+Do not call `malloc`, `calloc`, `realloc` or `free`, and do not use `new`.
+Allocate buffers statically, or take them from an RTOS memory pool.
+```
+
+And this is a complete troubleshooting unit, which an agent finds by the message it explains, in projects for one board:
+
+```markdown
+---
+id: ts-sensorboard-i2c-bus-timeout
+type: troubleshooting
+title: "SensorBoard: 'I2C bus timeout' at start-up"
+summary: The firmware prints "I2C bus timeout" at start-up when the pull-up jumper JP3 is open. Close JP3, or enable the internal pull-ups.
+status: reviewed
+license: Apache-2.0
+domain: board
+symptoms:
+  - "I2C bus timeout"
+applies_to:
+  board: [MyVendor::SensorBoard]
+---
+
+## Symptom
+
+The serial console shows `I2C bus timeout` right after reset, and no sensor value follows.
+
+## Cause
+
+The I2C lines have no pull-up resistors while the jumper JP3 is open.
+
+## Fix
+
+Close JP3. On a board without the jumper, enable the internal pull-ups: set `I2C_PULLUP` to 1 in `sensor_config.h`.
+```
+
+Every unit has these fields:
+
+| Field | Value |
+|-------|-------|
+| `id` | The unit's name, unique among all indexes: lower-case letters, digits, `-`, `_` and `.`, and the first character a letter or a digit. By convention the prefix of the type and a name: `concept-`, `proc-`, `rule-`, `pattern-`, `ts-`. Two units of one folder with the same id are an error. A unit whose id an index asked earlier also has is never read, and the build warns: choose names specific to the project. |
+| `type` | `concept` (what something is or how it works), `procedure` (the steps of a task), `rule` (what has to be done, or must not), `pattern` (a solution to reuse) or `troubleshooting` (a message or a symptom with its cause and its fix). |
+| `title` | One line. Put it in double quotes when it has a colon with a space after it; that holds for every value. |
+| `summary` | What a search shows of the unit, so it says what the unit answers. At most 40 words; more gets a warning. |
+| `status` | `draft` or `reviewed`, shown with the unit. |
+
+These are optional:
+
+| Field | Value |
+|-------|-------|
+| `license` | The SPDX identifier of the licence of the unit's text. A unit without it gets a warning. |
+| `domain` | A topic of your choice, such as `board`, `debug` or `project`; `knowledge_search` filters by it. |
+| `applies_to` | Where the unit holds; see below. Without it the unit is offered to every project. |
+| `symptoms` | The messages a troubleshooting unit explains, verbatim, as a list. A search with the exact message finds the unit first. |
+| `symptom_regex` | A pattern that finds the message in tool output, matched without case: plain characters, classes, groups, alternatives, `?`, `*`, `+` and bounded `{n,m}`, `^`, `$` and `\b`; no back-references, look-arounds or inline flags. |
+| `triggers` | Phrases of a task the unit is for, as a list; searched like the title. |
+| `requires`, `refines`, `conflicts_with`, `supersedes`, `constrains`, `produces`, `consumes`, `references` | Lists of unit ids: of your units, or of any index the extension reads. `knowledge_expand` follows them. A unit that `refines` another takes its place where both apply. An id that no index has gets a warning. |
+| `runs` | The tools a procedure tells the agent to run, as tool ids: `tool:cmsis_action`, `tool:csolution`. |
+| Any other field | Kept and shown with the unit: `source`, `severity`, `preconditions`. |
+
+A unit without a text, or with a placeholder for it (`_to be written_`), goes into the index and is left out of search, with a warning. A troubleshooting unit has the sections `## Symptom`, `## Cause` and `## Fix`: with an empty `## Cause` it is left out of search too, and without `symptoms` or `symptom_regex` no message finds it.
+
+### `applies_to`
+
+`applies_to` names the projects a unit is for. Each key takes one name or a list. Within a key one name has to fit, across the keys all of them; a key the active project says nothing about leaves the unit in, marked unverified.
+
+| Key | Name |
+|-----|------|
+| `board` | `MyBoard`, `Vendor::MyBoard` |
+| `device` | `STM32F429ZITx`, also with `Vendor::` before it |
+| `family` | `Vendor::Family`; the vendor is needed |
+| `part` | A part mounted on the board: `LSM303AGR` |
+| `core` | `Cortex-M33`, as a device description names it |
+| `toolchain` or `compiler` | `AC6`, `GCC`, `CLANG`, `IAR` |
+| `pack` | `Vendor::Name` or `Vendor.Name`; `@>=3.0.0` after it is kept as a note |
+| `component` | `Cvendor::Cclass:Cgroup`; the vendor is needed |
+| `api` | `Cclass:Cgroup` |
+| `tool` | A program: `pyocd`, `csolution`. It filters only when a search names tools. |
+
+A workspace has no pack description to check a name against, so a name is written as it is given: spell a board or a device as its pack does. A wildcard, a family or a component without its vendor, and a key that is none of these are errors; a core, a toolchain or a tool that the build does not know gets a warning.
+
+### An Agent Skill is not a unit
+
+A `SKILL.md` has frontmatter with `name` and `description`; a unit has `id`, `type`, `title`, `summary` and `status`. A skill folder copied into `.cmsis/kb/` is therefore not read: the build reports one error for each such file, says that it is an Agent Skill, and leaves it out. To use what a skill says, write it as units:
+
+- one `procedure` unit for each workflow of the skill, with the steps as its text; the skill's `description` gives the `summary`, 40 words at most, and its phrases the `triggers`;
+- a `concept` or a `rule` unit for each part a workflow only refers to, named in the procedure's `requires` or `references`;
+- a `troubleshooting` unit for each message the skill explains, with the message under `symptoms`.
+
+The scripts and templates of a skill stay files of the project, and a unit names them by their path.
 
 ## Tool rules in your agents' rule files
 
