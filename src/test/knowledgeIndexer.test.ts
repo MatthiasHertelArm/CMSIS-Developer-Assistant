@@ -162,6 +162,17 @@ suite('Workspace knowledge indexer', () => {
         assert.ok(lines.includes(".cmsis/units/concept-none.md:1: error: no frontmatter: a unit starts with a line '---', its YAML fields, and another '---'"), lines.join('\n'));
     });
 
+    test('an Agent Skill among the units: one error for the file, not one for each field it lacks (#163)', () => {
+        writeUnit(dir, 'sds/SKILL.md', '---\nname: sds\ndescription: Record sensor data with SDS.\n---\n\n# SDS\n\nText.\n');
+        // A unit may carry the two fields of a skill beside its own.
+        writeUnit(dir, 'concept-named.md', unit('concept-named', 'name: named\ndescription: A unit with the fields of a skill.\n'));
+        const result = buildWorkspaceIndex(dir, { builderVersion: '0', write: false });
+        const errors = result.diagnostics.filter((item) => item.severity === 'error').map((item) => diagnosticLine(dir, item));
+        assert.strictEqual(errors.length, 1, errors.join('\n'));
+        assert.ok(errors[0].startsWith(".cmsis/units/sds/SKILL.md:2: error: this is an Agent Skill ('name' and 'description'), not a knowledge unit"), errors[0]);
+        assert.strictEqual(result.counts.units, 4);
+    });
+
     test('the state: none without units, missing, current, stale after a change or a deletion', () => {
         const empty = fs.mkdtempSync(path.join(os.tmpdir(), 'cda-ws-empty-'));
         try {

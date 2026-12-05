@@ -175,12 +175,22 @@ export class WorkspaceKnowledge implements vscode.Disposable {
         }
     }
 
+    /**
+     * Build the index of a folder and report the findings: in the Problems
+     * view, in the output channel and in a notification. It returns when the
+     * index is built, not when the notification is answered: VS Code settles
+     * a notification only when somebody closes it, and one that fades into
+     * the notification centre stays open. A build that waited for it kept
+     * the folder marked as building, so every later run of the command did
+     * nothing until the window was reloaded (issue #163).
+     */
     private async build(folder: vscode.WorkspaceFolder): Promise<void> {
         const root = folder.uri.fsPath;
         if (this.building.has(root)) {
             return;
         }
         this.building.add(root);
+        let outcome: { text: string; failed: boolean; problems: boolean };
         try {
             const known = (await this.knowledge?.knownIndexFiles()) ?? [];
             const result = await vscode.window.withProgress(
@@ -200,26 +210,39 @@ export class WorkspaceKnowledge implements vscode.Disposable {
             logger.info(`knowledge: ${folder.name}: ${result.counts.units} units (${types}); ${findings}${result.written ? `; wrote ${result.out}` : '; no index written'}`);
             if (result.written) {
                 this.asked.delete(root);
-                const message = `${PRODUCT}: built the knowledge index of ${folder.name}: ${result.counts.units} units${warnings > 0 ? `, ${warnings} warning${warnings === 1 ? '' : 's'}` : ''}.`;
-                const answer = await (warnings > 0 ? vscode.window.showInformationMessage(message, SHOW_PROBLEMS) : vscode.window.showInformationMessage(message));
-                if (answer === SHOW_PROBLEMS) {
-                    await vscode.commands.executeCommand('workbench.actions.view.problems');
-                }
+                outcome = {
+                    text: `${PRODUCT}: built the knowledge index of ${folder.name}: ${result.counts.units} unit${result.counts.units === 1 ? '' : 's'}${warnings > 0 ? `, ${warnings} warning${warnings === 1 ? '' : 's'}` : ''}.`,
+                    failed: false, problems: warnings > 0,
+                };
             } else {
                 // Not asked again until a unit changes: the state key stays.
                 this.asked.set(root, stateKey(indexState(root)));
-                const answer = await vscode.window.showWarningMessage(
-                    `${PRODUCT}: the knowledge units of ${folder.name} have ${findings}; no index was written. Fix the errors and build again.`, SHOW_PROBLEMS);
-                if (answer === SHOW_PROBLEMS) {
-                    await vscode.commands.executeCommand('workbench.actions.view.problems');
-                }
+                outcome = {
+                    text: `${PRODUCT}: the knowledge units of ${folder.name} have ${findings}; no index was written. Fix the errors and build again.`,
+                    failed: true, problems: true,
+                };
             }
         } catch (caught) {
             const reason = caught instanceof Error ? caught.message : String(caught);
             logger.warn(`knowledge: building the index of ${folder.name} failed: ${reason}`);
             void vscode.window.showWarningMessage(`${PRODUCT}: building the knowledge index of ${folder.name} failed: ${reason}`);
+            return;
         } finally {
             this.building.delete(root);
+        }
+        void this.announce(outcome.text, outcome.failed, outcome.problems);
+    }
+
+    /** The notification of a finished build; its button opens the Problems view. Nothing waits for the answer. */
+    private async announce(text: string, failed: boolean, problems: boolean): Promise<void> {
+        try {
+            const buttons = problems ? [SHOW_PROBLEMS] : [];
+            const answer = await (failed ? vscode.window.showWarningMessage(text, ...buttons) : vscode.window.showInformationMessage(text, ...buttons));
+            if (answer === SHOW_PROBLEMS) {
+                await vscode.commands.executeCommand('workbench.actions.view.problems');
+            }
+        } catch (caught) {
+            logger.debug(`knowledge: the notification of a build failed: ${caught instanceof Error ? caught.message : String(caught)}`);
         }
     }
 

@@ -419,19 +419,28 @@ function itemTitle(item) {
     return typeof item === 'string' ? item : item?.title;
 }
 
+/**
+ * The answer of a scenario that leaves a notification open: nobody clicks a
+ * button and nobody closes it, as when a toast fades into the notification
+ * centre. VS Code settles the promise of a message only when it is closed.
+ */
+const LEFT_OPEN = Symbol('left open');
+
 function messageFn(kind) {
     return (message, ...rest) => {
         let options;
         if (rest.length > 0 && rest[0] && typeof rest[0] === 'object' && !('title' in rest[0])) { options = rest.shift(); }
         const items = rest;
         const answer = val(S.ui.message, { kind, message, items: items.map(itemTitle) });
+        const open = answer === LEFT_OPEN;
         const chosen = typeof answer === 'number' ? items[answer] : undefined;
         emit({
             ev: kind, message,
             ...(options ? { options: explicit(options) } : {}),
-            ...(items.length > 0 ? { items: items.map(itemTitle), answer: chosen === undefined ? '<dismissed>' : itemTitle(chosen) } : {}),
+            ...(items.length > 0 ? { items: items.map(itemTitle) } : {}),
+            ...(open ? { answer: '<left open>' } : items.length > 0 ? { answer: chosen === undefined ? '<dismissed>' : itemTitle(chosen) } : {}),
         });
-        return Promise.resolve(chosen);
+        return open ? new Promise(() => {}) : Promise.resolve(chosen);
     };
 }
 
@@ -2313,6 +2322,29 @@ function workspaceKnowledgeScenarios() {
             out.afterFix = unitsOf(index);
             wk.dispose();
             fs.rmSync(index); // a binary file, not for the record
+            return out;
+        },
+    }, {
+        id: 'knowledge/workspace-index-open-notification', about: 'issue #163: the notification of a build that nobody answers or closes does not hold the next build back; every run of the command builds and reports',
+        folders: [{ name: 'proj' }],
+        seed: { 'proj/.cmsis/units/proc-bad.md': KNOWLEDGE_UNIT('proc-bad', 'runs: [csolution]\n') },
+        ui: { message: () => LEFT_OPEN },
+        run: async (h) => {
+            const WK = load('workspaceKnowledge.js');
+            const index = h.path('proj/.cmsis/knowledge.db');
+            const wk = new WK.WorkspaceKnowledge(undefined, '0.0.0-test', 0);
+            wk.start(h.ctx, false);
+            /** The command, and whether it came back: one that waits for the answer to its notification never does. */
+            const command = async () => ((await withTimeout(runCommand('cmsis-developer-assistant.buildWorkspaceKnowledgeIndex'), 1000))?.__timedOut ? '<still running>' : 'returned');
+            const out = {};
+            out.first = await command();
+            out.second = await command();
+            step('the unit fixed: built, with both earlier notifications still open');
+            fs.writeFileSync(h.path('proj/.cmsis/units/proc-bad.md'), KNOWLEDGE_UNIT('proc-bad'));
+            out.third = await command();
+            out.indexWritten = fs.existsSync(index);
+            wk.dispose();
+            fs.rmSync(index, { force: true }); // a binary file, not for the record
             return out;
         },
     }];

@@ -47,6 +47,9 @@ Source browsing (proposal 2.9.5): two experimental tools that answer where a C o
   - `serial_open_monitor`: it focused the Serial Monitor panel for the user and read nothing.
   - `serial_subscribe_monitor`, `serial_unsubscribe_monitor` and the `from` argument of `serial_read`: the Serial Monitor's API (version 0) has no data event, so the subscription was refused on every call. The bridge module behind them (`src/core/serialMonitorBridge.ts`) is deleted with its tests, since nothing else called it; the activation no longer asks the Serial Monitor for its API.
 
+### Fixed
+- **Build Workspace Knowledge Index builds and reports every time it runs (#163).** In the previews, a build kept its folder marked as building until the notification of its result was answered or closed. VS Code does not close a notification that fades into the notification centre, so after the first build every later run of the command did nothing and said nothing until the window was reloaded: no check of the units, no entry in the Problems view, no new index. A build now ends when the index is written, and nothing waits for the notification. A file that is an Agent Skill (frontmatter `name` and `description`, none of the fields of a unit) gets one error that says so, instead of five, one for each field it lacks.
+
 ## [2.9.4] - Unreleased
 
 CMSIS Solution's API version 3 behind `cmsis_query` and `cmsis_action` (proposal 2.9.1), and its document inventory as a source of the documentation tools (proposal 2.9.2, stage 1). Both need a CMSIS Solution release after 1.72.0, today only its nightly build; with 1.72.0 or older, `cmsis_query` and `cmsis_action` are refused with the hint to update the extension, while `flash`, the debugging tools and the documentation and build-artefact tools work as in 2.9.0.

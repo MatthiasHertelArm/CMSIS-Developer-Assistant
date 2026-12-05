@@ -64,6 +64,11 @@ const KNOWN_TOOLS = [
     'uv2csolution',
 ];
 const SUMMARY_MAX_WORDS = 40;
+/** The frontmatter fields every unit has. */
+const REQUIRED_FIELDS = ['id', 'type', 'title', 'summary', 'status'];
+/** What the build says about a file that is an Agent Skill, the same text as cmsis-knowledge. */
+const SKILL_NOT_A_UNIT = "this is an Agent Skill ('name' and 'description'), not a knowledge unit, and it is left out: "
+    + "a unit has 'id', 'type', 'title', 'summary' and 'status' in its frontmatter. Write what the skill says as units";
 /** Frontmatter fields that are columns of `nodes`; the others go into `nodes.meta`. */
 const COLUMN_FIELDS = ['id', 'type', 'domain', 'title', 'summary'];
 
@@ -338,11 +343,25 @@ function section(body: string, heading: string): string | undefined {
     return rest.slice(0, end < 0 ? rest.length : end).join('\n').trim();
 }
 
+/**
+ * An Agent Skill (`SKILL.md`): frontmatter with `name` and `description` and
+ * none of a unit's required fields. People copy a skill folder into the units
+ * folder and expect it to be read.
+ */
+function isAgentSkill(meta: Record<string, unknown>): boolean {
+    return typeof meta.name === 'string' && typeof meta.description === 'string' && REQUIRED_FIELDS.every((key) => !(key in meta));
+}
+
 /** Check one unit; false when it cannot go into an index at all. */
 function lint(unit: Unit, report: Report): boolean {
     const { meta, file } = unit;
     let usable = true;
-    for (const key of ['id', 'type', 'title', 'summary', 'status']) {
+    if (isAgentSkill(meta)) {
+        // One line for the file, not one per field it lacks (issue #163).
+        report.error(SKILL_NOT_A_UNIT, file, 2);
+        return false;
+    }
+    for (const key of REQUIRED_FIELDS) {
         const value = meta[key];
         if (typeof value !== 'string' || value.trim().length === 0) {
             report.error(`'${key}' is missing or not a text`, file, unit.lines.has(key) ? lineOf(unit, key) : 2);

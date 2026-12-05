@@ -17823,6 +17823,132 @@
         "home",
         "plain"
       ]
+    },
+    {
+      "id": "knowledge/workspace-index-open-notification",
+      "about": "issue #163: the notification of a build that nobody answers or closes does not hold the next build back; every run of the command builds and reports",
+      "events": [
+        {
+          "ev": "registerCommand",
+          "id": "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "step",
+          "name": "command cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "createDiagnosticCollection",
+          "name": "cmsis-knowledge"
+        },
+        {
+          "ev": "diagnostics.set",
+          "name": "cmsis-knowledge",
+          "file": "<w>/proj/.cmsis/units/proc-bad.md",
+          "diagnostics": [
+            {
+              "line": 8,
+              "severity": 0,
+              "message": "runs 'csolution': name a tool as 'tool:<name>', such as tool:csolution or tool:cmsis_action",
+              "source": "knowledge index"
+            }
+          ]
+        },
+        {
+          "ev": "warning",
+          "message": "CMSIS Developer Assistant: the knowledge units of proj have 1 error, 0 warnings; no index was written. Fix the errors and build again.",
+          "items": [
+            "Show Problems"
+          ],
+          "answer": "<left open>"
+        },
+        {
+          "ev": "step",
+          "name": "command cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "diagnostics.delete",
+          "name": "cmsis-knowledge",
+          "file": "<w>/proj/.cmsis/units/proc-bad.md"
+        },
+        {
+          "ev": "diagnostics.set",
+          "name": "cmsis-knowledge",
+          "file": "<w>/proj/.cmsis/units/proc-bad.md",
+          "diagnostics": [
+            {
+              "line": 8,
+              "severity": 0,
+              "message": "runs 'csolution': name a tool as 'tool:<name>', such as tool:csolution or tool:cmsis_action",
+              "source": "knowledge index"
+            }
+          ]
+        },
+        {
+          "ev": "warning",
+          "message": "CMSIS Developer Assistant: the knowledge units of proj have 1 error, 0 warnings; no index was written. Fix the errors and build again.",
+          "items": [
+            "Show Problems"
+          ],
+          "answer": "<left open>"
+        },
+        {
+          "ev": "step",
+          "name": "the unit fixed: built, with both earlier notifications still open"
+        },
+        {
+          "ev": "write",
+          "path": "<w>/proj/.cmsis/units/proc-bad.md",
+          "atomic": false
+        },
+        {
+          "ev": "step",
+          "name": "command cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "rename",
+          "from": "<w>/proj/.cmsis/.knowledge.db.tmp-<pid>",
+          "to": "<w>/proj/.cmsis/knowledge.db"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/proj/.cmsis/.knowledge.db.tmp-<pid>"
+        },
+        {
+          "ev": "diagnostics.delete",
+          "name": "cmsis-knowledge",
+          "file": "<w>/proj/.cmsis/units/proc-bad.md"
+        },
+        {
+          "ev": "info",
+          "message": "CMSIS Developer Assistant: built the knowledge index of proj: 1 unit.",
+          "answer": "<left open>"
+        },
+        {
+          "ev": "diagnostics.dispose",
+          "name": "cmsis-knowledge"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/proj/.cmsis/knowledge.db"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/proj/.cmsis/knowledge.db"
+        }
+      ],
+      "result": {
+        "first": "returned",
+        "second": "returned",
+        "third": "returned",
+        "indexWritten": true
+      },
+      "globalState": {},
+      "files": {
+        "proj/.cmsis/units/proc-bad.md": "---\nid: proc-bad\ntype: concept\ntitle: \"Unit proc-bad\"\nsummary: A short summary.\nstatus: draft\nlicense: Apache-2.0\n---\n\n## Text\n\nSome text.\n"
+      },
+      "emptyDirs": [
+        "home"
+      ]
     }
   ]
 }
