@@ -28,7 +28,12 @@
  *
  * The user's own units, `.cmsis/kb/` of the home folder, are built the same
  * way into `~/.cmsis/knowledge.db`, the index every window reads whatever
- * its workspace: the command *Build User Knowledge Index* does it.
+ * its workspace: the command *Build User Knowledge Index* does it, and the
+ * same question offers it. Every window sees those units, so the question
+ * is one for all of them: the window that has the focus asks, a window
+ * without it looks again when it gets the focus, and the state asked about
+ * is kept in `globalState`, where the other windows and the next start of
+ * VS Code find it. So the user is asked once for each change of the units.
  *
  * A folder that has `.cmsis/units/`, the name of the previews, and no
  * `.cmsis/kb/` is told to rename it: once per window at the check, and by
@@ -56,6 +61,8 @@ const NOT_NOW = 'Not Now';
 const SHOW_PROBLEMS = 'Show Problems';
 /** Wait this long after the last change of a unit before checking: an editor saves several files at once. */
 const SETTLE_MS = 1500;
+/** `globalState`: the state of the user's own units that the user was last asked about, in whichever window. */
+const USER_ASKED_KEY = 'cmsis-developer-assistant.userKnowledge.asked';
 
 /** A folder whose knowledge units this window builds into an index. */
 interface KnowledgeFolder {
@@ -123,6 +130,8 @@ export class WorkspaceKnowledge implements vscode.Disposable {
     private readonly open = new Set<string>();
     /** The folders told to rename `.cmsis/units`. */
     private readonly told = new Set<string>();
+    /** What all windows share: the state of the user's units that one of them asked about. */
+    private shared: vscode.Memento | undefined;
 
     /**
      * @param home The user's home folder, whose `.cmsis/kb` holds the user's
@@ -142,6 +151,7 @@ export class WorkspaceKnowledge implements vscode.Disposable {
      */
     public start(context: vscode.ExtensionContext, ask: boolean): void {
         context.subscriptions.push(this);
+        this.shared = context.globalState;
         this.disposables.push(
             vscode.commands.registerCommand(COMMAND, () => this.buildPicked()),
             vscode.commands.registerCommand(USER_COMMAND, () => this.buildUser()),
@@ -167,6 +177,23 @@ export class WorkspaceKnowledge implements vscode.Disposable {
         watcher.onDidDelete(changed);
         this.disposables.push(watcher);
         (vscode.workspace.workspaceFolders ?? []).forEach((folder) => this.scheduleWorkspaceFolder(folder, 0));
+
+        const user = this.userFolder();
+        if (user !== undefined) {
+            // The user's units lie outside the workspace: a watcher of their own, and a look whenever the window
+            // gets the focus, which is also when a question that waited for the focus is asked.
+            const units = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(workspaceUnitsDir(user.root)), '**'));
+            const unitChanged = (): void => this.schedule(user);
+            units.onDidCreate(unitChanged);
+            units.onDidChange(unitChanged);
+            units.onDidDelete(unitChanged);
+            this.disposables.push(units, vscode.window.onDidChangeWindowState((state) => {
+                if (state.focused) {
+                    this.schedule(user);
+                }
+            }));
+            this.schedule(user, 0);
+        }
     }
 
     public dispose(): void {
@@ -229,10 +256,14 @@ export class WorkspaceKnowledge implements vscode.Disposable {
             return;
         }
         const text = question(folder, state);
-        if (text === undefined || this.asked.get(key) === stateKey(state)) {
+        if (text === undefined || this.askedAbout(folder) === stateKey(state)) {
             return;
         }
-        this.asked.set(key, stateKey(state));
+        if (folder.user && !vscode.window.state.focused) {
+            // Every window sees these units: the one the user is at asks, this one when it gets the focus.
+            return;
+        }
+        this.setAsked(folder, stateKey(state));
         logger.info(`knowledge: the index of ${folder.name} is ${state.kind === 'missing' ? 'missing' : 'older than its units'}; asking whether to build it`);
         this.open.add(key);
         let answer: string | undefined;
@@ -245,7 +276,25 @@ export class WorkspaceKnowledge implements vscode.Disposable {
             await this.build(folder);
         } else {
             // Not Now, or closed: the units as they are now count as asked about, edits made meanwhile included.
-            this.asked.set(key, stateKey(indexState(key)));
+            this.setAsked(folder, stateKey(indexState(key)));
+        }
+    }
+
+    /** The state a folder was last asked about; for the user's units, by whichever window. */
+    private askedAbout(folder: KnowledgeFolder): string | undefined {
+        return folder.user && this.shared !== undefined ? this.shared.get<string>(USER_ASKED_KEY) : this.asked.get(folder.root);
+    }
+
+    /** Keep the state a folder was asked about, or forget it (undefined) after a build that wrote the index. */
+    private setAsked(folder: KnowledgeFolder, state: string | undefined): void {
+        if (folder.user && this.shared !== undefined) {
+            Promise.resolve(this.shared.update(USER_ASKED_KEY, state)).catch((caught: unknown) => {
+                logger.debug(`knowledge: the question about the user's units was not recorded: ${caught instanceof Error ? caught.message : String(caught)}`);
+            });
+        } else if (state === undefined) {
+            this.asked.delete(folder.root);
+        } else {
+            this.asked.set(folder.root, state);
         }
     }
 
@@ -333,14 +382,18 @@ export class WorkspaceKnowledge implements vscode.Disposable {
             const wrote = result.rewritten ? `; wrote into ${result.out}, which another program has open` : `; wrote ${result.out}`;
             logger.info(`knowledge: ${folder.name}: ${result.counts.units} units (${types}); ${findings}${result.written ? wrote : '; no index written'}`);
             if (result.written) {
-                this.asked.delete(root);
+                // Forgotten, so that the next change is asked about. Units dated ahead of the clock (copied from a
+                // machine whose clock is) leave the new index older than they are: that state counts as asked
+                // about, or every look at the folder would offer the build again.
+                const after = indexState(root);
+                this.setAsked(folder, after.kind === 'current' ? undefined : stateKey(after));
                 outcome = {
                     text: `${PRODUCT}: built ${indexName(folder)}: ${result.counts.units} unit${result.counts.units === 1 ? '' : 's'}${warnings > 0 ? `, ${warnings} warning${warnings === 1 ? '' : 's'}` : ''}.`,
                     failed: false, problems: warnings > 0,
                 };
             } else {
                 // Not asked again until a unit changes: the state key stays.
-                this.asked.set(root, stateKey(indexState(root)));
+                this.setAsked(folder, stateKey(indexState(root)));
                 const units = folder.user ? `your knowledge units in ${workspaceUnitsDir(root)}` : `the knowledge units of ${folder.name}`;
                 outcome = {
                     text: `${PRODUCT}: ${units} have ${findings}; no index was written. Fix the errors and build again.`,

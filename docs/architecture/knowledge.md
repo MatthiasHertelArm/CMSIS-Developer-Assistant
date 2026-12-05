@@ -88,7 +88,9 @@ that a project needs no Python tool.
   unit file and line. The command **Build Workspace Knowledge Index** builds
   on demand. A build ends when the index is written: the notification of its
   result is shown and not waited for, because VS Code settles a notification
-  only when somebody closes it (issue #163).
+  only when somebody closes it (issue #163). After a build that wrote the
+  index, units dated ahead of the clock leave it older than they are; that
+  state counts as asked about, so the build is not offered again for it.
 - **One name, no migration.** The previews named the folder `.cmsis/units`
   (issue #164). A workspace folder that has it and no `.cmsis/kb` is told to
   rename it (`unitsFolderBefore`), once per window and by the command. The
@@ -97,7 +99,13 @@ that a project needs no Python tool.
 - **The user's own units.** `.cmsis/kb` of the home folder is built by the
   same builder into `~/.cmsis/knowledge.db`, beside the user's documents
   (`~/.cmsis/docs.yml`): the same format (`info.scope` stays `workspace`),
-  nothing scoped. The command **Build User Knowledge Index** builds it.
+  nothing scoped. The command **Build User Knowledge Index** builds it, and
+  the question of a workspace folder offers it. Every window sees those
+  units, so the question is one for all of them: the window that has the
+  focus asks, one without it looks again when it gets the focus, and the
+  state asked about is kept in `globalState` (`USER_ASKED_KEY`), where the
+  other windows and the next start find it. A watcher of its own tells of
+  changes, since the units lie outside the workspace.
   Every window reads that file, so a build in one window meets the open
   readers of the others, which is what the rewrite in place is for. A
   workspace's index is built against the user's (its ids are relation

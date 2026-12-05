@@ -597,6 +597,15 @@ const api = {
     Range: class Range {
         constructor(startLine, startCharacter, endLine, endCharacter) { Object.assign(this, { startLine, startCharacter, endLine, endCharacter }); }
     },
+    RelativePattern: class RelativePattern {
+        constructor(base, pattern) {
+            this.baseUri = typeof base === 'string' ? fileUri(base) : (base.uri ?? base);
+            this.base = this.baseUri.fsPath;
+            this.pattern = pattern;
+        }
+        /** In the record, and in the names of the events of a watcher made from it. */
+        toString() { return `${this.baseUri.path}/${this.pattern}`; }
+    },
     Diagnostic: class Diagnostic {
         constructor(range, message, severity) { Object.assign(this, { range, message, severity }); }
     },
@@ -627,6 +636,9 @@ const api = {
     },
     window: {
         activeTextEditor: undefined,
+        /** Focused unless a scenario takes the focus away (`S.focused = false`). */
+        get state() { return { focused: S.focused !== false, active: S.focused !== false }; },
+        onDidChangeWindowState: event('window.onDidChangeWindowState'),
         showInformationMessage: messageFn('info'),
         showWarningMessage: messageFn('warning'),
         showErrorMessage: messageFn('error'),
@@ -949,6 +961,8 @@ function makeFolder(w, spec, index) {
 /** A globalState value for the record; a timestamp taken from the clock during the run is masked. */
 function stateShown(v) {
     if (typeof v === 'number' && Math.abs(v - Date.now()) < 3_600_000) { return '<Date.now()>'; }
+    // The state of a folder's knowledge units ends with the time of their newest file.
+    if (typeof v === 'string' && /^(missing|stale|current)\|[\d.]+$/.test(v)) { return v.replace(/\|.*$/, '|<newest>'); }
     return u(v);
 }
 
@@ -2378,7 +2392,7 @@ function workspaceKnowledgeScenarios() {
             return out;
         },
     }, {
-        id: 'knowledge/user-index', about: 'the user\'s own units in ~/.cmsis/kb: Build User Knowledge Index writes ~/.cmsis/knowledge.db whatever the workspace; a broken unit is reported and the index kept; a workspace folder below the home folder keeps its entries in the Problems view; without units the command says where they go',
+        id: 'knowledge/user-index', about: 'the user\'s own units in ~/.cmsis/kb: asked about like a workspace folder\'s, Build Index writes ~/.cmsis/knowledge.db; Build User Knowledge Index builds at any time; a broken unit is reported and the index kept; a workspace folder below the home folder keeps its entries in the Problems view; without units the command says where they go',
         folders: [{ name: 'home/work' }],
         seed: {
             'home/.cmsis/kb/concept-mine.md': KNOWLEDGE_UNIT('concept-mine'),
@@ -2386,21 +2400,20 @@ function workspaceKnowledgeScenarios() {
             // No licence: one warning, so the workspace folder has an entry in the Problems view.
             'home/work/.cmsis/kb/concept-w.md': KNOWLEDGE_UNIT('concept-w').replace('license: Apache-2.0\n', ''),
         },
-        ui: { message: (ev) => (/but no index/.test(ev.message) ? 0 : undefined) },
+        ui: { message: (ev) => (/(but|have) no index/.test(ev.message) ? 0 : undefined) },
         run: async (h) => {
             const WK = load('workspaceKnowledge.js');
             const userIndex = h.path('home/.cmsis/knowledge.db');
             const workIndex = h.path('home/work/.cmsis/knowledge.db');
             const out = {};
             const wk = new WK.WorkspaceKnowledge(undefined, '0.0.0-test', 0);
-            step('start: the workspace folder below the home folder is asked about and built');
+            step('start: the workspace folder below the home folder and the user\'s units are asked about and built');
             wk.start(h.ctx, true);
             await drain();
-            out.afterStart = { workspaceIndex: fs.existsSync(workIndex), userIndex: fs.existsSync(userIndex) };
+            out.afterStart = { workspaceIndex: fs.existsSync(workIndex), userIndex: fs.existsSync(userIndex) ? indexSummary(userIndex) : '<no index>' };
 
-            step('the command for the user\'s units: built, the entry of the workspace folder stays');
+            step('the command for the user\'s units: built again, the entry of the workspace folder stays');
             await runCommand(USER_COMMAND);
-            out.userIndex = indexSummary(userIndex);
 
             step('a broken unit of the user: reported, the index kept');
             const before = fs.readFileSync(userIndex);
@@ -2417,6 +2430,55 @@ function workspaceKnowledgeScenarios() {
             await runCommand(USER_COMMAND);
             wk.dispose();
             for (const index of [userIndex, workIndex]) { fs.rmSync(index, { force: true }); } // binary files, not for the record
+            return out;
+        },
+    }, {
+        id: 'knowledge/user-index-question', about: 'the question about the user\'s units is one for all windows: a window without the focus does not ask and asks when it gets the focus; Not Now is kept in globalState, so a second window does not ask; a changed unit is asked about once, by one of the two, and Build Index clears the record; a unit dated ahead of the clock is asked about once, though the index stays older than it',
+        seed: { 'home/.cmsis/kb/concept-mine.md': KNOWLEDGE_UNIT('concept-mine') },
+        ui: { message: (ev) => (/have no index/.test(ev.message) ? 1 : /older than the units/.test(ev.message) ? 0 : undefined) },
+        run: async (h) => {
+            const WK = load('workspaceKnowledge.js');
+            const userIndex = h.path('home/.cmsis/knowledge.db');
+            const unit = h.path('home/.cmsis/kb/concept-mine.md');
+            const userWatch = `fileSystemWatcher.onDidChange:${fileUri(h.path('home/.cmsis/kb')).path}/**`;
+            const focus = { focused: true, active: true };
+            const out = {};
+            const first = new WK.WorkspaceKnowledge(undefined, '0.0.0-test', 0);
+            step('start without the focus: not asked');
+            S.focused = false;
+            first.start(h.ctx, true);
+            await drain();
+            step('the window gets the focus: asked, Not Now');
+            S.focused = true;
+            await fire('window.onDidChangeWindowState', focus);
+            await drain();
+            step('a second window starts, with the same globalState: not asked');
+            const second = new WK.WorkspaceKnowledge(undefined, '0.0.0-test', 0);
+            second.start(h.ctx, true);
+            await drain();
+            step('the command builds the index all the same');
+            await runCommand(USER_COMMAND);
+            out.afterCommand = indexSummary(userIndex).units;
+            step('a unit changes: both windows see it, one asks; Build Index');
+            const earlier = Date.now() / 1000 - 120;
+            fs.utimesSync(userIndex, earlier, earlier);
+            fs.writeFileSync(unit, KNOWLEDGE_UNIT('concept-mine', 'domain: desk\n'));
+            await fire(userWatch, fileUri(unit));
+            await drain();
+            step('the focus comes back with nothing changed: not asked');
+            await fire('window.onDidChangeWindowState', focus);
+            await drain();
+            step('a unit dated ahead of the clock, as from another machine: asked once; the index stays older and is not offered again');
+            const ahead = Date.now() / 1000 + 600;
+            fs.writeFileSync(unit, KNOWLEDGE_UNIT('concept-mine', 'domain: bench\n'));
+            fs.utimesSync(unit, ahead, ahead);
+            await fire(userWatch, fileUri(unit));
+            await drain();
+            await fire('window.onDidChangeWindowState', focus);
+            await drain();
+            first.dispose();
+            second.dispose();
+            fs.rmSync(userIndex, { force: true }); // a binary file, not for the record
             return out;
         },
     }, {
