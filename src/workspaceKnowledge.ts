@@ -16,7 +16,7 @@
 
 /**
  * The knowledge of a workspace folder in the window: a folder with
- * `.cmsis/units/` whose `.cmsis/knowledge.db` is missing or older than its
+ * `.cmsis/kb/` whose `.cmsis/knowledge.db` is missing or older than its
  * units gets a notification that offers to build the index, and the command
  * *Build Workspace Knowledge Index* builds it on demand
  * (`core/knowledge/indexer.ts`). Checked at activation, when a folder is
@@ -24,13 +24,17 @@
  * state: *Not Now*, or a build that failed, is not asked again until a unit
  * changes, and a folder has at most one question open: changes made while it
  * is open count as answered by it. The findings of a build go to the
- * Problems view and the output channel.
+ * Problems view and the output channel, every time a build runs.
+ *
+ * A folder that has `.cmsis/units/`, the name of the previews, and no
+ * `.cmsis/kb/` is told to rename it: once per window at the check, and by
+ * the command. Nothing is read from the old folder and nothing is moved.
  */
 
 import * as vscode from 'vscode';
 import * as path from 'path';
 
-import { buildWorkspaceIndex, diagnosticLine, indexState, WORKSPACE_UNITS } from './core/knowledge/indexer';
+import { buildWorkspaceIndex, diagnosticLine, indexState, unitsFolderBefore, WORKSPACE_UNITS, WORKSPACE_UNITS_BEFORE } from './core/knowledge/indexer';
 import { logger } from './utils/logger';
 
 import type { IndexDiagnostic, IndexState } from './core/knowledge/indexer';
@@ -55,6 +59,12 @@ function question(name: string, state: IndexState): string | undefined {
     return undefined;
 }
 
+/** What a folder is told whose units are still under the name the previews gave the folder. */
+function renameText(name: string): string {
+    return `${PRODUCT}: ${name} keeps its knowledge units in ${WORKSPACE_UNITS_BEFORE}, the name of the folder in the previews. `
+        + `This version reads them from ${WORKSPACE_UNITS}: rename the folder, then build the index.`;
+}
+
 /** What `indexState` says, as the key of one question: a changed unit gives a new key. */
 function stateKey(state: IndexState): string {
     return state.kind === 'none' ? 'none' : `${state.kind}|${state.newest}`;
@@ -71,6 +81,8 @@ export class WorkspaceKnowledge implements vscode.Disposable {
     private readonly building = new Set<string>();
     /** The folders whose question is open. */
     private readonly open = new Set<string>();
+    /** The folders told to rename `.cmsis/units`. */
+    private readonly told = new Set<string>();
 
     constructor(
         private readonly knowledge: KnowledgeHandler | undefined,
@@ -138,6 +150,15 @@ export class WorkspaceKnowledge implements vscode.Disposable {
             logger.debug(`knowledge: no index state for ${key}: ${caught instanceof Error ? caught.message : String(caught)}`);
             return;
         }
+        if (state.kind === 'none') {
+            // Told once: an index built from the old folder is still read, but it cannot be built again.
+            if (!this.told.has(key) && unitsFolderBefore(key) !== undefined) {
+                this.told.add(key);
+                logger.info(`knowledge: ${folder.name} has ${WORKSPACE_UNITS_BEFORE} and no ${WORKSPACE_UNITS}; saying to rename the folder`);
+                void vscode.window.showWarningMessage(renameText(folder.name));
+            }
+            return;
+        }
         const text = question(folder.name, state);
         if (text === undefined || this.asked.get(key) === stateKey(state)) {
             return;
@@ -164,6 +185,12 @@ export class WorkspaceKnowledge implements vscode.Disposable {
         const folders = (vscode.workspace.workspaceFolders ?? [])
             .filter((folder) => folder.uri.scheme === 'file' && indexState(folder.uri.fsPath).kind !== 'none');
         if (folders.length === 0) {
+            const before = (vscode.workspace.workspaceFolders ?? [])
+                .filter((folder) => folder.uri.scheme === 'file' && unitsFolderBefore(folder.uri.fsPath) !== undefined);
+            if (before.length > 0) {
+                before.forEach((folder) => void vscode.window.showWarningMessage(renameText(folder.name)));
+                return;
+            }
             void vscode.window.showInformationMessage(`${PRODUCT}: no workspace folder has knowledge units in ${WORKSPACE_UNITS}. Put the units there as Markdown files, one per unit, and run the command again.`);
             return;
         }

@@ -2269,13 +2269,13 @@ async function drain(rounds = 8) {
 const KNOWLEDGE_UNIT = (id, extra = '') => `---\nid: ${id}\ntype: concept\ntitle: "Unit ${id}"\nsummary: A short summary.\nstatus: draft\nlicense: Apache-2.0\n${extra}---\n\n## Text\n\nSome text.\n`;
 
 function workspaceKnowledgeScenarios() {
-    const unitsWatch = 'fileSystemWatcher.onDidChange:**/.cmsis/units/**';
+    const unitsWatch = 'fileSystemWatcher.onDidChange:**/.cmsis/kb/**';
     return [{
         id: 'knowledge/workspace-index', about: 'units without an index: asked once, Build Index writes it; a changed unit: asked again, Not Now holds; a broken unit: the command reports it in the Problems view and keeps the index',
         folders: [{ name: 'proj' }, { name: 'plain' }],
         seed: {
-            'proj/.cmsis/units/concept-a.md': KNOWLEDGE_UNIT('concept-a'),
-            'proj/.cmsis/units/sub/concept-b.md': KNOWLEDGE_UNIT('concept-b', 'requires: [concept-a]\n'),
+            'proj/.cmsis/kb/concept-a.md': KNOWLEDGE_UNIT('concept-a'),
+            'proj/.cmsis/kb/sub/concept-b.md': KNOWLEDGE_UNIT('concept-b', 'requires: [concept-a]\n'),
         },
         ui: { message: (ev) => (/but no index/.test(ev.message) ? 0 : /older than its units/.test(ev.message) ? 1 : undefined) },
         run: async (h) => {
@@ -2302,22 +2302,22 @@ function workspaceKnowledgeScenarios() {
 
             step('a unit changes: asked again, Not Now');
             const later = Date.now() / 1000 + 60;
-            fs.writeFileSync(h.path('proj/.cmsis/units/concept-a.md'), KNOWLEDGE_UNIT('concept-a', 'domain: project\n'));
-            fs.utimesSync(h.path('proj/.cmsis/units/concept-a.md'), later, later);
-            await fire(unitsWatch, fileUri(h.path('proj/.cmsis/units/concept-a.md')));
+            fs.writeFileSync(h.path('proj/.cmsis/kb/concept-a.md'), KNOWLEDGE_UNIT('concept-a', 'domain: project\n'));
+            fs.utimesSync(h.path('proj/.cmsis/kb/concept-a.md'), later, later);
+            await fire(unitsWatch, fileUri(h.path('proj/.cmsis/kb/concept-a.md')));
             await drain();
             step('the same event again, nothing changed: not asked');
-            await fire(unitsWatch, fileUri(h.path('proj/.cmsis/units/concept-a.md')));
+            await fire(unitsWatch, fileUri(h.path('proj/.cmsis/kb/concept-a.md')));
             await drain();
 
             step('command with a broken unit: reported, the index kept');
             const before = fs.readFileSync(index);
-            fs.writeFileSync(h.path('proj/.cmsis/units/proc-bad.md'), KNOWLEDGE_UNIT('proc-bad', 'runs: [csolution]\n'));
+            fs.writeFileSync(h.path('proj/.cmsis/kb/proc-bad.md'), KNOWLEDGE_UNIT('proc-bad', 'runs: [csolution]\n'));
             await runCommand('cmsis-developer-assistant.buildWorkspaceKnowledgeIndex');
             out.indexKept = fs.readFileSync(index).equals(before);
 
             step('command after the fix: built again, the problems cleared');
-            fs.rmSync(h.path('proj/.cmsis/units/proc-bad.md'));
+            fs.rmSync(h.path('proj/.cmsis/kb/proc-bad.md'));
             await runCommand('cmsis-developer-assistant.buildWorkspaceKnowledgeIndex');
             out.afterFix = unitsOf(index);
             wk.dispose();
@@ -2325,9 +2325,35 @@ function workspaceKnowledgeScenarios() {
             return out;
         },
     }, {
+        id: 'knowledge/workspace-units-folder-of-the-previews', about: 'issue #164: a folder that still has .cmsis/units and no .cmsis/kb is told to rename it, once at the start and by the command; nothing is read or moved; after the rename the build is offered',
+        folders: [{ name: 'old' }],
+        seed: { 'old/.cmsis/units/concept-a.md': KNOWLEDGE_UNIT('concept-a') },
+        ui: { message: (ev) => (/but no index/.test(ev.message) ? 0 : undefined) },
+        run: async (h) => {
+            const WK = load('workspaceKnowledge.js');
+            const index = h.path('old/.cmsis/knowledge.db');
+            const wk = new WK.WorkspaceKnowledge(undefined, '0.0.0-test', 0);
+            step('start: old has .cmsis/units only');
+            wk.start(h.ctx, true);
+            await drain();
+            step('the folder is checked again: not told twice');
+            await fire('workspace.onDidChangeWorkspaceFolders', { added: S.folders, removed: [] });
+            await drain();
+            await runCommand('cmsis-developer-assistant.buildWorkspaceKnowledgeIndex');
+            const out = { indexBeforeTheRename: fs.existsSync(index) };
+            step('the user renames the folder: the build is offered');
+            fs.renameSync(h.path('old/.cmsis/units'), h.path('old/.cmsis/kb'));
+            await fire('fileSystemWatcher.onDidCreate:**/.cmsis/kb/**', fileUri(h.path('old/.cmsis/kb/concept-a.md')));
+            await drain();
+            out.indexAfterTheRename = fs.existsSync(index);
+            wk.dispose();
+            fs.rmSync(index, { force: true }); // a binary file, not for the record
+            return out;
+        },
+    }, {
         id: 'knowledge/workspace-index-open-notification', about: 'issue #163: the notification of a build that nobody answers or closes does not hold the next build back; every run of the command builds and reports',
         folders: [{ name: 'proj' }],
-        seed: { 'proj/.cmsis/units/proc-bad.md': KNOWLEDGE_UNIT('proc-bad', 'runs: [csolution]\n') },
+        seed: { 'proj/.cmsis/kb/proc-bad.md': KNOWLEDGE_UNIT('proc-bad', 'runs: [csolution]\n') },
         ui: { message: () => LEFT_OPEN },
         run: async (h) => {
             const WK = load('workspaceKnowledge.js');
@@ -2340,7 +2366,7 @@ function workspaceKnowledgeScenarios() {
             out.first = await command();
             out.second = await command();
             step('the unit fixed: built, with both earlier notifications still open');
-            fs.writeFileSync(h.path('proj/.cmsis/units/proc-bad.md'), KNOWLEDGE_UNIT('proc-bad'));
+            fs.writeFileSync(h.path('proj/.cmsis/kb/proc-bad.md'), KNOWLEDGE_UNIT('proc-bad'));
             out.third = await command();
             out.indexWritten = fs.existsSync(index);
             wk.dispose();

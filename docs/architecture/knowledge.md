@@ -45,13 +45,13 @@ pack a csolution names with `path:` outside the pack root
 
 ## The workspace index, built by the extension
 
-A project keeps its own units as Markdown in `.cmsis/units/` of a workspace
+A project keeps its own units as Markdown in `.cmsis/kb/` of a workspace
 folder; the index is `.cmsis/knowledge.db` beside them, the file the
 knowledge tools already read for a workspace. The extension builds it, so
 that a project needs no Python tool.
 
 - **One format, two builders.** `src/core/knowledge/indexer.ts` writes what
-  `cmsis-knowledge build --workspace` (cmsis-developer-assistant-tools 0.2.0,
+  `cmsis-knowledge build --workspace` (cmsis-developer-assistant-tools 0.2.1,
   format 2, schema 1) writes: the same tables and rows for the units both
   accept. The fixture `src/test/fixtures/knowledge/workspace` carries an index
   the Python tool built, and a test compares the rows of both. The checks
@@ -74,11 +74,18 @@ that a project needs no Python tool.
 - **Asked, not done.** `src/workspaceKnowledge.ts` checks each folder at
   activation, when a folder is added and a moment after a unit changes
   (`indexState`: missing, or older than the newest file or folder under
-  `.cmsis/units`, so a deleted unit counts). A missing or stale index gets one
+  `.cmsis/kb`, so a deleted unit counts). A missing or stale index gets one
   notification that offers the build; *Not Now* and a failed build are not
   asked again until a unit changes. The findings go to the Problems view by
   unit file and line. The command **Build Workspace Knowledge Index** builds
-  on demand.
+  on demand. A build ends when the index is written: the notification of its
+  result is shown and not waited for, because VS Code settles a notification
+  only when somebody closes it (issue #163).
+- **One name, no migration.** The previews named the folder `.cmsis/units`
+  (issue #164). A workspace folder that has it and no `.cmsis/kb` is told to
+  rename it (`unitsFolderBefore`), once per window and by the command. The
+  old folder is never read and never moved; an index built from it is still
+  opened, since the index file kept its name.
 
 - **Knowledge first.** A skill is loaded because its description matches
   the task; a knowledge unit is not. So after the tool rules, the instructions

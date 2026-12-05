@@ -16,12 +16,15 @@
 
 /**
  * The knowledge index of a workspace folder, built by the extension: the
- * units in `.cmsis/units/**.md` in, `.cmsis/knowledge.db` out, the file the
- * knowledge tools already read for a workspace (`WORKSPACE_INDEX`).
+ * units in `.cmsis/kb/**.md` in, `.cmsis/knowledge.db` out, the file the
+ * knowledge tools already read for a workspace (`WORKSPACE_INDEX`). The
+ * previews (2.9.5, 2.9.6-preview1) and cmsis-knowledge 0.2.0 named the
+ * folder `.cmsis/units` (issue #164); a workspace that still has that one
+ * is told to rename it, nothing is read from it.
  *
  * It writes the format of `cmsis-knowledge build --workspace`
- * (cmsis-developer-assistant-tools, format 2, schema 1): the same tables and
- * rows for the units both builders accept;
+ * (cmsis-developer-assistant-tools 0.2.1, format 2, schema 1): the same
+ * tables and rows for the units both builders accept;
  * `src/test/knowledgeIndexer.test.ts` compares the rows with an index the
  * Python tool built. The checks follow the tool's, with two differences: a
  * `symptom_regex` must fit the reader's grammar, which is stricter than
@@ -47,10 +50,12 @@ import { compileSymptomPattern } from './symptomPattern';
 
 /** Major version of the index layout (`info.schema_version`); the reader refuses another. */
 export const INDEX_SCHEMA_VERSION = 1;
-/** Version of the unit format and the folder layout (`info.format_version`), as in cmsis-knowledge 0.2.0. */
+/** Version of the unit format (`info.format_version`), as in cmsis-knowledge 0.2.1. */
 export const INDEX_FORMAT_VERSION = 2;
 /** The units of a workspace folder, relative to it. */
-export const WORKSPACE_UNITS = path.join('.cmsis', 'units');
+export const WORKSPACE_UNITS = path.join('.cmsis', 'kb');
+/** The name of that folder in the previews and in cmsis-knowledge 0.2.0. */
+export const WORKSPACE_UNITS_BEFORE = path.join('.cmsis', 'units');
 
 const KNOWLEDGE_TYPES = ['concept', 'procedure', 'rule', 'pattern', 'troubleshooting'];
 const STATUSES = ['draft', 'reviewed'];
@@ -169,6 +174,23 @@ export function workspaceUnitsDir(folder: string): string {
     return path.join(folder, WORKSPACE_UNITS);
 }
 
+function isDirectory(dir: string): boolean {
+    try {
+        return fs.statSync(dir).isDirectory();
+    } catch {
+        return false; // not there
+    }
+}
+
+/**
+ * The units folder under the name the previews gave it, when the workspace
+ * folder has that one and not `.cmsis/kb`: the caller says to rename it.
+ */
+export function unitsFolderBefore(folder: string): string | undefined {
+    const before = path.join(folder, WORKSPACE_UNITS_BEFORE);
+    return !isDirectory(workspaceUnitsDir(folder)) && isDirectory(before) ? before : undefined;
+}
+
 /** The index file of a workspace folder. */
 export function workspaceIndexFile(folder: string): string {
     return path.join(folder, WORKSPACE_INDEX);
@@ -206,13 +228,13 @@ function mtime(file: string): number | undefined {
 
 /**
  * Whether the index of a workspace folder is older than its units: `none`
- * without a `.cmsis/units` folder. Folders count too, so a deleted or renamed
+ * without a `.cmsis/kb` folder. Folders count too, so a deleted or renamed
  * unit makes the index stale; `.cmsis` itself does not, since writing the
  * index touches it.
  */
 export function indexState(folder: string): IndexState {
     const units = workspaceUnitsDir(folder);
-    if (!fs.existsSync(units) || !fs.statSync(units).isDirectory()) {
+    if (!isDirectory(units)) {
         return { kind: 'none' };
     }
     const newest = Math.max(...entriesBelow(units).map((entry) => mtime(entry) ?? 0));
@@ -584,8 +606,9 @@ function replaceFile(from: string, to: string): void {
  */
 export function buildWorkspaceIndex(folder: string, options: BuildIndexOptions): BuildIndexResult {
     const unitsDir = workspaceUnitsDir(folder);
-    if (!fs.existsSync(unitsDir) || !fs.statSync(unitsDir).isDirectory()) {
-        throw new Error(`${unitsDir}: no units folder; a workspace keeps its units in .cmsis/units/`);
+    if (!isDirectory(unitsDir)) {
+        const renamed = unitsFolderBefore(folder) === undefined ? '' : '; this one has .cmsis/units/, the name of the folder in the previews: rename it';
+        throw new Error(`${unitsDir}: no units folder; a workspace keeps its units in .cmsis/kb/${renamed}`);
     }
     const out = workspaceIndexFile(folder);
     const report = new Report();

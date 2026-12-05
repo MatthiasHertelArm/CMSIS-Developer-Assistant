@@ -17,7 +17,7 @@
 /**
  * The extension's builder of a workspace's knowledge index: the same rows as
  * `cmsis-knowledge build --workspace` writes (the fixture's `.cmsis/knowledge.db`
- * was built by cmsis-knowledge 0.2.0), an index the reader opens unscoped,
+ * was built by cmsis-knowledge 0.2.1), an index the reader opens unscoped,
  * the state that decides whether to ask for a build, and the failures that
  * leave the old index in place.
  */
@@ -28,7 +28,9 @@ import * as os from 'os';
 import * as path from 'path';
 import { DatabaseSync } from 'node:sqlite';
 
-import { buildWorkspaceIndex, diagnosticLine, indexState, titleAliases, unitFiles, workspaceIndexFile, workspaceUnitsDir } from '../core/knowledge/indexer';
+import {
+    buildWorkspaceIndex, diagnosticLine, indexState, titleAliases, unitFiles, unitsFolderBefore, workspaceIndexFile, workspaceUnitsDir,
+} from '../core/knowledge/indexer';
 import { workspaceIndexes } from '../core/knowledge/packIndexes';
 import { searchKnowledge } from '../core/knowledge/search';
 import { KnowledgeIndex, KnowledgeSet } from '../core/knowledge/store';
@@ -38,7 +40,7 @@ const PYTHON_BUILT = path.join(FIXTURE, '.cmsis', 'knowledge.db');
 
 function copyFixture(): string {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cda-ws-knowledge-'));
-    fs.cpSync(path.join(FIXTURE, '.cmsis', 'units'), path.join(dir, '.cmsis', 'units'), { recursive: true });
+    fs.cpSync(path.join(FIXTURE, '.cmsis', 'kb'), path.join(dir, '.cmsis', 'kb'), { recursive: true });
     return dir;
 }
 
@@ -102,7 +104,7 @@ suite('Workspace knowledge indexer', () => {
     test('the same findings as cmsis-knowledge: one warning, for the unit without a licence', () => {
         const result = buildWorkspaceIndex(dir, { builderVersion: '0', write: false });
         assert.deepStrictEqual(result.diagnostics.map((item) => diagnosticLine(dir, item)),
-            [".cmsis/units/debug/ts-blinky-hardfault.md:2: warning: no 'license': name the licence of the unit's text (an SPDX identifier)"]);
+            [".cmsis/kb/debug/ts-blinky-hardfault.md:2: warning: no 'license': name the licence of the unit's text (an SPDX identifier)"]);
         assert.deepStrictEqual(result.counts, { units: 3, entities: 2, edges: 10, unresolved: 4, types: { concept: 1, procedure: 1, troubleshooting: 1 } });
         assert.strictEqual(fs.existsSync(workspaceIndexFile(dir)), false);
     });
@@ -147,19 +149,19 @@ suite('Workspace knowledge indexer', () => {
         const second = buildWorkspaceIndex(dir, { builderVersion: '0' });
         assert.strictEqual(second.written, false);
         const errors = second.diagnostics.filter((item) => item.severity === 'error').map((item) => diagnosticLine(dir, item));
-        assert.ok(errors.some((line) => line.startsWith(".cmsis/units/proc-bad.md:8: error: runs 'csolution'")), errors.join('\n'));
-        assert.ok(errors.some((line) => line.startsWith('.cmsis/units/ts-bad.md:8: error: symptom_regex is outside')), errors.join('\n'));
+        assert.ok(errors.some((line) => line.startsWith(".cmsis/kb/proc-bad.md:8: error: runs 'csolution'")), errors.join('\n'));
+        assert.ok(errors.some((line) => line.startsWith('.cmsis/kb/ts-bad.md:8: error: symptom_regex is outside')), errors.join('\n'));
         assert.ok(errors.some((line) => line.includes("id 'concept-blinky-wiring' is also the id of")), errors.join('\n'));
         assert.deepStrictEqual(fs.readFileSync(first.out), before);
-        assert.deepStrictEqual(fs.readdirSync(path.join(dir, '.cmsis')).sort(), ['knowledge.db', 'units']);
+        assert.deepStrictEqual(fs.readdirSync(path.join(dir, '.cmsis')).sort(), ['kb', 'knowledge.db']);
     });
 
     test('frontmatter faults name their line', () => {
         writeUnit(dir, 'concept-yaml.md', '---\nid: concept-yaml\ntitle: Board: pins\n---\n\nText.\n');
         writeUnit(dir, 'concept-none.md', 'No frontmatter.\n');
         const lines = buildWorkspaceIndex(dir, { builderVersion: '0', write: false }).diagnostics.map((item) => diagnosticLine(dir, item));
-        assert.ok(lines.some((line) => line.startsWith('.cmsis/units/concept-yaml.md:3: error: frontmatter is not valid YAML')), lines.join('\n'));
-        assert.ok(lines.includes(".cmsis/units/concept-none.md:1: error: no frontmatter: a unit starts with a line '---', its YAML fields, and another '---'"), lines.join('\n'));
+        assert.ok(lines.some((line) => line.startsWith('.cmsis/kb/concept-yaml.md:3: error: frontmatter is not valid YAML')), lines.join('\n'));
+        assert.ok(lines.includes(".cmsis/kb/concept-none.md:1: error: no frontmatter: a unit starts with a line '---', its YAML fields, and another '---'"), lines.join('\n'));
     });
 
     test('an Agent Skill among the units: one error for the file, not one for each field it lacks (#163)', () => {
@@ -169,7 +171,7 @@ suite('Workspace knowledge indexer', () => {
         const result = buildWorkspaceIndex(dir, { builderVersion: '0', write: false });
         const errors = result.diagnostics.filter((item) => item.severity === 'error').map((item) => diagnosticLine(dir, item));
         assert.strictEqual(errors.length, 1, errors.join('\n'));
-        assert.ok(errors[0].startsWith(".cmsis/units/sds/SKILL.md:2: error: this is an Agent Skill ('name' and 'description'), not a knowledge unit"), errors[0]);
+        assert.ok(errors[0].startsWith(".cmsis/kb/sds/SKILL.md:2: error: this is an Agent Skill ('name' and 'description'), not a knowledge unit"), errors[0]);
         assert.strictEqual(result.counts.units, 4);
     });
 
@@ -207,6 +209,27 @@ suite('Workspace knowledge indexer', () => {
         assert.deepStrictEqual(titleAliases('EventRecorderInitialize setup'), ['Event Recorder Initialize', 'set up']);
         assert.deepStrictEqual(titleAliases('ARM_USART_Send'), ['ARM USART Send']);
         assert.deepStrictEqual(titleAliases('Board set up'), ['setup']);
+    });
+
+    test('the folder name of the previews, .cmsis/units: found only without .cmsis/kb, and never read (#164)', () => {
+        const old = fs.mkdtempSync(path.join(os.tmpdir(), 'cda-ws-before-'));
+        try {
+            assert.strictEqual(unitsFolderBefore(old), undefined);
+            fs.cpSync(workspaceUnitsDir(dir), path.join(old, '.cmsis', 'units'), { recursive: true });
+            assert.strictEqual(unitsFolderBefore(old), path.join(old, '.cmsis', 'units'));
+            assert.strictEqual(indexState(old).kind, 'none');
+            assert.throws(() => buildWorkspaceIndex(old, { builderVersion: '0' }),
+                /no units folder; a workspace keeps its units in \.cmsis\/kb\/; this one has \.cmsis\/units\/, the name of the folder in the previews: rename it$/);
+            assert.strictEqual(fs.existsSync(workspaceIndexFile(old)), false);
+            fs.renameSync(path.join(old, '.cmsis', 'units'), workspaceUnitsDir(old));
+            assert.strictEqual(unitsFolderBefore(old), undefined);
+            assert.strictEqual(buildWorkspaceIndex(old, { builderVersion: '0' }).written, true);
+        } finally {
+            fs.rmSync(old, { recursive: true, force: true });
+        }
+        // Both folders: the current one counts, the old one is nobody's business.
+        fs.mkdirSync(path.join(dir, '.cmsis', 'units'));
+        assert.strictEqual(unitsFolderBefore(dir), undefined);
     });
 
     test('no units folder: nothing to build', () => {

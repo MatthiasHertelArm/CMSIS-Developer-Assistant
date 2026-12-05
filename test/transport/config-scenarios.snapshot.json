@@ -13459,19 +13459,19 @@
         },
         {
           "ev": "createFileSystemWatcher",
-          "glob": "**/.cmsis/units/**"
+          "glob": "**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
@@ -14593,19 +14593,19 @@
         },
         {
           "ev": "createFileSystemWatcher",
-          "glob": "**/.cmsis/units/**"
+          "glob": "**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
@@ -15169,19 +15169,19 @@
         },
         {
           "ev": "createFileSystemWatcher",
-          "glob": "**/.cmsis/units/**"
+          "glob": "**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
@@ -16123,19 +16123,19 @@
         },
         {
           "ev": "createFileSystemWatcher",
-          "glob": "**/.cmsis/units/**"
+          "glob": "**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
@@ -16735,19 +16735,19 @@
         },
         {
           "ev": "createFileSystemWatcher",
-          "glob": "**/.cmsis/units/**"
+          "glob": "**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
@@ -17340,19 +17340,19 @@
         },
         {
           "ev": "createFileSystemWatcher",
-          "glob": "**/.cmsis/units/**"
+          "glob": "**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
@@ -17636,23 +17636,23 @@
         },
         {
           "ev": "createFileSystemWatcher",
-          "glob": "**/.cmsis/units/**"
+          "glob": "**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidChange:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/kb/**"
         },
         {
           "ev": "subscribe",
-          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/units/**"
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/kb/**"
         },
         {
           "ev": "info",
-          "message": "CMSIS Developer Assistant: proj has knowledge units in .cmsis/units but no index. Build the index so that the knowledge tools find them?",
+          "message": "CMSIS Developer Assistant: proj has knowledge units in .cmsis/kb but no index. Build the index so that the knowledge tools find them?",
           "items": [
             "Build Index",
             "Not Now"
@@ -17682,12 +17682,12 @@
         },
         {
           "ev": "write",
-          "path": "<w>/proj/.cmsis/units/concept-a.md",
+          "path": "<w>/proj/.cmsis/kb/concept-a.md",
           "atomic": false
         },
         {
           "ev": "info",
-          "message": "CMSIS Developer Assistant: the knowledge index of proj is older than its units in .cmsis/units. Build it again?",
+          "message": "CMSIS Developer Assistant: the knowledge index of proj is older than its units in .cmsis/kb. Build it again?",
           "items": [
             "Build Index",
             "Not Now"
@@ -17704,7 +17704,7 @@
         },
         {
           "ev": "write",
-          "path": "<w>/proj/.cmsis/units/proc-bad.md",
+          "path": "<w>/proj/.cmsis/kb/proc-bad.md",
           "atomic": false
         },
         {
@@ -17714,7 +17714,7 @@
         {
           "ev": "diagnostics.set",
           "name": "cmsis-knowledge",
-          "file": "<w>/proj/.cmsis/units/proc-bad.md",
+          "file": "<w>/proj/.cmsis/kb/proc-bad.md",
           "diagnostics": [
             {
               "line": 8,
@@ -17738,11 +17738,11 @@
         },
         {
           "ev": "remove",
-          "path": "<w>/proj/.cmsis/units/proc-bad.md"
+          "path": "<w>/proj/.cmsis/kb/proc-bad.md"
         },
         {
           "ev": "remove",
-          "path": "<w>/proj/.cmsis/units/proc-bad.md"
+          "path": "<w>/proj/.cmsis/kb/proc-bad.md"
         },
         {
           "ev": "step",
@@ -17760,7 +17760,7 @@
         {
           "ev": "diagnostics.delete",
           "name": "cmsis-knowledge",
-          "file": "<w>/proj/.cmsis/units/proc-bad.md"
+          "file": "<w>/proj/.cmsis/kb/proc-bad.md"
         },
         {
           "ev": "info",
@@ -17816,12 +17816,123 @@
       },
       "globalState": {},
       "files": {
-        "proj/.cmsis/units/concept-a.md": "---\nid: concept-a\ntype: concept\ntitle: \"Unit concept-a\"\nsummary: A short summary.\nstatus: draft\nlicense: Apache-2.0\ndomain: project\n---\n\n## Text\n\nSome text.\n",
-        "proj/.cmsis/units/sub/concept-b.md": "<unchanged seed>"
+        "proj/.cmsis/kb/concept-a.md": "---\nid: concept-a\ntype: concept\ntitle: \"Unit concept-a\"\nsummary: A short summary.\nstatus: draft\nlicense: Apache-2.0\ndomain: project\n---\n\n## Text\n\nSome text.\n",
+        "proj/.cmsis/kb/sub/concept-b.md": "<unchanged seed>"
       },
       "emptyDirs": [
         "home",
         "plain"
+      ]
+    },
+    {
+      "id": "knowledge/workspace-units-folder-of-the-previews",
+      "about": "issue #164: a folder that still has .cmsis/units and no .cmsis/kb is told to rename it, once at the start and by the command; nothing is read or moved; after the rename the build is offered",
+      "events": [
+        {
+          "ev": "step",
+          "name": "start: old has .cmsis/units only"
+        },
+        {
+          "ev": "registerCommand",
+          "id": "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "subscribe",
+          "event": "workspace.onDidChangeWorkspaceFolders"
+        },
+        {
+          "ev": "createFileSystemWatcher",
+          "glob": "**/.cmsis/kb/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidCreate:**/.cmsis/kb/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidChange:**/.cmsis/kb/**"
+        },
+        {
+          "ev": "subscribe",
+          "event": "fileSystemWatcher.onDidDelete:**/.cmsis/kb/**"
+        },
+        {
+          "ev": "warning",
+          "message": "CMSIS Developer Assistant: old keeps its knowledge units in .cmsis/units, the name of the folder in the previews. This version reads them from .cmsis/kb: rename the folder, then build the index."
+        },
+        {
+          "ev": "step",
+          "name": "the folder is checked again: not told twice"
+        },
+        {
+          "ev": "step",
+          "name": "command cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
+        },
+        {
+          "ev": "warning",
+          "message": "CMSIS Developer Assistant: old keeps its knowledge units in .cmsis/units, the name of the folder in the previews. This version reads them from .cmsis/kb: rename the folder, then build the index."
+        },
+        {
+          "ev": "step",
+          "name": "the user renames the folder: the build is offered"
+        },
+        {
+          "ev": "rename",
+          "from": "<w>/old/.cmsis/units",
+          "to": "<w>/old/.cmsis/kb"
+        },
+        {
+          "ev": "info",
+          "message": "CMSIS Developer Assistant: old has knowledge units in .cmsis/kb but no index. Build the index so that the knowledge tools find them?",
+          "items": [
+            "Build Index",
+            "Not Now"
+          ],
+          "answer": "Build Index"
+        },
+        {
+          "ev": "rename",
+          "from": "<w>/old/.cmsis/.knowledge.db.tmp-<pid>",
+          "to": "<w>/old/.cmsis/knowledge.db"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/old/.cmsis/.knowledge.db.tmp-<pid>"
+        },
+        {
+          "ev": "createDiagnosticCollection",
+          "name": "cmsis-knowledge"
+        },
+        {
+          "ev": "info",
+          "message": "CMSIS Developer Assistant: built the knowledge index of old: 1 unit."
+        },
+        {
+          "ev": "diagnostics.dispose",
+          "name": "cmsis-knowledge"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/old/.cmsis/knowledge.db"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/old/.cmsis/knowledge.db"
+        }
+      ],
+      "result": {
+        "indexBeforeTheRename": false,
+        "indexAfterTheRename": true
+      },
+      "globalState": {},
+      "files": {
+        "old/.cmsis/kb/concept-a.md": "---\nid: concept-a\ntype: concept\ntitle: \"Unit concept-a\"\nsummary: A short summary.\nstatus: draft\nlicense: Apache-2.0\n---\n\n## Text\n\nSome text.\n"
+      },
+      "emptyDirs": [
+        "home"
+      ],
+      "removedSeeds": [
+        "old/.cmsis/units/concept-a.md"
       ]
     },
     {
@@ -17843,7 +17954,7 @@
         {
           "ev": "diagnostics.set",
           "name": "cmsis-knowledge",
-          "file": "<w>/proj/.cmsis/units/proc-bad.md",
+          "file": "<w>/proj/.cmsis/kb/proc-bad.md",
           "diagnostics": [
             {
               "line": 8,
@@ -17868,12 +17979,12 @@
         {
           "ev": "diagnostics.delete",
           "name": "cmsis-knowledge",
-          "file": "<w>/proj/.cmsis/units/proc-bad.md"
+          "file": "<w>/proj/.cmsis/kb/proc-bad.md"
         },
         {
           "ev": "diagnostics.set",
           "name": "cmsis-knowledge",
-          "file": "<w>/proj/.cmsis/units/proc-bad.md",
+          "file": "<w>/proj/.cmsis/kb/proc-bad.md",
           "diagnostics": [
             {
               "line": 8,
@@ -17897,7 +18008,7 @@
         },
         {
           "ev": "write",
-          "path": "<w>/proj/.cmsis/units/proc-bad.md",
+          "path": "<w>/proj/.cmsis/kb/proc-bad.md",
           "atomic": false
         },
         {
@@ -17916,7 +18027,7 @@
         {
           "ev": "diagnostics.delete",
           "name": "cmsis-knowledge",
-          "file": "<w>/proj/.cmsis/units/proc-bad.md"
+          "file": "<w>/proj/.cmsis/kb/proc-bad.md"
         },
         {
           "ev": "info",
@@ -17944,7 +18055,7 @@
       },
       "globalState": {},
       "files": {
-        "proj/.cmsis/units/proc-bad.md": "---\nid: proc-bad\ntype: concept\ntitle: \"Unit proc-bad\"\nsummary: A short summary.\nstatus: draft\nlicense: Apache-2.0\n---\n\n## Text\n\nSome text.\n"
+        "proj/.cmsis/kb/proc-bad.md": "---\nid: proc-bad\ntype: concept\ntitle: \"Unit proc-bad\"\nsummary: A short summary.\nstatus: draft\nlicense: Apache-2.0\n---\n\n## Text\n\nSome text.\n"
       },
       "emptyDirs": [
         "home"
