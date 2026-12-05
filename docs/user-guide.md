@@ -310,7 +310,7 @@ Do not call `malloc`, `calloc`, `realloc` or `free`, and do not use `new`.
 Allocate buffers statically, or take them from an RTOS memory pool.
 ```
 
-And this is a complete troubleshooting unit, which an agent finds by the message it explains, in projects for one board:
+And this is a complete troubleshooting unit, which a search with the message it explains lists first, in projects for one board:
 
 ```markdown
 ---
@@ -323,6 +323,7 @@ license: Apache-2.0
 domain: board
 symptoms:
   - "I2C bus timeout"
+symptom_regex: "I2C bus timeout"
 applies_to:
   board: [MyVendor::SensorBoard]
 ---
@@ -357,14 +358,14 @@ These are optional:
 | `license` | The SPDX identifier of the licence of the unit's text. A unit without it gets a warning. |
 | `domain` | A topic of your choice, such as `board`, `debug` or `project`; `knowledge_search` filters by it. |
 | `applies_to` | Where the unit holds; see below. Without it the unit is offered to every project. |
-| `symptoms` | The messages a troubleshooting unit explains, verbatim, as a list. A search with the exact message finds the unit first. |
-| `symptom_regex` | A pattern that finds the message in tool output, matched without case: plain characters, classes, groups, alternatives, `?`, `*`, `+` and bounded `{n,m}`, `^`, `$` and `\b`; no back-references, look-arounds or inline flags. |
+| `symptoms` | The messages a troubleshooting unit explains, verbatim, as a list. A search finds the unit by the words of a message. |
+| `symptom_regex` | A pattern that finds the message in tool output, matched without case: plain characters, classes, groups, alternatives, `?`, `*`, `+` and bounded `{n,m}`, `^`, `$` and `\b`; no back-references, look-arounds or inline flags. Put `\` before a sign of the message that the pattern would read as one of these, and write the value in single quotes, where `\` stands for itself: `'timeout \(addr 0x[0-9a-f]+\)'`. A search whose text has a line that the pattern matches lists the unit before all that the words alone find, marked `exact symptom`. |
 | `triggers` | Phrases of a task the unit is for, as a list; searched like the title. |
 | `requires`, `refines`, `conflicts_with`, `supersedes`, `constrains`, `produces`, `consumes`, `references` | Lists of unit ids: of your units, or of any index the extension reads. `knowledge_expand` follows them. A unit that `refines` another takes its place where both apply. An id that no index has gets a warning. |
 | `runs` | The tools a procedure tells the agent to run, as tool ids: `tool:cmsis_action`, `tool:csolution`. |
 | Any other field | Kept and shown with the unit: `source`, `severity`, `preconditions`. |
 
-A unit without a text, or with a placeholder for it (`_to be written_`), goes into the index and is left out of search, with a warning. A troubleshooting unit has the sections `## Symptom`, `## Cause` and `## Fix`: with an empty `## Cause` it is left out of search too, and without `symptoms` or `symptom_regex` no message finds it.
+A unit without a text, or with a placeholder for it (`_to be written_`), goes into the index and is left out of search, with a warning. A troubleshooting unit has the sections `## Symptom`, `## Cause` and `## Fix`: with an empty `## Cause` it is left out of search too, and without `symptoms` or `symptom_regex` no message finds it. Give every message a `symptom_regex`: the list `symptoms` alone finds the unit, but does not put it first.
 
 ### `applies_to`
 
