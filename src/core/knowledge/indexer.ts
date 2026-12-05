@@ -36,8 +36,10 @@
  *
  * The new index is written to a temporary file next to the old one and moved
  * over it, so a reader never sees half an index; an index with errors is not
- * written. `indexState` says whether the index is older than its units. No
- * `vscode` import.
+ * written. Where the old file cannot be replaced, because another process has
+ * it open (Windows, a second VS Code window), the rows are written into it
+ * in one transaction instead (`rewriteIndex`). `indexState` says whether the
+ * index is older than its units. No `vscode` import.
  */
 
 import * as fs from 'fs';
@@ -121,12 +123,20 @@ export interface BuildIndexOptions {
     write?: boolean;
     /** Called before the new file replaces the old one: close every handle on it (Windows refuses the rename otherwise). */
     beforeReplace?: () => void;
+    /**
+     * How the new file takes the place of the old one: a rename, unless a
+     * test passes a function that fails as Windows does while another
+     * process has the index open.
+     */
+    replace?: (from: string, to: string) => void;
 }
 
 export interface BuildIndexResult {
     /** The index file, whether written or not. */
     out: string;
     written: boolean;
+    /** The rows went into the old file, which another process held open, instead of a new file in its place. */
+    rewritten?: boolean;
     diagnostics: IndexDiagnostic[];
     counts: { units: number; entities: number; edges: number; unresolved: number; types: Record<string, number> };
 }
@@ -583,15 +593,24 @@ export function titleAliases(title: string): string[] {
     return out;
 }
 
-/** Rename, retried briefly: on Windows a reader that has just let go of the file may still hold it for a moment. */
+/** Whether a rename failed the way it does on Windows while a process has the target open. */
+function heldOpen(caught: unknown): boolean {
+    const code = (caught as NodeJS.ErrnoException | undefined)?.code;
+    return code === 'EPERM' || code === 'EBUSY' || code === 'EACCES';
+}
+
+/**
+ * Rename, retried briefly (0.35 s in all): on Windows a reader that has just
+ * let go of the file may still hold it for a moment. A file that stays held
+ * is another process's, and the caller writes into it instead.
+ */
 function replaceFile(from: string, to: string): void {
     for (let attempt = 0; ; attempt++) {
         try {
             fs.renameSync(from, to);
             return;
         } catch (caught) {
-            const code = (caught as NodeJS.ErrnoException).code;
-            if (attempt >= 6 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) {
+            if (attempt >= 3 || !heldOpen(caught)) {
                 throw caught;
             }
             Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50 * 2 ** attempt);
@@ -738,7 +757,20 @@ export function buildWorkspaceIndex(folder: string, options: BuildIndexOptions):
     try {
         writeIndex(temp, rows, info);
         options.beforeReplace?.();
-        replaceFile(temp, out);
+        try {
+            (options.replace ?? replaceFile)(temp, out);
+        } catch (caught) {
+            if (!heldOpen(caught) || !fs.existsSync(out)) {
+                throw caught;
+            }
+            // Another window reads this index and Windows forbids the rename: the rows go into the file as it stands.
+            try {
+                rewriteIndex(out, rows, info);
+            } catch (inner) {
+                throw new Error(`${out} is open in another program and could not be written in place: ${inner instanceof Error ? inner.message : String(inner)}`);
+            }
+            result.rewritten = true;
+        }
     } finally {
         fs.rmSync(temp, { force: true });
     }
@@ -746,16 +778,67 @@ export function buildWorkspaceIndex(folder: string, options: BuildIndexOptions):
     return result;
 }
 
-function writeIndex(
-    file: string,
-    rows: { entities: string[]; units: Unit[]; edges: Array<{ src: string; rel: string; dst: string; qual: string | null }>; unresolved: Array<[string, string, string]> },
-    info: Record<string, string>,
-): void {
+/** What an index holds, in the order it is written. */
+interface IndexRows {
+    entities: string[];
+    units: Unit[];
+    edges: Array<{ src: string; rel: string; dst: string; qual: string | null }>;
+    unresolved: Array<[string, string, string]>;
+}
+
+/** A new index file. */
+function writeIndex(file: string, rows: IndexRows, info: Record<string, string>): void {
     const { DatabaseSync: Database } = sqlite();
     const db = new Database(file);
     try {
         db.exec(DDL);
         db.exec('BEGIN');
+        insertRows(db, rows, info);
+        db.exec('COMMIT');
+        db.exec('VACUUM');
+    } finally {
+        db.close();
+    }
+}
+
+/**
+ * The rows into an index file that exists and that another process has
+ * open: the old tables go and the new ones come in one transaction, so a
+ * reader sees the old index or the new one, never a part. The reader of
+ * another window opens the file again at its next call, since size and time
+ * changed. The file is not compacted: that needs it alone.
+ */
+function rewriteIndex(file: string, rows: IndexRows, info: Record<string, string>): void {
+    const { DatabaseSync: Database } = sqlite();
+    const db = new Database(file);
+    try {
+        // A reader in the middle of a statement holds the file for milliseconds; wait for it instead of failing.
+        db.exec('PRAGMA busy_timeout = 5000');
+        db.exec('BEGIN IMMEDIATE');
+        try {
+            // The tables of the DDL; the full-text table takes its shadow tables with it, and a table its indexes.
+            for (const table of ['nodes_fts', 'nodes', 'edges', 'unresolved', 'info']) {
+                db.exec(`DROP TABLE IF EXISTS ${table}`);
+            }
+            db.exec(DDL);
+            insertRows(db, rows, info);
+            db.exec('COMMIT');
+        } catch (caught) {
+            try {
+                db.exec('ROLLBACK');
+            } catch {
+                // SQLite has already ended the transaction; the failure that did it is the one to report.
+            }
+            throw caught;
+        }
+    } finally {
+        db.close();
+    }
+}
+
+/** Every row of an index, inside the caller's transaction. */
+function insertRows(db: DatabaseSync, rows: IndexRows, info: Record<string, string>): void {
+    {
         const node = db.prepare('INSERT INTO nodes VALUES(?,?,?,?,?,?,?,?)');
         for (const tool of rows.entities) {
             node.run(tool, 'entity', 'tool', null, tool.slice('tool:'.length), null, null, '{}');
@@ -792,10 +875,6 @@ function writeIndex(
         for (const key of Object.keys(info).sort(compare)) {
             infoRow.run(key, info[key]);
         }
-        db.exec('COMMIT');
-        db.exec('VACUUM');
-    } finally {
-        db.close();
     }
 }
 

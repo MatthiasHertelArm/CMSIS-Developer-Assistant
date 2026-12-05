@@ -234,7 +234,8 @@ export class WorkspaceKnowledge implements vscode.Disposable {
             const warnings = result.diagnostics.filter((item) => item.severity === 'warning').length;
             const types = Object.entries(result.counts.types).map(([type, count]) => `${type} ${count}`).join(', ') || 'none';
             const findings = `${errors} error${errors === 1 ? '' : 's'}, ${warnings} warning${warnings === 1 ? '' : 's'}`;
-            logger.info(`knowledge: ${folder.name}: ${result.counts.units} units (${types}); ${findings}${result.written ? `; wrote ${result.out}` : '; no index written'}`);
+            const wrote = result.rewritten ? `; wrote into ${result.out}, which another program has open` : `; wrote ${result.out}`;
+            logger.info(`knowledge: ${folder.name}: ${result.counts.units} units (${types}); ${findings}${result.written ? wrote : '; no index written'}`);
             if (result.written) {
                 this.asked.delete(root);
                 outcome = {

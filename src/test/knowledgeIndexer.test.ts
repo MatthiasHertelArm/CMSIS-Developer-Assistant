@@ -156,6 +156,81 @@ suite('Workspace knowledge indexer', () => {
         assert.deepStrictEqual(fs.readdirSync(path.join(dir, '.cmsis')).sort(), ['kb', 'knowledge.db']);
     });
 
+    test('an index another window has open, where Windows refuses the rename: the rows go into the file as it stands', () => {
+        const first = buildWorkspaceIndex(dir, { builderVersion: '0' });
+        // The reader of a second window: open before the build and through it.
+        const reader = new KnowledgeIndex(first.out);
+        try {
+            assert.strictEqual(reader.has('concept-extra'), false);
+            writeUnit(dir, 'concept-extra.md', unit('concept-extra', '', '## Text\n\nThe quokka clock is the one to start first.'));
+            const renames: string[] = [];
+            const second = buildWorkspaceIndex(dir, {
+                builderVersion: '0',
+                replace: (from, to) => {
+                    renames.push(`${path.basename(from).replace(/\d+$/, 'N')} -> ${path.basename(to)}`);
+                    throw Object.assign(new Error(`EPERM: operation not permitted, rename '${from}' -> '${to}'`), { code: 'EPERM' });
+                },
+            });
+            assert.deepStrictEqual(renames, ['.knowledge.db.tmp-N -> knowledge.db']);
+            assert.deepStrictEqual([second.written, second.rewritten], [true, true]);
+            assert.deepStrictEqual(fs.readdirSync(path.join(dir, '.cmsis')).sort(), ['kb', 'knowledge.db']);
+
+            // The same index as one written to a new file.
+            const other = copyFixture();
+            try {
+                writeUnit(other, 'concept-extra.md', unit('concept-extra', '', '## Text\n\nThe quokka clock is the one to start first.'));
+                const fresh = buildWorkspaceIndex(other, { builderVersion: '0' });
+                assert.strictEqual(fresh.rewritten, undefined);
+                assert.deepStrictEqual(contents(second.out), contents(fresh.out));
+            } finally {
+                fs.rmSync(other, { recursive: true, force: true });
+            }
+
+            // The reader that stayed open answers from the new rows, full text included.
+            assert.strictEqual(reader.has('concept-extra'), true);
+            assert.strictEqual(reader.unitCount(), 4);
+            const set = new KnowledgeSet(workspaceIndexes([dir]));
+            try {
+                assert.strictEqual(searchKnowledge(set, 'quokka clock').results[0]?.id, 'concept-extra');
+            } finally {
+                set.close();
+            }
+
+            // A second rewrite, with a unit gone: nothing of the index before it is left.
+            fs.rmSync(path.join(workspaceUnitsDir(dir), 'concept-extra.md'));
+            const third = buildWorkspaceIndex(dir, {
+                builderVersion: '0',
+                replace: () => {
+                    throw Object.assign(new Error('EBUSY: resource busy or locked, rename'), { code: 'EBUSY' });
+                },
+            });
+            assert.strictEqual(third.rewritten, true);
+            assert.strictEqual(reader.has('concept-extra'), false);
+            assert.deepStrictEqual(contents(third.out), contents(PYTHON_BUILT));
+        } finally {
+            reader.close();
+        }
+    });
+
+    test('a rename that fails for another reason, or with no index to write into, is reported and leaves no file behind', () => {
+        const full = (): never => {
+            throw Object.assign(new Error('ENOSPC: no space left on device, rename'), { code: 'ENOSPC' });
+        };
+        const held = (): never => {
+            throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+        };
+        // No index yet: nothing another program could hold, so the failure is the rename's.
+        assert.throws(() => buildWorkspaceIndex(dir, { builderVersion: '0', replace: held }), /EPERM/);
+        assert.deepStrictEqual(fs.readdirSync(path.join(dir, '.cmsis')), ['kb']);
+
+        const first = buildWorkspaceIndex(dir, { builderVersion: '0' });
+        const before = fs.readFileSync(first.out);
+        writeUnit(dir, 'concept-extra.md', unit('concept-extra'));
+        assert.throws(() => buildWorkspaceIndex(dir, { builderVersion: '0', replace: full }), /ENOSPC/);
+        assert.deepStrictEqual(fs.readFileSync(first.out), before);
+        assert.deepStrictEqual(fs.readdirSync(path.join(dir, '.cmsis')).sort(), ['kb', 'knowledge.db']);
+    });
+
     test('frontmatter faults name their line', () => {
         writeUnit(dir, 'concept-yaml.md', '---\nid: concept-yaml\ntitle: Board: pins\n---\n\nText.\n');
         writeUnit(dir, 'concept-none.md', 'No frontmatter.\n');

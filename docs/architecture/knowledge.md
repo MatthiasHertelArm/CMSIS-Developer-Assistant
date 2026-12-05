@@ -69,8 +69,12 @@ that a project needs no Python tool.
   with `compileSymptomPattern`, the grammar the reader matches with.
 - **Never half an index.** The new file is written next to the old one and
   renamed over it; the window's open index set is closed first, since
-  Windows refuses to replace an open file. An index with errors is not
-  written, and the old one stays.
+  Windows refuses to replace an open file. Another window's reader cannot be
+  closed from here: when the rename stays refused, the rows go into the old
+  file in one transaction (`rewriteIndex`), which a reader sees whole or not
+  at all, and the other window opens the file again at its next call, since
+  its size or time changed. An index with errors is not written, and the old
+  one stays.
 - **Asked, not done.** `src/workspaceKnowledge.ts` checks each folder at
   activation, when a folder is added and a moment after a unit changes
   (`indexState`: missing, or older than the newest file or folder under
