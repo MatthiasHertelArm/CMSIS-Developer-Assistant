@@ -29,7 +29,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { componentsOf, packsOf } from '../core/knowledge/projectFacts';
 import { appliesIn, contextEntities, inScope, isIncomplete, knownMessages, messageLines, ProjectFacts, searchKnowledge, sectionOf, unitsNamed } from '../core/knowledge/search';
 import { detailOf, graphAround, overviewOf, renderMarkdown, TYPE_ORDER, unitRows } from '../core/knowledge/browse';
-import { discoverIndexes, installedPackIndexes, localRepositoryIndexes, workspaceIndexes } from '../core/knowledge/packIndexes';
+import { discoverIndexes, installedPackIndexes, localRepositoryIndexes, userIndexes, workspaceIndexes } from '../core/knowledge/packIndexes';
 import { interleaveByRank, KnowledgeIndex, KnowledgeSet, packScopeOf, READ_RELATIONS, readRank, safeSymptomPattern } from '../core/knowledge/store';
 import { isKnowledgeOp, isKnownOp, isPackDocsDocOp, isPackDocsOp, KNOWLEDGE_OPS } from '../core/opTable';
 import { composeInstructions } from '../core/serverInstructions';
@@ -836,6 +836,7 @@ suite('knowledge tools', () => {
             assert.strictEqual(packScopeOf('base', {}), undefined);
             assert.strictEqual(packScopeOf('workspace', {}), undefined);
             assert.strictEqual(packScopeOf('workspace:my-project', {}), undefined);
+            assert.strictEqual(packScopeOf('user', { scope: 'workspace' }), undefined);
         });
 
         test('symptom patterns outside the bounded grammar are refused and counted; matching uses no backtracking', () => {
@@ -996,6 +997,54 @@ suite('knowledge tools', () => {
             assert.match(text, /Indexes: base and V::P@2\.0\.0 \(2 units; its pack is not in the project\), workspace \(2 units\)\./);
             assert.match(textOf(await live.handleKnowledgeGet({ id: 'ts-pack-boot' })), /^ts-pack-boot · troubleshooting · draft · error-catalog · from V::P@2\.0\.0\n/);
             live.dispose();
+        });
+
+        test('the user\'s own index, .cmsis/knowledge.db of the home folder: read after the packs and before the workspace, whatever the workspace', async () => {
+            const home = path.join(dir, 'home');
+            fs.mkdirSync(path.join(home, '.cmsis', 'kb'), { recursive: true });
+            assert.deepStrictEqual(userIndexes(home), [], 'units without an index are not read');
+            assert.deepStrictEqual(userIndexes(undefined), []);
+            assert.deepStrictEqual(userIndexes(''), []);
+            const userFile = path.join(home, '.cmsis', 'knowledge.db');
+            writePackIndex(userFile);
+            assert.deepStrictEqual(userIndexes(home), [{ label: 'user', file: userFile }]);
+            assert.deepStrictEqual(discoverIndexes(root, [path.join(dir, 'ws')], [], home).map((f) => f.label),
+                ['MyVendor::MYCHIP_DFP@1.2.0', 'Local::Knowledge@0.1.0 (local)', 'user', 'workspace']);
+            assert.deepStrictEqual(discoverIndexes(root, [], [], undefined).map((f) => f.label), ['MyVendor::MYCHIP_DFP@1.2.0', 'Local::Knowledge@0.1.0 (local)']);
+            // The home folder opened as a workspace folder: one index, the user's.
+            assert.deepStrictEqual(discoverIndexes(undefined, [home, path.join(dir, 'ws')], [], home).map((f) => f.label), ['user', 'workspace:ws']);
+
+            const own = path.join(dir, 'user-root');
+            fs.mkdirSync(own, { recursive: true });
+            const hostWith = (userFolder: (() => string | undefined) | undefined, folders: string[]): KnowledgeHandler => new KnowledgeHandler({
+                indexPath: () => file, includeIncomplete: () => false, packRoot: async () => own,
+                workspaceFolders: () => folders, projectFacts: async () => ({ note: 'no folder is open' }), log: silentLog,
+                ...(userFolder ? { userFolder } : {}),
+            }, { timeoutMs: 5_000 });
+            // No folder open: the user's units are there all the same.
+            let live = hostWith(() => home, []);
+            let text = textOf(await live.handleKnowledgeSearch({ query: 'image not signed' }));
+            assert.match(text, /Indexes: base and user \(2 units\)\./);
+            assert.match(text, /1\. ts-pack-boot · troubleshooting · draft · exact symptom · from user/);
+            live.dispose();
+            // With a workspace: the user's first, so its unit answers for an id both have.
+            live = hostWith(() => home, [path.join(dir, 'ws')]);
+            text = textOf(await live.handleKnowledgeSearch({ query: 'image not signed' }));
+            assert.match(text, /Indexes: base and user \(2 units\), workspace \(2 units\)\./);
+            assert.match(textOf(await live.handleKnowledgeGet({ id: 'ts-pack-boot' })), / · from user\n/);
+            // A workspace's index is built against the user's; the user's own against the base and the packs only.
+            assert.deepStrictEqual(await live.knownIndexFiles(), [file, userFile]);
+            assert.deepStrictEqual(await live.knownIndexFiles(false), [file]);
+            live.dispose();
+            // A host that names no home folder, or fails to: no such index, and no failure.
+            for (const none of [undefined, (): undefined => undefined, (): string => {
+                throw new Error('no home');
+            }]) {
+                live = hostWith(none, [path.join(dir, 'ws')]);
+                assert.match(textOf(await live.handleKnowledgeSearch({ query: 'image not signed' })), /Indexes: base and workspace \(2 units\)\./);
+                assert.deepStrictEqual(await live.knownIndexFiles(), [file]);
+                live.dispose();
+            }
         });
 
         test('the index of the active target\'s pack in a folder outside the pack root is read, labelled like a local pack', async () => {

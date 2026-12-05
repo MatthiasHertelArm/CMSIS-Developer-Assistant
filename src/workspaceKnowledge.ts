@@ -26,15 +26,23 @@
  * is open count as answered by it. The findings of a build go to the
  * Problems view and the output channel, every time a build runs.
  *
+ * The user's own units, `.cmsis/kb/` of the home folder, are built the same
+ * way into `~/.cmsis/knowledge.db`, the index every window reads whatever
+ * its workspace: the command *Build User Knowledge Index* does it.
+ *
  * A folder that has `.cmsis/units/`, the name of the previews, and no
  * `.cmsis/kb/` is told to rename it: once per window at the check, and by
  * the command. Nothing is read from the old folder and nothing is moved.
  */
 
 import * as vscode from 'vscode';
+import * as fs from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 
-import { buildWorkspaceIndex, diagnosticLine, indexState, unitsFolderBefore, WORKSPACE_UNITS, WORKSPACE_UNITS_BEFORE } from './core/knowledge/indexer';
+import {
+    buildWorkspaceIndex, diagnosticLine, indexState, unitsFolderBefore, workspaceUnitsDir, WORKSPACE_UNITS, WORKSPACE_UNITS_BEFORE,
+} from './core/knowledge/indexer';
 import { logger } from './utils/logger';
 
 import type { IndexDiagnostic, IndexState } from './core/knowledge/indexer';
@@ -42,19 +50,39 @@ import type { KnowledgeHandler } from './knowledgeHandler';
 
 const PRODUCT = 'CMSIS Developer Assistant';
 const COMMAND = 'cmsis-developer-assistant.buildWorkspaceKnowledgeIndex';
+const USER_COMMAND = 'cmsis-developer-assistant.buildUserKnowledgeIndex';
 const BUILD = 'Build Index';
 const NOT_NOW = 'Not Now';
 const SHOW_PROBLEMS = 'Show Problems';
 /** Wait this long after the last change of a unit before checking: an editor saves several files at once. */
 const SETTLE_MS = 1500;
 
+/** A folder whose knowledge units this window builds into an index. */
+interface KnowledgeFolder {
+    /** The folder that holds `.cmsis`: a workspace folder, or the user's home folder. */
+    root: string;
+    /** The name of the workspace folder; for the home folder a name for the log. */
+    name: string;
+    /** The user's own units: their index is read in every window, whatever its workspace. */
+    user: boolean;
+}
+
+/** The index of a folder as a message names it. */
+function indexName(folder: KnowledgeFolder): string {
+    return folder.user ? `the index of your knowledge units in ${workspaceUnitsDir(folder.root)}` : `the knowledge index of ${folder.name}`;
+}
+
 /** The question a state asks; undefined when there is nothing to ask. */
-function question(name: string, state: IndexState): string | undefined {
+function question(folder: KnowledgeFolder, state: IndexState): string | undefined {
     if (state.kind === 'missing') {
-        return `${PRODUCT}: ${name} has knowledge units in ${WORKSPACE_UNITS} but no index. Build the index so that the knowledge tools find them?`;
+        return folder.user
+            ? `${PRODUCT}: your knowledge units in ${workspaceUnitsDir(folder.root)} have no index. Build the index so that the knowledge tools find them in every workspace?`
+            : `${PRODUCT}: ${folder.name} has knowledge units in ${WORKSPACE_UNITS} but no index. Build the index so that the knowledge tools find them?`;
     }
     if (state.kind === 'stale') {
-        return `${PRODUCT}: the knowledge index of ${name} is older than its units in ${WORKSPACE_UNITS}. Build it again?`;
+        return folder.user
+            ? `${PRODUCT}: the index of your knowledge units is older than the units in ${workspaceUnitsDir(folder.root)}. Build it again?`
+            : `${PRODUCT}: the knowledge index of ${folder.name} is older than its units in ${WORKSPACE_UNITS}. Build it again?`;
     }
     return undefined;
 }
@@ -70,7 +98,19 @@ function stateKey(state: IndexState): string {
     return state.kind === 'none' ? 'none' : `${state.kind}|${state.newest}`;
 }
 
-/** Watches the workspace folders' knowledge units and builds their indexes. */
+/** Whether two paths name one folder, through whatever links. */
+function sameFolder(one: string, other: string): boolean {
+    const real = (dir: string): string => {
+        try {
+            return fs.realpathSync(dir);
+        } catch {
+            return path.resolve(dir);
+        }
+    };
+    return real(one) === real(other);
+}
+
+/** Watches the workspace folders' knowledge units and builds their indexes, and the index of the user's own units. */
 export class WorkspaceKnowledge implements vscode.Disposable {
     private readonly disposables: vscode.Disposable[] = [];
     /** Made at the first build: activation under a minimal stub creates nothing it does not use. */
@@ -84,26 +124,34 @@ export class WorkspaceKnowledge implements vscode.Disposable {
     /** The folders told to rename `.cmsis/units`. */
     private readonly told = new Set<string>();
 
+    /**
+     * @param home The user's home folder, whose `.cmsis/kb` holds the user's
+     * own units; undefined leaves them alone.
+     */
     constructor(
         private readonly knowledge: KnowledgeHandler | undefined,
         private readonly version: string,
         private readonly settleMs: number = SETTLE_MS,
+        private readonly home: string | undefined = os.homedir(),
     ) { }
 
     /**
-     * Register the command; with `ask`, also the watchers, and check every
+     * Register the commands; with `ask`, also the watchers, and check every
      * open folder (not under the extension test runner, where no
      * notification may wait for an answer).
      */
     public start(context: vscode.ExtensionContext, ask: boolean): void {
         context.subscriptions.push(this);
-        this.disposables.push(vscode.commands.registerCommand(COMMAND, () => this.buildPicked()));
+        this.disposables.push(
+            vscode.commands.registerCommand(COMMAND, () => this.buildPicked()),
+            vscode.commands.registerCommand(USER_COMMAND, () => this.buildUser()),
+        );
         if (!ask) {
             return;
         }
         this.disposables.push(
             vscode.workspace.onDidChangeWorkspaceFolders((change) => {
-                change.added.forEach((folder) => this.schedule(folder));
+                change.added.forEach((folder) => this.scheduleWorkspaceFolder(folder));
                 change.removed.forEach((folder) => this.asked.delete(folder.uri.fsPath));
             }),
         );
@@ -111,14 +159,14 @@ export class WorkspaceKnowledge implements vscode.Disposable {
         const changed = (uri: vscode.Uri): void => {
             const folder = vscode.workspace.getWorkspaceFolder(uri);
             if (folder !== undefined) {
-                this.schedule(folder);
+                this.scheduleWorkspaceFolder(folder);
             }
         };
         watcher.onDidCreate(changed);
         watcher.onDidChange(changed);
         watcher.onDidDelete(changed);
         this.disposables.push(watcher);
-        (vscode.workspace.workspaceFolders ?? []).forEach((folder) => this.schedule(folder, 0));
+        (vscode.workspace.workspaceFolders ?? []).forEach((folder) => this.scheduleWorkspaceFolder(folder, 0));
     }
 
     public dispose(): void {
@@ -128,8 +176,29 @@ export class WorkspaceKnowledge implements vscode.Disposable {
         this.problems?.dispose();
     }
 
-    private schedule(folder: vscode.WorkspaceFolder, delay: number = this.settleMs): void {
-        const key = folder.uri.fsPath;
+    /** The user's home folder as a folder with units; undefined without one. */
+    private userFolder(): KnowledgeFolder | undefined {
+        return this.home ? { root: this.home, name: 'the user', user: true } : undefined;
+    }
+
+    /** A workspace folder on disk as a folder with units; the home folder opened as a workspace folder is the user's. */
+    private folderOf(folder: vscode.WorkspaceFolder): KnowledgeFolder | undefined {
+        if (folder.uri.scheme !== 'file') {
+            return undefined;
+        }
+        const user = this.userFolder();
+        return user !== undefined && sameFolder(folder.uri.fsPath, user.root) ? user : { root: folder.uri.fsPath, name: folder.name, user: false };
+    }
+
+    private scheduleWorkspaceFolder(workspaceFolder: vscode.WorkspaceFolder, delay: number = this.settleMs): void {
+        const folder = this.folderOf(workspaceFolder);
+        if (folder !== undefined) {
+            this.schedule(folder, delay);
+        }
+    }
+
+    private schedule(folder: KnowledgeFolder, delay: number = this.settleMs): void {
+        const key = folder.root;
         clearTimeout(this.timers.get(key));
         this.timers.set(key, setTimeout(() => {
             this.timers.delete(key);
@@ -138,9 +207,9 @@ export class WorkspaceKnowledge implements vscode.Disposable {
     }
 
     /** Ask once per folder and state whether to build a missing or stale index. */
-    private async check(folder: vscode.WorkspaceFolder): Promise<void> {
-        const key = folder.uri.fsPath;
-        if (folder.uri.scheme !== 'file' || this.building.has(key) || this.open.has(key)) {
+    private async check(folder: KnowledgeFolder): Promise<void> {
+        const key = folder.root;
+        if (this.building.has(key) || this.open.has(key)) {
             return;
         }
         let state: IndexState;
@@ -152,14 +221,14 @@ export class WorkspaceKnowledge implements vscode.Disposable {
         }
         if (state.kind === 'none') {
             // Told once: an index built from the old folder is still read, but it cannot be built again.
-            if (!this.told.has(key) && unitsFolderBefore(key) !== undefined) {
+            if (!folder.user && !this.told.has(key) && unitsFolderBefore(key) !== undefined) {
                 this.told.add(key);
                 logger.info(`knowledge: ${folder.name} has ${WORKSPACE_UNITS_BEFORE} and no ${WORKSPACE_UNITS}; saying to rename the folder`);
                 void vscode.window.showWarningMessage(renameText(folder.name));
             }
             return;
         }
-        const text = question(folder.name, state);
+        const text = question(folder, state);
         if (text === undefined || this.asked.get(key) === stateKey(state)) {
             return;
         }
@@ -180,13 +249,24 @@ export class WorkspaceKnowledge implements vscode.Disposable {
         }
     }
 
+    /** The workspace folders on disk, each once. */
+    private workspaceFolders(): KnowledgeFolder[] {
+        const folders: KnowledgeFolder[] = [];
+        for (const each of vscode.workspace.workspaceFolders ?? []) {
+            const folder = this.folderOf(each);
+            if (folder !== undefined && !folders.some((have) => have.root === folder.root)) {
+                folders.push(folder);
+            }
+        }
+        return folders;
+    }
+
     /** The command: the folder with units, or the one the user picks. */
     private async buildPicked(): Promise<void> {
-        const folders = (vscode.workspace.workspaceFolders ?? [])
-            .filter((folder) => folder.uri.scheme === 'file' && indexState(folder.uri.fsPath).kind !== 'none');
+        const all = this.workspaceFolders();
+        const folders = all.filter((folder) => indexState(folder.root).kind !== 'none');
         if (folders.length === 0) {
-            const before = (vscode.workspace.workspaceFolders ?? [])
-                .filter((folder) => folder.uri.scheme === 'file' && unitsFolderBefore(folder.uri.fsPath) !== undefined);
+            const before = all.filter((folder) => !folder.user && unitsFolderBefore(folder.root) !== undefined);
             if (before.length > 0) {
                 before.forEach((folder) => void vscode.window.showWarningMessage(renameText(folder.name)));
                 return;
@@ -195,11 +275,26 @@ export class WorkspaceKnowledge implements vscode.Disposable {
             return;
         }
         const folder = folders.length === 1 ? folders[0]
-            : (await vscode.window.showQuickPick(folders.map((each) => ({ label: each.name, description: each.uri.fsPath, folder: each })),
+            : (await vscode.window.showQuickPick(folders.map((each) => ({ label: each.user ? 'Your own units' : each.name, description: each.root, folder: each })),
                 { title: 'Build Workspace Knowledge Index' }))?.folder;
         if (folder !== undefined) {
             await this.build(folder);
         }
+    }
+
+    /** The command for the user's own units, whatever the workspace. */
+    private async buildUser(): Promise<void> {
+        const folder = this.userFolder();
+        if (folder === undefined) {
+            void vscode.window.showWarningMessage(`${PRODUCT}: this system names no home folder, so there is no place for your own knowledge units.`);
+            return;
+        }
+        if (indexState(folder.root).kind === 'none') {
+            void vscode.window.showInformationMessage(`${PRODUCT}: there are no knowledge units in ${workspaceUnitsDir(folder.root)}. `
+                + 'Put your own units there as Markdown files, one per unit, and run the command again: the knowledge tools then find them in every workspace.');
+            return;
+        }
+        await this.build(folder);
     }
 
     /**
@@ -211,17 +306,18 @@ export class WorkspaceKnowledge implements vscode.Disposable {
      * the folder marked as building, so every later run of the command did
      * nothing until the window was reloaded (issue #163).
      */
-    private async build(folder: vscode.WorkspaceFolder): Promise<void> {
-        const root = folder.uri.fsPath;
+    private async build(folder: KnowledgeFolder): Promise<void> {
+        const root = folder.root;
         if (this.building.has(root)) {
             return;
         }
         this.building.add(root);
         let outcome: { text: string; failed: boolean; problems: boolean };
         try {
-            const known = (await this.knowledge?.knownIndexFiles()) ?? [];
+            // A workspace's units may name the user's; the user's own are built without knowing any workspace.
+            const known = (await this.knowledge?.knownIndexFiles(!folder.user)) ?? [];
             const result = await vscode.window.withProgress(
-                { location: vscode.ProgressLocation.Notification, title: `${PRODUCT}: building the knowledge index of ${folder.name}` },
+                { location: vscode.ProgressLocation.Notification, title: `${PRODUCT}: building ${indexName(folder)}` },
                 async () => buildWorkspaceIndex(root, {
                     known,
                     builderVersion: this.version,
@@ -239,21 +335,22 @@ export class WorkspaceKnowledge implements vscode.Disposable {
             if (result.written) {
                 this.asked.delete(root);
                 outcome = {
-                    text: `${PRODUCT}: built the knowledge index of ${folder.name}: ${result.counts.units} unit${result.counts.units === 1 ? '' : 's'}${warnings > 0 ? `, ${warnings} warning${warnings === 1 ? '' : 's'}` : ''}.`,
+                    text: `${PRODUCT}: built ${indexName(folder)}: ${result.counts.units} unit${result.counts.units === 1 ? '' : 's'}${warnings > 0 ? `, ${warnings} warning${warnings === 1 ? '' : 's'}` : ''}.`,
                     failed: false, problems: warnings > 0,
                 };
             } else {
                 // Not asked again until a unit changes: the state key stays.
                 this.asked.set(root, stateKey(indexState(root)));
+                const units = folder.user ? `your knowledge units in ${workspaceUnitsDir(root)}` : `the knowledge units of ${folder.name}`;
                 outcome = {
-                    text: `${PRODUCT}: the knowledge units of ${folder.name} have ${findings}; no index was written. Fix the errors and build again.`,
+                    text: `${PRODUCT}: ${units} have ${findings}; no index was written. Fix the errors and build again.`,
                     failed: true, problems: true,
                 };
             }
         } catch (caught) {
             const reason = caught instanceof Error ? caught.message : String(caught);
             logger.warn(`knowledge: building the index of ${folder.name} failed: ${reason}`);
-            void vscode.window.showWarningMessage(`${PRODUCT}: building the knowledge index of ${folder.name} failed: ${reason}`);
+            void vscode.window.showWarningMessage(`${PRODUCT}: building ${indexName(folder)} failed: ${reason}`);
             return;
         } finally {
             this.building.delete(root);
@@ -292,9 +389,10 @@ export class WorkspaceKnowledge implements vscode.Disposable {
             diagnostic.source = 'knowledge index';
             byFile.set(item.file, [...(byFile.get(item.file) ?? []), diagnostic]);
         }
-        // Clear this folder's earlier findings, then set the new ones.
+        // Clear the earlier findings of this folder's units, then set the new ones. Its units, not everything below
+        // the folder: the home folder holds the workspace folders, whose findings are their own builds'.
         const earlier: vscode.Uri[] = [];
-        const inside = root.endsWith(path.sep) ? root : root + path.sep;
+        const inside = workspaceUnitsDir(root) + path.sep;
         problems.forEach((uri) => {
             if (uri.fsPath.startsWith(inside)) {
                 earlier.push(uri);

@@ -268,6 +268,8 @@ export function makeKnowledgeHost(docs: PackDocsHost, build: BuildInfoHost, bund
         includeIncomplete: () => vscode.workspace.getConfiguration(CONFIG).get<boolean>('knowledge.includeIncomplete', false),
         packRoot: () => effectivePackRoot(docs),
         workspaceFolders,
+        // `~/.cmsis`, the folder of the user's documents, also holds the user's own knowledge.
+        userFolder: () => os.homedir(),
         projectFacts: () => projectFacts(docs, build),
         packFolders: async () => (await namedPackFolders(docs)).map(({ pack, dir }) => ({ pack: formatPackId(pack), dir })),
         log: logger,

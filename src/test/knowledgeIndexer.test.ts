@@ -138,6 +138,11 @@ suite('Workspace knowledge indexer', () => {
         const warnings = result.diagnostics.filter((item) => item.severity === 'warning').map((item) => item.message);
         assert.ok(warnings.some((message) => message.startsWith("requires 'proc-nowhere'")), warnings.join('\n'));
         assert.ok(!warnings.some((message) => message.includes('proc-core-thing')), warnings.join('\n'));
+        // An id one of those indexes has: the reader asks them first, so the unit would never be read.
+        writeUnit(dir, 'proc-core-thing.md', unit('proc-core-thing'));
+        const clash = buildWorkspaceIndex(dir, { builderVersion: '0', known: [base] });
+        assert.deepStrictEqual(clash.diagnostics.filter((item) => item.message.startsWith("id 'proc-core-thing'")).map((item) => diagnosticLine(dir, item)),
+            [".cmsis/kb/proc-core-thing.md:2: warning: id 'proc-core-thing' is also in an index a reader asks before this one (the core index, a pack's or the user's own); rename the unit"]);
     });
 
     test('errors leave the old index in place', () => {

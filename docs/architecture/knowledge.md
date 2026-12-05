@@ -36,12 +36,16 @@ the Apache-2.0 sources, the text of the LLVM exceptions for a source under
 `resources/knowledge/SOURCES.md`, `knowledge:fetch` refreshes it with the
 index, `knowledge:check` and packaging hold it to the lock's hash, and
 `npm run tpip:report` copies its table of sources into TPIP.md.
-Packs and the workspace add their own indexes to it: every pack under the
-pack root and in cpackget's local repository, and the DFP and BSP folders
-the CMSIS Solution extension names for the active target, which reach a
-pack a csolution names with `path:` outside the pack root
-(`KnowledgeHost.packFolders`, filled by `namedPackFolders` in
-`src/core/packDocs/targetDocs.ts`). A file found twice is opened once.
+Packs, the user and the workspace add their own indexes to it, in this
+order: every pack under the pack root and in cpackget's local repository,
+and the DFP and BSP folders the CMSIS Solution extension names for the
+active target, which reach a pack a csolution names with `path:` outside
+the pack root (`KnowledgeHost.packFolders`, filled by `namedPackFolders` in
+`src/core/packDocs/targetDocs.ts`); the user's own index,
+`~/.cmsis/knowledge.db` (`KnowledgeHost.userFolder`), which every window
+reads whatever its workspace; each workspace folder's `.cmsis/knowledge.db`.
+An id is looked up in that order, so the index asked first answers for an id
+that two of them have. A file found twice is opened once.
 
 ## The workspace index, built by the extension
 
@@ -90,6 +94,19 @@ that a project needs no Python tool.
   rename it (`unitsFolderBefore`), once per window and by the command. The
   old folder is never read and never moved; an index built from it is still
   opened, since the index file kept its name.
+- **The user's own units.** `.cmsis/kb` of the home folder is built by the
+  same builder into `~/.cmsis/knowledge.db`, beside the user's documents
+  (`~/.cmsis/docs.yml`): the same format (`info.scope` stays `workspace`),
+  nothing scoped. The command **Build User Knowledge Index** builds it.
+  Every window reads that file, so a build in one window meets the open
+  readers of the others, which is what the rewrite in place is for. A
+  workspace's index is built against the user's (its ids are relation
+  targets, and a workspace unit with one of them gets a warning), the user's
+  own against the core index and the packs only, since it is read in every
+  workspace (`knownIndexFiles(withUser)`). All builds share one collection
+  in the Problems view; a build clears the entries under its own units
+  folder and no others, because the home folder holds the workspace folders.
+  The home folder opened as a workspace folder is the user's folder, once.
 
 - **Knowledge first.** A skill is loaded because its description matches
   the task; a knowledge unit is not. So after the tool rules, the instructions
@@ -248,9 +265,9 @@ nothing. The browser and the tools both use the mandatory knowledge index.
 | ---- | ---- |
 | `src/core/knowledge/store.ts` | `KnowledgeReader`, `KnowledgeIndex` (one file: the SQL over `nodes`, `edges`, `nodes_fts`), `KnowledgeSet` (several, merged) |
 | `src/core/knowledge/symptomPattern.ts` | The restricted symptom grammar and bounded, non-backtracking matcher |
-| `src/core/knowledge/packIndexes.ts` | Where pack and workspace indexes are found (`PACK_INDEX`, `WORKSPACE_INDEX`), the folders of the active target's packs included (`packFolderIndexes`) |
-| `src/core/knowledge/indexer.ts` | The workspace index builder: `buildWorkspaceIndex`, `indexState`, the unit checks |
-| `src/workspaceKnowledge.ts` | When to ask for a build, the command, the Problems view |
+| `src/core/knowledge/packIndexes.ts` | Where the indexes of packs, the user and the workspace are found (`PACK_INDEX`, `WORKSPACE_INDEX`, `userIndexes`), the folders of the active target's packs included (`packFolderIndexes`) |
+| `src/core/knowledge/indexer.ts` | The index builder of a workspace folder and of the home folder: `buildWorkspaceIndex`, `indexState`, the unit checks, `rewriteIndex` |
+| `src/workspaceKnowledge.ts` | When to ask for a build, the two commands, the Problems view |
 | `src/core/knowledge/search.ts` | `searchKnowledge`, `contextEntities`, `inScope`, `appliesIn`, `isIncomplete`, `knownMessages` |
 | `src/core/knowledge/projectFacts.ts` | The facts of the active target |
 | `src/knowledgeHandler.ts` | `handleKnowledgeSearch`, `handleKnowledgeGet`, `handleKnowledgeExpand`, the reply texts |

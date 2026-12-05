@@ -18,9 +18,11 @@
  * The knowledge index of a workspace folder, built by the extension: the
  * units in `.cmsis/kb/**.md` in, `.cmsis/knowledge.db` out, the file the
  * knowledge tools already read for a workspace (`WORKSPACE_INDEX`). The
- * previews (2.9.5, 2.9.6-preview1) and cmsis-knowledge 0.2.0 named the
- * folder `.cmsis/units` (issue #164); a workspace that still has that one
- * is told to rename it, nothing is read from it.
+ * user's home folder is built the same way: `~/.cmsis/kb` in,
+ * `~/.cmsis/knowledge.db` out, the user's own units, which every window
+ * reads. The previews (2.9.5, 2.9.6-preview1) and cmsis-knowledge 0.2.0
+ * named the folder `.cmsis/units` (issue #164); a workspace that still has
+ * that one is told to rename it, nothing is read from it.
  *
  * It writes the format of `cmsis-knowledge build --workspace`
  * (cmsis-developer-assistant-tools 0.2.1, format 2, schema 1): the same
@@ -28,11 +30,12 @@
  * `src/test/knowledgeIndexer.test.ts` compares the rows with an index the
  * Python tool built. The checks follow the tool's, with two differences: a
  * `symptom_regex` must fit the reader's grammar, which is stricter than
- * Python's, and the messages about known ids name the extension's indexes. A workspace has no PDSC: its units are
- * scoped to nothing (no `scoped_to` edge, no `info.pack`), and its
- * `applies_to` names are written in the form a project yields, confirmed
- * only when an index the extension reads (the core index, a pack's) has the
- * entity. A `symptom_regex` is checked with the reader's own grammar.
+ * Python's, and the messages about known ids name the extension's indexes.
+ * A workspace has no PDSC: its units are scoped to nothing (no `scoped_to`
+ * edge, no `info.pack`), and its `applies_to` names are written in the form
+ * a project yields, confirmed only when an index the extension reads before
+ * it (the core index, a pack's, for a workspace the user's own) has the
+ * entity.
  *
  * The new index is written to a temporary file next to the old one and moved
  * over it, so a reader never sees half an index; an index with errors is not
@@ -115,7 +118,7 @@ export type IndexState =
     | { kind: 'current'; newest: number; built: number };
 
 export interface BuildIndexOptions {
-    /** Other indexes whose ids are valid relation targets and confirm `applies_to` names (the core index, packs' indexes). */
+    /** Other indexes whose ids are valid relation targets and confirm `applies_to` names (the core index, packs' indexes, for a workspace the user's own). */
     known?: readonly string[];
     /** `info.builder_version`. */
     builderVersion: string;
@@ -655,7 +658,7 @@ export function buildWorkspaceIndex(folder: string, options: BuildIndexOptions):
     for (const unit of units) {
         const id = unit.meta.id as string;
         if (known.has(id)) {
-            report.warning(`id '${id}' is also in the core index or a pack's index, which a reader asks first; rename the unit`,
+            report.warning(`id '${id}' is also in an index a reader asks before this one (the core index, a pack's or the user's own); rename the unit`,
                 unit.file, lineOf(unit, 'id'));
         }
     }

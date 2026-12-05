@@ -20,7 +20,8 @@
  * active project), `knowledge_get` (one unit, whole) and `knowledge_expand`
  * (one hop in the graph). Always on: the core index ships with the
  * extension (`resources/knowledge/core.db`, pinned by `core.lock.json`),
- * `knowledge.indexPath` replaces it, packs and the workspace add their own;
+ * `knowledge.indexPath` replaces it, packs, the user (`~/.cmsis`) and the
+ * workspace add their own;
  * see docs/architecture/knowledge.md and docs/proposals/knowledge-base.md.
  *
  * The shape of `BuildInfoHandler`: no `vscode` import, the host is
@@ -48,6 +49,12 @@ export interface KnowledgeHost {
     packRoot(): Promise<string | undefined>;
     /** The open workspace folders, which may carry `.cmsis/knowledge.db`. */
     workspaceFolders(): string[];
+    /**
+     * The user's home folder, whose `.cmsis/knowledge.db` holds the user's
+     * own units and is read whatever the workspace; a host without the
+     * method, or without a home folder, has no such index.
+     */
+    userFolder?(): string | undefined;
     /**
      * The folders of the active target's packs, when the host knows them
      * outside the pack root (the CMSIS Solution extension's DFP and BSP
@@ -333,15 +340,18 @@ export class KnowledgeHandler {
     }
 
     /**
-     * The index files besides the workspaces' own: the base index and every
-     * pack's. A workspace index is built against them (relation targets,
-     * confirmed `applies_to` names). Never throws.
+     * The index files a folder's index is built against (relation targets,
+     * confirmed `applies_to` names): the base index, every pack's and, for
+     * a workspace folder, the user's own, which a reader asks before the
+     * workspace's. The user's own index is built without it (`withUser`
+     * false). Never throws.
      */
-    public async knownIndexFiles(): Promise<string[]> {
+    public async knownIndexFiles(withUser: boolean = true): Promise<string[]> {
         try {
             const base = this.host.indexPath();
-            const packs = discoverIndexes(await this.host.packRoot(), [], await this.packFolders()).map((found) => found.file);
-            return [...(base === undefined ? [] : [base]), ...packs.filter((file) => file !== base)];
+            const others = discoverIndexes(await this.host.packRoot(), [], await this.packFolders(), withUser ? this.userFolder() : undefined)
+                .map((found) => found.file);
+            return [...(base === undefined ? [] : [base]), ...others.filter((file) => file !== base)];
         } catch (caught) {
             this.host.log.debug(`knowledge: no known indexes: ${caught instanceof Error ? caught.message : String(caught)}`);
             return [];
@@ -357,8 +367,9 @@ export class KnowledgeHandler {
     // ---------------------------------------------------------------- helpers
 
     /**
-     * The index of the setting with every index the installed packs and the
-     * workspace carry, reopened when any file was rebuilt, added or removed.
+     * The index of the setting with every index the installed packs, the
+     * user's home folder and the workspace carry, reopened when any file was
+     * rebuilt, added or removed.
      */
     private async index(): Promise<KnowledgeReader> {
         return this.openSet(await this.host.packRoot(), await this.packFolders());
@@ -374,6 +385,16 @@ export class KnowledgeHandler {
         }
     }
 
+    /** The host's home folder; none when it has no answer. Never throws. */
+    private userFolder(): string | undefined {
+        try {
+            return this.host.userFolder?.() || undefined;
+        } catch (caught) {
+            this.host.log.debug(`knowledge: no home folder: ${caught instanceof Error ? caught.message : String(caught)}`);
+            return undefined;
+        }
+    }
+
     /** The set for a pack root and the active target's pack folders, reused while no file changed. */
     private openSet(packRoot: string | undefined, packFolders: readonly PackFolder[]): KnowledgeReader {
         const file = this.host.indexPath();
@@ -381,7 +402,7 @@ export class KnowledgeHandler {
             throw new ToolError('TOOL_DISABLED', 'No knowledge index is set',
                 'Ask the user to set cmsis-developer-assistant.knowledge.indexPath to a knowledge.db.');
         }
-        const files = [{ label: 'base', file }, ...discoverIndexes(packRoot, this.host.workspaceFolders(), packFolders)
+        const files = [{ label: 'base', file }, ...discoverIndexes(packRoot, this.host.workspaceFolders(), packFolders, this.userFolder())
             .filter((found) => found.file !== file)];
         const key = files.map(({ label, file: each }) => {
             try {
