@@ -409,7 +409,11 @@ export async function placeOfUseSite(lookup: Lookup, file: string, line: number,
             throw new ToolError('INVALID_ARGUMENT', `'${unqualified(name)}' does not stand on line ${line + 1} of ${shown}, nor within ${NEAR_LINES} lines of it.`,
                 'Pass the line of a use of the name, or the name alone.');
         }
-        return { file, position: found };
+        if (!isQualified(name)) {
+            return { file, position: found };
+        }
+        // For a qualified name the nearest place counts only where clangd says the symbol there is the one of that scope.
+        return qualifiedNear(lookup, file, lines, line, name, shown);
     }
     const enclosing = enclosingSymbol(await outlineOf(lookup, file), line);
     if (enclosing === undefined) {
@@ -417,6 +421,37 @@ export async function placeOfUseSite(lookup: Lookup, file: string, line: number,
             'Pass name with the line to ask about a symbol used there, or fileFullPath alone for the outline of the file.');
     }
     return { file, position: enclosing.selectionRange.start };
+}
+
+/**
+ * The place nearest `line`, within {@link NEAR_LINES}, where the symbol of
+ * the qualified `name` stands; the nearer line first, as `findNear` goes.
+ * The refusal of `placeInFile` when the name stands there only as another
+ * scope's.
+ */
+async function qualifiedNear(lookup: Lookup, file: string, lines: readonly string[], line: number, name: string, shown: string): Promise<FilePlace> {
+    const word = unqualified(name);
+    let tried = 0;
+    for (let distance = 0; distance <= NEAR_LINES; distance++) {
+        for (const candidate of distance === 0 ? [line] : [line - distance, line + distance]) {
+            if (candidate < 0 || candidate >= lines.length) {
+                continue;
+            }
+            for (const character of occurrences(lines[candidate], word)) {
+                if (tried >= QUALIFIED_TRIES || !lookup.hasTime(TIME_LEFT_MS)) {
+                    break;
+                }
+                tried++;
+                const place = { file, position: { line: candidate, character } };
+                const found = await describeAt(lookup, place).catch(() => undefined);
+                if (found !== undefined && isSymbolNamed(found, name)) {
+                    return place;
+                }
+            }
+        }
+    }
+    throw new ToolError('INVALID_ARGUMENT', `'${name}' does not stand in ${shown}: where '${word}' stands there, it is the name of another scope.`,
+        `Pass ${word} alone with fileFullPath for the first one in the file, or the qualified name alone to look it up in the index.`);
 }
 
 /**

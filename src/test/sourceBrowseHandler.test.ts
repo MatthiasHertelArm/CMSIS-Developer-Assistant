@@ -140,6 +140,16 @@ suite('Source browsing: the handler', () => {
         assert.match(await find({ name: 'scale' }), /\nscale: static-method in Inch\n/, 'a plain name is the first use, as before');
     });
 
+    test('a qualified name with a line is the symbol of that scope, also where another scope\'s member stands nearer', async () => {
+        // Line 5 is Inch::scale, line 6 Mile::scale: the nearest 'scale' is Inch's.
+        assert.match(await find({ name: 'Mile::scale', fileFullPath: 'src/shape.cpp', line: 5 }), /\nscale: static-method in Mile\n[\s\S]*\n {2}defined {4}src\/shape\.cpp:6\n/);
+        assert.match(await find({ name: 'Inch::scale', fileFullPath: 'src/shape.cpp', line: 6 }), /\nscale: static-method in Inch\n/);
+        assert.match(await find({ name: 'scale', fileFullPath: 'src/shape.cpp', line: 6 }), /\nscale: static-method in Mile\n/, 'a plain name is the one nearest the line, as before');
+        const other = await refusal(find({ name: 'Yard::scale', fileFullPath: 'src/shape.cpp', line: 5 }));
+        assert.strictEqual(other.code, 'INVALID_ARGUMENT');
+        assert.strictEqual(other.message, '\'Yard::scale\' does not stand in src/shape.cpp: where \'scale\' stands there, it is the name of another scope.');
+    });
+
     test('a name in another case is found when no symbol has it as written', async () => {
         assert.match(await find({ name: 'LED_ON' }), /led_on: function/);
     });
