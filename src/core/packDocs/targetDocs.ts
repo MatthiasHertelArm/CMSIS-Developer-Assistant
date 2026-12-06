@@ -313,7 +313,7 @@ export async function resolveTarget(host: PackDocsHost, args: TargetArgs): Promi
     const info = chosen[0];
     log.debug(`target from ${info.file}: device ${info.device?.name} pack ${formatPackId(info.devicePack!)}` +
         `${info.board ? ` board ${info.board.name}` : ''}${info.boardPack ? ` pack ${formatPackId(info.boardPack)}` : ''}`);
-    return withPackDirs(host, {
+    const res = await withPackDirs(host, {
         device: args.device ? parseQualifiedName(args.device) : info.device,
         devicePack: info.devicePack,
         board: args.board ? parseQualifiedName(args.board) : info.board,
@@ -322,6 +322,17 @@ export async function resolveTarget(host: PackDocsHost, args: TargetArgs): Promi
         packRoot,
         notes,
     }, activeRun);
+    // CMSIS Solution names the active target's device and board: not a device or board the caller named instead.
+    if (res.solutionNames && (args.device || args.board)) {
+        const { device, board } = res.solutionNames;
+        const kept = { ...(device && !args.device ? { device } : {}), ...(board && !args.board ? { board } : {}) };
+        if (kept.device || kept.board) {
+            res.solutionNames = kept;
+        } else {
+            delete res.solutionNames;
+        }
+    }
+    return res;
 }
 
 /**

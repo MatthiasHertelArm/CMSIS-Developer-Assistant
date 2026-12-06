@@ -26,6 +26,7 @@ import * as path from 'path';
 import { load } from 'js-yaml';
 import { defaultSettings, PackDocsHost } from '../core/packDocs/host';
 import { requestErrorText, setInventoryError, withInventoryError } from '../core/packDocs/inventoryWriter';
+import { resolveTarget } from '../core/packDocs/targetDocs';
 import { textOf } from '../core/toolResult';
 import { PackDocsHandler } from '../packDocsHandler';
 import { buildWorld, FakeExtractor, serviceWith, World } from './packDocsHandler.test';
@@ -173,6 +174,15 @@ suite('CMSIS Solution document inventory through the documentation tools (2.9.2)
         const named = new PackDocsHandler(host({ activeCbuildRunFile: async () => run, solutionHardware: async () => ({ device: 'STMicroelectronics::STM32F756ZG' }) }),
             { timeoutMs: 30_000, workspaceRoot: () => world.workspace, extractor: new FakeExtractor(['x']) });
         assert.match(textOf(await named.handleListTargetDocs({})), /user\/stm32f756zg\/sensor · user · sensor\.pdf · 1 kB \(added in the CMSIS view\)/);
+    });
+
+    test('a device the caller names overrides CMSIS Solution\'s name of the active target\'s device too', async () => {
+        const run = (await world.host.findCbuildRunFiles())[0];
+        const named = host({ activeCbuildRunFile: async () => run, solutionHardware: async () => ({ device: 'STMicroelectronics::STM32F756ZG', board: 'STMicroelectronics::NUCLEO-F756ZG' }) });
+        const res = await resolveTarget(named, { device: 'STM32F746NGHx' });
+        assert.ok(!('error' in res), JSON.stringify(res));
+        assert.strictEqual((res.solutionNames?.device ?? res.device)?.name, 'STM32F746NGHx');
+        assert.strictEqual(res.solutionNames?.board?.name, 'NUCLEO-F756ZG', 'a field the caller did not name keeps CMSIS Solution\'s name');
     });
 
     test('the states of goal 3: CMSIS Solution\'s copy removed; this window\'s fetch behind a login; a plain failure', async () => {
