@@ -117,6 +117,17 @@ function sameFolder(one: string, other: string): boolean {
     return real(one) === real(other);
 }
 
+/**
+ * Whether `file` lies in the units folder `unitsDir`, as the Problems view
+ * names it: on Windows with the drive letter in lower case. `paths` is the
+ * platform's path module; a test passes `path.win32`.
+ */
+export function isUnitFileIn(unitsDir: string, file: string, paths: typeof path.posix = path): boolean {
+    // Windows' relative() ignores case, as its file system does; a prefix test does not.
+    const relative = paths.relative(unitsDir, file);
+    return relative.length > 0 && relative !== '..' && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative);
+}
+
 /** Watches the workspace folders' knowledge units and builds their indexes, and the index of the user's own units. */
 export class WorkspaceKnowledge implements vscode.Disposable {
     private readonly disposables: vscode.Disposable[] = [];
@@ -445,9 +456,9 @@ export class WorkspaceKnowledge implements vscode.Disposable {
         // Clear the earlier findings of this folder's units, then set the new ones. Its units, not everything below
         // the folder: the home folder holds the workspace folders, whose findings are their own builds'.
         const earlier: vscode.Uri[] = [];
-        const inside = workspaceUnitsDir(root) + path.sep;
+        const unitsDir = workspaceUnitsDir(root);
         problems.forEach((uri) => {
-            if (uri.fsPath.startsWith(inside)) {
+            if (isUnitFileIn(unitsDir, uri.fsPath)) {
                 earlier.push(uri);
             }
         });
