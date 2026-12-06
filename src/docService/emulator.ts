@@ -220,6 +220,8 @@ const PROJECT_HEADER = '# Documents of this project, in the layout of ~/.cmsis/d
 
 const LOCK_STALE_MS = 30_000;
 const LOCK_WAIT_MS = 5_000;
+/** Failed creates of the lock in a row, with no lock file there, that end the wait with the error. */
+const LOCK_CREATE_TRIES = 5;
 
 const isUrl = (text: string): boolean => /^https?:\/\//i.test(text);
 
@@ -650,18 +652,31 @@ export class EmulatedDocumentService implements DocumentService {
         const lock = `${file}.lock`;
         fs.mkdirSync(path.dirname(file), { recursive: true });
         const started = Date.now();
+        // Failed creates in a row while no lock file is there: a folder that cannot be written, after a few.
+        let failures = 0;
         for (;;) {
             try {
                 fs.writeFileSync(lock, String(process.pid), { flag: 'wx' });
                 break;
-            } catch {
+            } catch (caught) {
+                let present = true;
                 try {
                     if (Date.now() - fs.statSync(lock).mtimeMs > LOCK_STALE_MS) {
                         fs.rmSync(lock, { force: true });
+                        failures = 0;
                         continue;
                     }
-                } catch {
-                    continue;
+                } catch (gone) {
+                    present = (gone as NodeJS.ErrnoException | undefined)?.code !== 'ENOENT';
+                }
+                // Windows refuses a create for a moment (EPERM, EBUSY) while another window removes its lock: no
+                // failure ends the wait at once, only a run of them without a lock file there.
+                if ((caught as NodeJS.ErrnoException | undefined)?.code !== 'EEXIST' && !present) {
+                    if (++failures >= LOCK_CREATE_TRIES) {
+                        throw new Error(`${lock} cannot be created (${caught instanceof Error ? caught.message.split('\n')[0] : String(caught)})`);
+                    }
+                } else {
+                    failures = 0;
                 }
                 if (Date.now() - started > LOCK_WAIT_MS) {
                     throw new Error(`${lock} is held by another window`);

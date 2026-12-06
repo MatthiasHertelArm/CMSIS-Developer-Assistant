@@ -424,6 +424,37 @@ suite('the emulator in CMSIS Solution\'s folder: docs.yml shared, docs.xtra.yml 
         assert.deepStrictEqual(await service.getRequests(), []);
     });
 
+    test('a lock another window holds is waited for: taken when it goes in time, else held after the wait', async function () {
+        this.timeout(15_000);
+        const lock = `${inventory}.lock`;
+        fs.writeFileSync(lock, '1');
+        const started = Date.now();
+        await assert.rejects(service.addDocument(BOARD, WALL, { title: 'Schematic' }), /docs\.yml\.lock is held by another window/);
+        assert.ok(Date.now() - started >= 5_000, `${Date.now() - started} ms`);
+        const gone = setTimeout(() => fs.rmSync(lock, { force: true }), 300);
+        try {
+            const added = await service.addDocument(BOARD, WALL, { title: 'Schematic' });
+            assert.strictEqual(added.title, 'Schematic');
+        } finally {
+            clearTimeout(gone);
+            fs.rmSync(lock, { force: true });
+        }
+    });
+
+    test('a lock that cannot be created, in a read-only folder, is an error after a few tries, not a wait without end', async function () {
+        if (process.platform === 'win32' || process.getuid?.() === 0) {
+            this.skip(); // a folder mode keeps out neither Windows nor root
+        }
+        fs.chmodSync(root, 0o555);
+        const started = Date.now();
+        try {
+            await assert.rejects(service.addDocument(BOARD, WALL, { title: 'Schematic' }), /docs\.yml\.lock cannot be created/);
+        } finally {
+            fs.chmodSync(root, 0o755);
+        }
+        assert.ok(Date.now() - started < 1000, `${Date.now() - started} ms`);
+    });
+
     test('a document added in the CMSIS view is the service\'s: listed, and removed with its folder', async () => {
         const copy = path.join(root, 'docs', 'STMicroelectronics', 'STM32U585AIIx', 'bmi270', 'bmi270.pdf');
         fs.mkdirSync(path.dirname(copy), { recursive: true });
