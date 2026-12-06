@@ -358,7 +358,7 @@
             "Always the document service built into this extension."
           ],
           "default": "auto",
-          "description": "Who keeps the target's documents, their downloads, the documents you add (for you or the project, in .cmsis/docs.yml) and the agent's requests. The built-in service keeps them where CMSIS Solution does: the inventory ~/.cmsis/docs.yml and the copies under ~/.cmsis/docs/. The search index is always this extension's: beside each of those copies, and in its own storage for the PDFs of packs and workspaces."
+          "description": "Who keeps the target's documents, their downloads, the documents you add (for you or the project, in .cmsis/docs.yml) and the agent's requests. The built-in service keeps them where CMSIS Solution does: the inventory ~/.cmsis/docs.yml and the copies under ~/.cmsis/docs/. The search index is always this extension's and lies under ~/.cmsis/docs/ too: beside each of those copies, and in folders of its own there for the PDFs of packs and workspaces. This extension's own storage is only the fallback."
         },
         "cmsis-developer-assistant.packDocs.includeUnlisted": {
           "type": "boolean",
