@@ -58,7 +58,7 @@ Each window keeps `window-<pid>.json` in a directory under `os.tmpdir()`: the
 control port and token, the workspace folders, the window name, whether a
 debug session is active and with which configuration, the CMSIS solution
 path when the CMSIS Solution extension reports one (its `getSolutionFile`
-command, asked only while that extension is active, since running it would
+getter of API version 3, asked only while that extension is active, since asking would
 activate it; a changed answer is published at once, and the window's
 `get_session_status` falls back to it when its own question stalls), and its role (`router`
 or `worker`; windows of 2.5.0 and earlier write none). Since 2.5.1 it also
@@ -196,7 +196,7 @@ the ladder would refuse a tie, the router's own window
 machine, and every window lists the same ones. Since 2.9.6 its last line is
 the state of the port the answering window owns, and the call restarts that
 port's idle time: for a session with a target that is the target's window,
-which is the port the session opened; on a tie it is the router's own
+whose port is the session's only if the session opened it there; on a tie it is the router's own
 window, whose port may be none of the session's, where the separate
 `serial_status` was refused. The list is worth more than a refusal there,
 and the line names the path and the holder. The other serial tools keep
