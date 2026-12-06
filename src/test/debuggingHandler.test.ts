@@ -3760,6 +3760,21 @@ suite('DebuggingHandler', () => {
                         + 'No CMSIS task is running in this window.');
                 });
 
+                test('a build that arrives while status waits for the setup is the job status reports', async () => {
+                    const w = jobWorld();
+                    const setup = w.tasks.start(w.tasks.execution(SETUP_TASK));
+                    solutionOn('HE', { 'cmsis-csolution.build': runs(w.tasks, BUILD_TASK, 0, true) });
+                    const status = w.handler.handleCmsisCommand({ action: 'status', timeoutMs: 4_000 });
+                    await new Promise((resolve) => setTimeout(resolve, 20));
+                    const build = w.handler.handleCmsisCommand({ action: 'build', timeoutMs: 4_000 });
+                    await new Promise((resolve) => setTimeout(resolve, 20));
+                    w.tasks.finish(setup, 0);
+                    const reported = await textAnswer(status);
+                    await build;
+                    assert.match(reported, /job b-1/, reported);
+                    assert.ok(!reported.startsWith('No CMSIS job'), reported);
+                });
+
                 test('stop_build while a build is held back stops the build, which never goes out; the setup is CMSIS Solution\'s and the next stop_build\'s', async () => {
                     const w = jobWorld();
                     w.tasks.start(w.tasks.execution(SETUP_TASK));

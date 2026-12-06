@@ -920,6 +920,10 @@ async function reportStatus(context: CmsisActionContext, deadline: number): Prom
         const setups = tracker.setupExecutions();
         if (setups.length > 0) {
             await tracker.waitForEnd(setups.map((setup) => setup.execution), deadline - DEADLINE_MARGIN_MS - host.now());
+            // A build that a parallel call started during the wait is now the job in flight: report it.
+            if (tracker.openJobs().length > 0) {
+                return reportStatus(context, deadline);
+            }
         }
         const completing = tracker.recent().find((job) => tracker.isCompleting(job.id));
         if (completing) {
