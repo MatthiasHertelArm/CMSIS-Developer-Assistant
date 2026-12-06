@@ -440,6 +440,33 @@ suite('PackDocsHandler (end to end, through the document service)', () => {
         assert.doesNotMatch(second, /Alternative:/);
     });
 
+    test('fetch_doc {url} after a target switch files the new document under the current target, not the listed one', async () => {
+        const url = 'https://vendor.example/new-app-note.pdf';
+        const { fn } = fakeFetch({ [url]: pdf(fs.readFileSync(path.join(FIXTURES, 'test-rm.pdf')), 'new-app-note.pdf') });
+        const runA = path.join(world.workspace, 'out', 'Blinky', 'STM32F756ZGTx', 'Debug', 'Blinky+STM32F756ZGTx.cbuild-run.yml');
+        const dirB = path.join(world.root, 'ws-switch', 'out', 'Blinky', 'STM32F756NGHx', 'Debug');
+        fs.mkdirSync(dirB, { recursive: true });
+        const runB = path.join(dirB, 'Blinky+STM32F756NGHx.cbuild-run.yml');
+        fs.writeFileSync(runB, SAMPLE_CBUILD_RUN.replace(/STM32F756ZGTx/g, 'STM32F756NGHx'));
+        let current = runA;
+        const chosen = serviceWith(world, fn).documentService!()!;
+        const added: string[] = [];
+        const addDocument = chosen.service.addDocument.bind(chosen.service);
+        chosen.service.addDocument = (parent, name, options) => {
+            added.push(`${parentKey(parent)} ${name}`);
+            return addDocument(parent, name, options);
+        };
+        const h = new PackDocsHandler({ ...world.host, storageDir: path.join(world.root, 'store-switch'), fetchFn: fn, findCbuildRunFiles: async () => [current],
+            documentService: () => chosen }, { timeoutMs: 5_000, workspaceRoot: () => world.workspace, extractor: new FakeExtractor(['1 x']) });
+        await h.handleListTargetDocs({});
+        assert.match(h.targetKeys().device ?? '', /STM32F756ZGTx$/);
+        current = runB;
+        const reply = textOf(await h.handleFetchDoc({ url }));
+        assert.match(reply, /^Fetched web\/vendor-example\//, reply);
+        assert.deepStrictEqual(added.filter((line) => line.endsWith(url)).map((line) => line.split(' ')[0]),
+            [parentKey({ device: 'STMicroelectronics::STM32F756NGHx' })]);
+    });
+
     test('fetch_doc: dispose stops a running download and leaves no part file', async () => {
         const bytes = fs.readFileSync(path.join(FIXTURES, 'test-rm.pdf'));
         const url = 'https://stalled.example/manual.pdf';

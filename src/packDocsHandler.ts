@@ -1025,12 +1025,15 @@ export class PackDocsHandler {
             return { ok: false, error: `${doc.id} has no URL` };
         }
         const { service, view } = chosen;
-        if (!doc.service && !doc.inventory && !doc.arm && !this.targetParent()) {
-            // fetch_doc { url } before any listing: the target decides where the document belongs.
-            await this.resolve({}, this.host.log);
+        let targetParent = this.targetParent();
+        if (!doc.service && !doc.inventory && !doc.arm && (doc.scope === 'unlisted' || !targetParent)) {
+            // fetch_doc { url }: the current target decides where the document belongs, not the one a listing saw
+            // before a target switch.
+            const target = await this.resolve({}, this.host.log);
+            targetParent = 'error' in target ? undefined : this.targetParent();
         }
         // Without a target, a document belongs to every target, as fetched documents did before.
-        const parent: DocParent = doc.service?.parent ?? serviceParentOf(doc.inventory?.parent) ?? (doc.arm ? { all: true } : this.targetParent()) ?? { all: true };
+        const parent: DocParent = doc.service?.parent ?? serviceParentOf(doc.inventory?.parent) ?? (doc.arm ? { all: true } : targetParent) ?? { all: true };
         const name = doc.service?.name ?? doc.url;
         const solution = doc.service?.scope === 'project' ? this.lastTarget.solution : undefined;
         try {
