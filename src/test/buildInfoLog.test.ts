@@ -185,6 +185,16 @@ suite('buildInfo/buildLog', () => {
         assert.deepStrictEqual([s.errors, s.warnings, s.notes, s.ok], [6, 1, 0, false]);
     });
 
+    test('unused-argument warnings fold over a per-file operand only: two headers given by -include stay two', () => {
+        const line = (option: string): string => `armclang: warning: argument unused during compilation: '${option}' [-Wunused-command-line-argument]`;
+        const s = parseBuildLog([line('-include board.h'), line('-include config.h'), line('-MF a.d'), line('-MF b.d')].join('\n'), 'b.log');
+        assert.deepStrictEqual(s.diagnostics.map((d) => [d.message, d.count]), [
+            ['argument unused during compilation: \'-include board.h\'', 1],
+            ['argument unused during compilation: \'-include config.h\'', 1],
+            ['argument unused during compilation: \'-MF …\'', 2],
+        ]);
+    });
+
     test('a captured log whose cbuild exit code is not 0 is a failed build, also without a line the parser knows', () => {
         const failed = parseBuildLog(resultLogHeader('CMSIS Build', 1) + 'segmentation fault\n', 'build-Debug.log');
         assert.strictEqual(failed.ok, false);

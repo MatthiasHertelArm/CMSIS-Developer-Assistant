@@ -134,7 +134,8 @@ export function parseBuildLog(text: string, file: string, stat?: { size: number;
     // `CMake 4.2.1 or newer is recommended for CMSIS-Toolbox. You are using CMake 3.31.12.`
     const toolVersionRe = /^(\S(?:.*?\S)?) \d[\w.+-]* or newer is recommended for .+?\. You are using \1 \d[\w.+-]*\.?$/;
     // The dependency-file options armclang ignores when it assembles differ only in their file: one warning per option.
-    const unusedArgumentRe = /^(argument unused during compilation: '-\w+) [^']+'$/;
+    // Only those: another option's operand (-include board.h) says which one it is, and stays.
+    const unusedArgumentRe = /^(argument unused during compilation: '-(?:MT|MF|MQ|o)) [^']+'$/;
     const ninjaFailedRe = /^FAILED:\s*(?:\[code=\d+\]\s*)?(.*?)\s*$/;
     // ninja's own: `ninja: error: 'x.sds', needed by 'y.h', missing and no known rule to make it`, `ninja: error: loading 'build.ninja': …`.
     const ninjaErrorRe = /^ninja: (error|warning): (.*?)\s*$/;
