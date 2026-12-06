@@ -6346,6 +6346,29 @@ suite('DebuggingHandler', () => {
                     assertAvailable(other, 3333);
                 });
 
+                test('a launch taken over whose command fails late, while the newer session runs, does not get the port back', async () => {
+                    fs.writeFileSync(path.join(dir, 'demo+HE.cbuild-run.yml'), FVP_RUN_FILE);
+                    const owner = fastOwner();
+                    const other = reservationManager();
+                    const late: Array<(failure: Error) => void> = [];
+                    const w = portWorld(() => undefined, owner, () => (late.length === 0
+                        ? new Promise((_settle, fail) => { late.push(fail); }) : undefined));
+                    await pendingLaunch(w);
+                    assert.strictEqual(late.length, 1, 'the first launch\'s command is still out');
+                    await pendingLaunch(w);
+                    // The newer launch's session comes up; then the old launch's command fails.
+                    w.x.session = true;
+                    owner.adoptPort(3333);
+                    owner.observe([{ port: 3333, source: 'session', label: 'Arm-FVP@GDB (launch)' }]);
+                    late[0](new Error('scripted late rejection'));
+                    await delay(0);
+                    // The session ends: nothing of this window may hold the port any more.
+                    w.x.session = false;
+                    owner.observe([]);
+                    assert.deepStrictEqual(owner.pending().map((start) => start.label), []);
+                    assertAvailable(other, 3333);
+                });
+
                 test('a pending start that may still come up, or that a task of the window may still take over, refuses the next start and names what it waits for', async () => {
                     fs.writeFileSync(path.join(dir, 'demo+HE.cbuild-run.yml'), FVP_RUN_FILE);
                     const owner = reservationManager();

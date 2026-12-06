@@ -648,16 +648,16 @@ const RELEASE_LOOK_MAX_MS = 5_000;
  * `lookMs` for a session, as long as a reservation is still pending: one a
  * session or task took over is released at its end by the window's port
  * watch. A reservation a newer start of this window took over is told that
- * this start is over, so that the port does not come back to it.
+ * this start is over, with or without `lookMs`, so that the port does not
+ * come back to it.
  */
 function releaseFailedStart(issue: Issue, lookMs?: number): void {
     const { executor, host } = issue.context;
     const reservations = issue.portReservations ?? [];
-    if (lookMs !== undefined) {
-        for (const reservation of reservations) {
-            if (reservation.superseded) {
-                reservation.release();
-            }
+    // A rejected command ends its start as surely as its ended job: a reservation taken over is told either way.
+    for (const reservation of reservations) {
+        if (reservation.superseded) {
+            reservation.release();
         }
     }
     const owners = issue.tracker.liveExecutions().filter((execution) => execution.kind === 'run' || execution.kind === 'load' || execution.kind === 'loadRun');
