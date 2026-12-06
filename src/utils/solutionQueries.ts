@@ -129,6 +129,13 @@ export interface ActiveTargetAnswer {
 }
 
 /**
+ * How long the list of targets may take: below the 250 ms that
+ * `get_session_status` gives the target line, whose fallback is the list of
+ * the csolution file.
+ */
+const TARGET_LIST_MS = 150;
+
+/**
  * The active target set of the extension's active solution and, where API
  * version 3 lists them, the target sets the solution declares (#141).
  * Undefined when the extension gave no answer. Never throws.
@@ -143,7 +150,7 @@ export async function activeTargetAnswer(source: SolutionSource = VSCODE_SOLUTIO
     try {
         const getTargets = v3Method(source.api(), 'getTargets');
         if (getTargets) {
-            const listed: unknown = await withTimeout('cmsis getTargets', source.timeoutMs ?? SOLUTION_QUERY_MS, () => Promise.resolve(getTargets()));
+            const listed: unknown = await withTimeout('cmsis getTargets', Math.min(source.timeoutMs ?? SOLUTION_QUERY_MS, TARGET_LIST_MS), () => Promise.resolve(getTargets()));
             if (Array.isArray(listed)) {
                 declared = listed.filter((name): name is string => typeof name === 'string' && name.length > 0);
             }

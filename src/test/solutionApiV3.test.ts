@@ -408,6 +408,14 @@ suite('CMSIS Solution API version 3 (2.9.1)', () => {
             assert.deepStrictEqual(await activeTargetAnswer(asking(slow)), { active: 'HP@debug' }, 'a list that does not come leaves the active one');
         });
 
+        test('a list of targets that does not come leaves the active one within the status line\'s grace', async () => {
+            const slow = v3({ getTargets: () => never<string[]>() });
+            const began = Date.now();
+            const answer = await activeTargetAnswer({ extensionActive: () => true, api: () => slow });
+            assert.deepStrictEqual(answer, { active: 'HP@debug' });
+            assert.ok(Date.now() - began < 250, `answered after ${Date.now() - began} ms`);
+        });
+
         test('a getter of version 3 that does not answer in time is no answer', async () => {
             const api = v3({ getCbuildRunFile: () => never<string>() });
             assert.strictEqual(await askSolution('getCbuildRunFile', asking(api)), undefined);
