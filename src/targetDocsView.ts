@@ -72,24 +72,36 @@ export function needsAttention(doc: DocRef): boolean {
     return !doc.cached && doc.source === 'web' && (doc.service?.requested !== undefined || doc.fetchFailure !== undefined);
 }
 
-class TargetDocsProvider implements vscode.TreeDataProvider<Node> {
+/** The tree of the view: the current target's documents by group. Exported for its tests. */
+export class TargetDocsProvider implements vscode.TreeDataProvider<Node> {
     private readonly changed = new vscode.EventEmitter<Node | undefined>();
     readonly onDidChangeTreeData = this.changed.event;
     private docs: DocRef[] = [];
     private note: string | undefined;
+    /** The number of the newest reload: only its answer is shown. */
+    private newest = 0;
     view: vscode.TreeView<Node> | undefined;
 
     constructor(private readonly handlers: PackDocsHandlers) {}
 
     async reload(): Promise<void> {
+        const mine = ++this.newest;
+        let docs: DocRef[];
+        let note: string | undefined;
         try {
             const target = await this.handlers.docs.inspectTarget({});
-            this.docs = target.docs;
-            this.note = target.error;
+            docs = target.docs;
+            note = target.error;
         } catch (caught) {
-            this.docs = [];
-            this.note = caught instanceof Error ? caught.message : String(caught);
+            docs = [];
+            note = caught instanceof Error ? caught.message : String(caught);
         }
+        // A reload that started later, after a target switch, may have answered first: it stands.
+        if (mine !== this.newest) {
+            return;
+        }
+        this.docs = docs;
+        this.note = note;
         const open = this.docs.filter(needsAttention).length;
         if (this.view) {
             this.view.badge = open > 0 ? { value: open, tooltip: `${open} document${open === 1 ? '' : 's'} the agent asked for` } : undefined;

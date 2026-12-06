@@ -20,12 +20,14 @@
  * made after activation) and which task's end makes it read the target's
  * documents again. The view itself is registered once per window by the
  * extension's activation, so the tests drive the two functions behind it
- * over a workspace of their own.
+ * over a workspace of their own, and its tree over a handler of their own.
  */
 
 import * as assert from 'assert';
 import { LISTED_SOLUTION_GLOB, isSolutionFile } from '../core/bootstrapState';
-import { SolutionSearch, followSolutions, mayChangeTarget } from '../targetDocsView';
+import type { DocRef } from '../core/packDocs';
+import type { PackDocsHandlers } from '../packDocsDispatch';
+import { SolutionSearch, TargetDocsProvider, followSolutions, mayChangeTarget } from '../targetDocsView';
 
 /** A workspace whose files the test names; it records the searches and hands out the watchers' listeners. */
 function fakeWorkspace(files: string[], options: { watchers?: boolean } = {}): {
@@ -126,5 +128,22 @@ suite('Target Documents view: when it shows and what reloads it', () => {
         assert.strictEqual(mayChangeTarget({ definition: {} }), false);
         assert.strictEqual(mayChangeTarget({}), false);
         assert.strictEqual(mayChangeTarget(undefined), false);
+    });
+
+    test('of two reloads that overlap, the later one\'s target is shown, whichever answers last', async () => {
+        const answers: Array<(docs: DocRef[]) => void> = [];
+        const handlers = {
+            docs: { inspectTarget: () => new Promise<{ docs: DocRef[] }>((resolve) => { answers.push((docs) => resolve({ docs })); }) },
+        } as unknown as PackDocsHandlers;
+        const provider = new TargetDocsProvider(handlers);
+        const doc = (id: string): DocRef => ({ id, title: id, scope: 'device', source: 'pack', path: `/${id}.pdf`, cached: true, indexed: false });
+        const first = provider.reload();
+        const second = provider.reload();
+        answers[1]([doc('target-b')]);
+        await second;
+        answers[0]([doc('target-a')]);
+        await first;
+        assert.strictEqual(provider.find('target-a'), undefined, 'the older answer, of the target before the switch, is not shown');
+        assert.ok(provider.find('target-b'));
     });
 });
