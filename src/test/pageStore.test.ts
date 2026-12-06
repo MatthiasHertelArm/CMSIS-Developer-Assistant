@@ -446,6 +446,28 @@ suite('pageStore', () => {
         assert.ok(fs.existsSync(copy));
     });
 
+    test('clearing leaves files of the sidecars\' names that the store did not write, and counts only its own documents', async () => {
+        const dir = tmp();
+        const docs = path.join(dir, 'cmsis', 'docs');
+        const store = new PageStore(path.join(dir, 'store'), silentLog, docs);
+        const file = fixtureAt(path.join(dir, 'packs', 'Test_RM.pdf'));
+        await store.ensure(bookOf(file), new FakeExtractor(['1 Intro\nHello']));
+        const home = path.join(docs, 'Vendor', 'Device', 'Test_RM');
+        const own = fs.readdirSync(home).map((name) => path.join(home, name));
+        // A user's or another tool's files: one beside the sidecars, two in a folder the store never wrote.
+        const foreign = [path.join(home, 'calibration.meta.json'), path.join(docs, 'Other', 'notes.meta.json'), path.join(docs, 'Other', 'search.idx.json')];
+        fs.mkdirSync(path.join(docs, 'Other'));
+        for (const name of foreign) {
+            fs.writeFileSync(name, '{"offset":1}');
+        }
+        const usage = store.storeUsage().extracted;
+        const cleared = store.clearExtracted();
+        assert.deepStrictEqual(foreign.filter((name) => !fs.existsSync(name) || fs.readFileSync(name, 'utf8') !== '{"offset":1}'), [], 'the foreign files stay as they were');
+        assert.deepStrictEqual(own.filter((name) => fs.existsSync(name)), [], 'the store\'s own three are gone');
+        assert.deepStrictEqual([cleared.documents, cleared.files], [1, 3]);
+        assert.deepStrictEqual(usage, cleared, 'the usage shown before the clear is what the clear removes');
+    });
+
     test('an index root that cannot be written leaves the index in the storage directory, where it stays in use', async () => {
         const dir = tmp();
         const docs = path.join(dir, 'cmsis', 'docs');

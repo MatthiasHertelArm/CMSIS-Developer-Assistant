@@ -192,6 +192,28 @@ function isSidecar(name: string): boolean {
     return name.endsWith('.pages.jsonl') || name.endsWith('.meta.json') || name.endsWith('.idx.json');
 }
 
+/** Whether a `.meta.json` file is one this store wrote: it parses, and holds the version, document and file the store writes. */
+function isStoreMeta(file: string): boolean {
+    try {
+        const meta = JSON.parse(fs.readFileSync(file, 'utf-8')) as Partial<StoreMeta> | null;
+        return meta !== null && (meta.version === 1 || meta.version === 2) && typeof meta.docId === 'string' && typeof meta.file === 'string';
+    } catch {
+        return false;
+    }
+}
+
+/**
+ * The sidecars among `files` that are the store's own: a `.meta.json` this
+ * store wrote, and the `.pages.jsonl` and `.idx.json` of the same base name
+ * beside it. A file of such a name that another tool or the user put there
+ * is not one.
+ */
+function ownSidecars<T extends { path: string; name: string }>(files: readonly T[]): T[] {
+    const baseOf = (file: string): string => file.replace(/\.(pages\.jsonl|meta\.json|idx\.json)$/, '');
+    const bases = new Set(files.filter((f) => f.name.endsWith('.meta.json') && isStoreMeta(f.path)).map((f) => baseOf(f.path)));
+    return files.filter((f) => isSidecar(f.name) && bases.has(baseOf(f.path)));
+}
+
 /** A folder as the file system spells it, links resolved; as given where it cannot be asked. */
 function realDir(dir: string): string {
     try {
@@ -573,12 +595,10 @@ export class PageStore {
      */
     storeUsage(): StoreUsage {
         const usage: StoreUsage = { extracted: { documents: 0, files: 0, bytes: 0 }, downloads: { documents: 0, files: 0, bytes: 0 } };
-        for (const f of this.allFiles()) {
-            if (isSidecar(f.name)) {
-                usage.extracted.files++;
-                usage.extracted.bytes += f.size;
-                if (f.name.endsWith('.meta.json')) { usage.extracted.documents++; }
-            }
+        for (const f of ownSidecars([...this.allFiles()])) {
+            usage.extracted.files++;
+            usage.extracted.bytes += f.size;
+            if (f.name.endsWith('.meta.json')) { usage.extracted.documents++; }
         }
         for (const sub of DOWNLOAD_DIRS) {
             for (const f of this.walkFiles(path.join(this.storageDir, sub))) {
@@ -591,7 +611,8 @@ export class PageStore {
     }
 
     /**
-     * Remove every extracted text, metadata and index file. Downloads and
+     * Remove every extracted text, metadata and index file the store wrote
+     * (`ownSidecars`); a file of such a name it did not write stays. Downloads and
      * fetch records stay, so a fetched document is still fetched; every
      * document is extracted and indexed again on its next use. Directories
      * left empty are pruned, the store root stays.
@@ -599,9 +620,8 @@ export class PageStore {
     clearExtracted(): ClearResult {
         const result: ClearResult = { documents: 0, files: 0, bytes: 0 };
         const emptied = new Set<string>();
-        // Listed before the first removal: the walk must not run over folders that change under it.
-        for (const f of [...this.allFiles()]) {
-            if (!isSidecar(f.name)) { continue; }
+        // Listed, and told the store's own, before the first removal: the walk must not run over folders that change under it.
+        for (const f of ownSidecars([...this.allFiles()])) {
             try {
                 fs.unlinkSync(f.path);
                 result.files++;
