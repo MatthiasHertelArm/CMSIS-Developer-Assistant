@@ -2182,9 +2182,22 @@ suite('DebuggingHandler', () => {
                 y.note('getCallStack', threadId, levels, ms);
                 throw new Error('no stack');
             };
-            const noStack = await textAnswer(handlerFor(y).handleDiagnoseFault({ levels: 5, timeoutMs: 4000 }));
+            // The handler's clock stands still: the call stack gets the 4000 ms less the margin of a tenth.
+            const noStack = await textAnswer(handlerFor(y, { now: () => 0 }).handleDiagnoseFault({ levels: 5, timeoutMs: 4000 }));
             assert.ok(noStack.includes('Skipped (timeout or read failure): call stack —'), noStack);
-            assert.deepStrictEqual(y.argsOf('getCallStack'), [[undefined, 5, 4000]]);
+            assert.deepStrictEqual(y.argsOf('getCallStack'), [[undefined, 5, 3600]]);
+        });
+
+        test('diagnose_fault with timeoutMs keeps the fault registers when the call stack never comes', async () => {
+            const x = new ScriptedExecutor();
+            x.registers = { sp: '0x20001000', lr: '-7', pc: '0x08000100', msp: '0x20001000', psp: '0x0' };
+            x.getCallStack = (threadId, levels, ms) => {
+                x.note('getCallStack', threadId, levels, ms);
+                return new Promise<never>(() => undefined);
+            };
+            const reply = await textAnswer(handlerFor(x).handleDiagnoseFault({ timeoutMs: 2000 }));
+            assert.ok(reply.startsWith('=== Fault diagnosis ==='), reply);
+            assert.ok(reply.includes('Skipped (timeout or read failure): call stack —'), reply);
         });
 
         test('a wedged probe is the answer of diagnose_fault, not a partial diagnosis (#3)', async () => {
