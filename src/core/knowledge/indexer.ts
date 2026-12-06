@@ -333,6 +333,43 @@ function pyJson(value: unknown): string {
     return JSON.stringify(value);
 }
 
+/** The most values a unit's frontmatter holds once its aliases are expanded; a long unit has a few hundred. */
+const FRONTMATTER_VALUES_MAX = 100_000;
+
+/**
+ * Why the frontmatter cannot be written out as JSON: an alias that refers
+ * to a collection it is in, or more than {@link FRONTMATTER_VALUES_MAX}
+ * values once the aliases are expanded, as `pyJson` expands them.
+ */
+function expansionFault(meta: unknown): string | undefined {
+    let values = 0;
+    const open = new Set<object>();
+    const visit = (value: unknown): string | undefined => {
+        if (++values > FRONTMATTER_VALUES_MAX) {
+            return 'frontmatter is too large once its aliases are expanded';
+        }
+        if (typeof value !== 'object' || value === null) {
+            return undefined;
+        }
+        if (open.has(value)) {
+            return 'frontmatter refers to itself through an alias';
+        }
+        open.add(value);
+        try {
+            for (const item of Array.isArray(value) ? value : Object.values(value)) {
+                const fault = visit(item);
+                if (fault !== undefined) {
+                    return fault;
+                }
+            }
+            return undefined;
+        } finally {
+            open.delete(value);
+        }
+    };
+    return visit(meta);
+}
+
 function readUnit(file: string, folder: string, report: Report): Unit | undefined {
     let text: string;
     try {
@@ -363,6 +400,11 @@ function readUnit(file: string, folder: string, report: Report): Unit | undefine
     }
     if (!isRecord(meta)) {
         report.error("frontmatter is not a set of 'key: value' fields", file, 2);
+        return undefined;
+    }
+    const fault = expansionFault(meta);
+    if (fault !== undefined) {
+        report.error(fault, file, 2);
         return undefined;
     }
     const lines = new Map<string, number>();

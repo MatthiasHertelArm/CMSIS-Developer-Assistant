@@ -312,6 +312,23 @@ suite('Workspace knowledge indexer', () => {
         assert.ok(lines.includes(".cmsis/kb/concept-none.md:1: error: no frontmatter: a unit starts with a line '---', its YAML fields, and another '---'"), lines.join('\n'));
     });
 
+    test('frontmatter that refers to itself, or whose aliases grow it beyond any unit, is an error, and no index is written', () => {
+        const first = buildWorkspaceIndex(dir, { builderVersion: '0' });
+        const before = fs.readFileSync(first.out);
+        writeUnit(dir, 'concept-cycle.md', unit('concept-cycle', 'extra: &a [*a]\n'));
+        // 18 levels of two aliases each: half a million copies of the text at the bottom in l18 alone, about 7 MB of JSON.
+        const levels = ['l0: &l0 [quokka-text, quokka-text]', ...Array.from({ length: 18 }, (_, i) => `l${i + 1}: &l${i + 1} [*l${i}, *l${i}]`)];
+        writeUnit(dir, 'concept-grown.md', unit('concept-grown', `extra:\n${levels.map((line) => `  ${line}\n`).join('')}`));
+        const result = buildWorkspaceIndex(dir, { builderVersion: '0' });
+        const errors = result.diagnostics.filter((item) => item.severity === 'error').map((item) => diagnosticLine(dir, item));
+        assert.deepStrictEqual(errors, [
+            '.cmsis/kb/concept-cycle.md:2: error: frontmatter refers to itself through an alias',
+            '.cmsis/kb/concept-grown.md:2: error: frontmatter is too large once its aliases are expanded',
+        ]);
+        assert.strictEqual(result.written, false);
+        assert.deepStrictEqual(fs.readFileSync(first.out), before);
+    });
+
     test('CRLF line ends give the same rows as LF, as Python reads the file, and the same lines in a finding', () => {
         const text = unit('concept-ends', '', '## Text\n\nFirst line.\nSecond line.\n\n## More\n\nThird line.');
         const crlf = fs.mkdtempSync(path.join(os.tmpdir(), 'cda-ws-crlf-'));
