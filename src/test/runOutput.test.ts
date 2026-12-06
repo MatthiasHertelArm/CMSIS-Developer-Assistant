@@ -273,6 +273,42 @@ suite('CMSIS Run output', () => {
             assert.strictEqual(shell.listenerCount(), 0, 'dispose drops the subscription');
         });
 
+        test('a reply with less time left than the settlement grace waits only that long for an ended Run\'s output', async () => {
+            const tasks = new FakeTasks();
+            const clock = new ManualClock(1_000);
+            const tracker = new CmsisJobTracker(tasks, clock);
+            const shell = new FakeShell();
+            const attached = attachRunOutput(tracker, shell, clock);
+            const job = tracker.begin('run', undefined);
+            const command = shell.start(FVP_COMMAND_LINE);
+            const run = tasks.start(tasks.execution(runTask(FVP_WORDS)));
+            command.write('partial\r\n');
+            tasks.finish(run, 0);
+            const settled = tracker.job(job.id) ?? job;
+            const began = clock.now();
+            let answered = false;
+            const pending = runOutputsOf(tracker, [settled], began, 100).then((outputs) => {
+                answered = true;
+                return outputs;
+            });
+            clock.advance(began + 99);
+            await settle();
+            assert.strictEqual(answered, false, 'the caller\'s 100 ms have not passed');
+            clock.advance(began + 100);
+            await settle();
+            assert.strictEqual(answered, true, 'the reply came when the caller\'s 100 ms were up');
+            const outputs = await pending;
+            const runExecution = settled.executions.find((execution) => execution.role === 'run');
+            assert.ok(runExecution);
+            const output = outputs?.(runExecution);
+            assert.ok(100 < OUTPUT_SETTLE_MS, 'the caller\'s wait is the shorter one');
+            assert.strictEqual(output?.complete, false, 'given up after the caller\'s 100 ms, not after OUTPUT_SETTLE_MS');
+            assert.deepStrictEqual(output?.view(5, 100).lines, ['partial']);
+            command.end();
+            await settle();
+            attached.dispose();
+        });
+
         /** A terminal command that prints without end; it ends after `cap` chunks so that a reader that never stops cannot hang the suite. */
         function endless(cap: number): { execution: ShellExecutionLike; pulled: () => number; returned: () => boolean; drained: () => Promise<void> } {
             let pulled = 0;
