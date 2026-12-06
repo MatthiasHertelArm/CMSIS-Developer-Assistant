@@ -926,7 +926,12 @@ export class PackDocsHandler {
         const chosen = this.host.documentService?.();
         if (!chosen) { return undefined; }
         if (doc.service) {
-            return { parent: doc.service.parent, name: doc.service.name, ...(doc.service.scope === 'project' && this.lastTarget.solution ? { solution: this.lastTarget.solution } : {}) };
+            // Without its solution the service takes a project row for the user's entry of that name: no entry then.
+            if (doc.service.scope === 'project') {
+                const solution = this.lastTarget.solution;
+                return solution ? { parent: doc.service.parent, name: doc.service.name, solution } : undefined;
+            }
+            return { parent: doc.service.parent, name: doc.service.name };
         }
         const parent = serviceParentOf(doc.inventory?.parent) ?? (doc.arm ? { all: true } as DocParent : this.targetParent(doc));
         if (!parent || !doc.url) { return undefined; }

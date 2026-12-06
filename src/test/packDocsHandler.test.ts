@@ -27,6 +27,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { PackDocsHost, PackDocsLog, defaultSettings } from '../core/packDocs/host';
 import { PdfExtractor, PdftotextExtractor } from '../core/packDocs/pdfExtract';
+import type { DocRef } from '../core/packDocs/pdscBooks';
 import { collectTargetDocs, resolveSvd, resolveTarget } from '../core/packDocs/targetDocs';
 import { textOf } from '../core/toolResult';
 import { PackDocsHandler } from '../packDocsHandler';
@@ -794,6 +795,17 @@ suite('PackDocsHandler for the panel, the Target Documents view and the commands
         // A service that names no file of its own (CMSIS Solution's) is known by its view alone.
         const foreign = { ...world.host, documentService: () => ({ service: {} as typeof service, view: 'the CMSIS view' }) };
         assert.deepStrictEqual(new PackDocsHandler(foreign, options(world)).documentStore(), { view: 'the CMSIS view' });
+    });
+
+    test('a project row whose solution is not known now is no entry: an import never reaches the user\'s document of that name', async () => {
+        // A fresh handler has resolved no target, so it knows no solution: as after a rebuild that replaced the run file.
+        const fresh = new PackDocsHandler(world.host, options(world));
+        const parent = { device: 'STMicroelectronics::STM32F756ZGTx' };
+        const row = { id: 'project-manual', title: 'Manual', scope: 'unlisted', source: 'user', url: 'https://example.com/manual.pdf', cached: false, indexed: false,
+            service: { scope: 'project', parent, name: 'https://example.com/manual.pdf', view: 'the Target Documents view' } } as unknown as DocRef;
+        assert.strictEqual(await fresh.serviceEntry(row), undefined, 'without its solution the service would take it for the user\'s own entry');
+        const own = { ...row, service: { ...(row.service as object), scope: 'user' } } as unknown as DocRef;
+        assert.deepStrictEqual(await fresh.serviceEntry(own), { parent, name: 'https://example.com/manual.pdf' }, 'a row of the user needs no solution');
     });
 
     test('a document is named to the service by its parent and name; a web document it does not list yet is added as a reference first', async () => {
