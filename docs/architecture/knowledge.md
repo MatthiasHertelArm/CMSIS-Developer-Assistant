@@ -84,7 +84,7 @@ that a project needs no Python tool.
   (`indexState`: missing, or older than the newest file or folder under
   `.cmsis/kb`, so a deleted unit counts). A missing or stale index gets one
   notification that offers the build; *Not Now* and a failed build are not
-  asked again until a unit changes. The findings go to the Problems view by
+  asked again in this window until a unit changes. The findings go to the Problems view by
   unit file and line. The command **Build Workspace Knowledge Index** builds
   on demand. A build ends when the index is written: the notification of its
   result is shown and not waited for, because VS Code settles a notification
@@ -178,7 +178,7 @@ that a project needs no Python tool.
   pack's, the workspace's) gives the lines it gave before.
 - **The reply says what it leaves out.** A node can have hundreds of
   relations, and `knowledge_expand` prints 40. The header of a cut list
-  names every relation of the node with its count (`relationCountsOf`), so
+  without `relation` names every relation of the node with its count (`relationCountsOf`), so
   that the agent knows which `relation` narrows it, and says the order when
   read links are among the lines. The quotes of a read link, which say why
   it is there, are shown for one relation only: under every line of a
