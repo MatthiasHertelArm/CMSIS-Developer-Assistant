@@ -140,7 +140,7 @@ function entriesOf(value: unknown, keyField: 'device' | 'board'): InventoryEntry
 /**
  * A name or path of the inventory as a local path: `${CMSIS_PACK_ROOT}` and
  * a `file://` URL expanded as CMSIS Solution expands them; undefined for a
- * web URL.
+ * web URL and for a relative path.
  */
 export function localPathOf(text: string, packRoot: string): string | undefined {
     if (isUrl(text)) {
@@ -155,7 +155,8 @@ export function localPathOf(text: string, packRoot: string): string | undefined 
         }
     }
     local = local.replace(/^\$\{CMSIS_PACK_ROOT\}(?=[/\\]|$)/, packRoot.replace(/[/\\]+$/, ''));
-    return path.resolve(local);
+    // A relative path, as a hand edit writes it, names no file: resolved it would be one of the working directory.
+    return path.isAbsolute(local) ? path.resolve(local) : undefined;
 }
 
 /** The inventory in `text`, as CMSIS Solution writes it (`docs:` with `devices`, `boards`, `commons`). */
@@ -265,6 +266,10 @@ export function inventoryDocRef(doc: InventoryDoc, scope: 'device' | 'board', pa
     };
     if (path.extname(file).toLowerCase() !== '.pdf') {
         ref.unsupported = true;
+    }
+    if (!path.isAbsolute(file)) {
+        ref.missing = true; // a relative name would be a file of the working directory
+        return ref;
     }
     try {
         ref.sizeBytes = fs.statSync(file).size;

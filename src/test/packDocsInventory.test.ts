@@ -208,6 +208,23 @@ suite('CMSIS Solution document inventory (2.9.2 stage 1)', () => {
         assert.deepStrictEqual(merged.map((doc) => doc.path), [userCopy], 'the expanded pack file is a pack file: not added');
     });
 
+    test('a relative name or copy, as a hand edit writes it, is no file of the working directory: the document is missing', () => {
+        const cwd = path.join(tmp, 'cwd');
+        fs.mkdirSync(cwd);
+        fs.writeFileSync(path.join(cwd, 'manual.pdf'), MINIMAL_PDF);
+        const yaml = ['docs:', '  devices:', '    - device: ST::STM32F756ZGTx', '      docs:', '        - name: manual.pdf', '          mode: user',
+            '        - name: /Users/me/Downloads/guide.pdf', '          mode: user', '          path: manual.pdf'].join('\n');
+        const before = process.cwd();
+        process.chdir(cwd);
+        try {
+            const docs = inventoryDocsFor(parseInventory(yaml, 'x', packRoot), { device: { name: 'STM32F756ZGTx' } });
+            assert.deepStrictEqual(docs.map((doc) => [doc.missing, doc.sizeBytes, doc.inventory?.copy]),
+                [[true, undefined, undefined], [true, undefined, undefined]]);
+        } finally {
+            process.chdir(before);
+        }
+    });
+
     test('the states: a download that failed in the CMSIS view, a user document, one removed since; fetch_doc\'s failure names the view\'s actions', () => {
         const failed: DocRef = { id: 'web/www-st-com/abc', title: 'Data Sheet', scope: 'device', source: 'web', url: 'https://www.st.com/x.pdf',
             cached: false, indexed: false, inventory: { error: 'Download failed' } };
