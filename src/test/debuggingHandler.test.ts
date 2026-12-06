@@ -3956,6 +3956,37 @@ suite('DebuggingHandler', () => {
                 }
             });
 
+            test('convert and refresh with a target while a build runs are refused before the switch', async () => {
+                const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cda-convert-building-'));
+                try {
+                    const solution = path.join(dir, 'demo.csolution.yml');
+                    fs.writeFileSync(solution, 'solution: {target-types: [{type: HE}, {target-set: [{set: debug}, {set: release}], type: HP}]}\n');
+                    let active = 'HE';
+                    const issued: string[] = [];
+                    const v3 = {
+                        getBoards: async () => [], getDevices: async () => [], getDraftProjects: async () => [], createNewSolution: async () => undefined,
+                        getTargets: async () => ['HE', 'HP@debug', 'HP@release'],
+                        setActiveTarget: async (name: string) => { issued.push(`set ${name}`); active = name; },
+                        convertSolution: async () => { issued.push('convert'); return { success: true, severity: 'success', detection: false, logMessages: { success: true } }; },
+                    };
+                    const handle = { isActive: true, version: '1.74.0', exports: { getApi: (version: number) => { if (version !== 3) { throw new Error('no'); } return v3; } }, activate: async () => undefined };
+                    const w = jobWorld(20, { workspaceFolders: () => [{ uri: vscode.Uri.file(dir), name: 'ws', index: 0 }], solutionExtension: () => handle });
+                    registrations = standIns({
+                        'cmsis-csolution.getSolutionFile': () => solution,
+                        'cmsis-csolution.getActiveTargetSet': () => active,
+                    });
+                    const building = w.tracker.begin('build', 'HE');
+                    for (const action of ['convert', 'refresh'] as const) {
+                        const refused = await refusalOf(w.handler.handleCmsisCommand({ action, target: 'HP@debug' }), 'TASK_FAILED');
+                        assert.strictEqual(refused.message, `CMSIS '${action}' on HE not started: the build (job ${building.id}) is still running, and its cbuild converts too.`);
+                    }
+                    assert.deepStrictEqual(issued, [], 'no switch, no convert under the running build');
+                    w.tracker.dispose();
+                } finally {
+                    fs.rmSync(dir, { recursive: true, force: true });
+                }
+            });
+
             test('target switching rejects malformed or unsupported YAML before settings or activation change', async () => {
                 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cda-invalid-target-'));
                 try {

@@ -2075,6 +2075,9 @@ export async function runCmsisAction(
         }
     }
 
+    if (action === 'convert' || action === 'refresh') {
+        refuseConvertUnderBuild(tracker, `CMSIS '${action}'${onTarget(active)}`);
+    }
     let switchedFrom: string | undefined;
     if (wanted && !targetMatches(active, wanted)) {
         if (executor.hasDebugSession()) {
@@ -2307,6 +2310,18 @@ function mtimeOf(file: string): number | undefined {
 const CONVERT_LINES = 12;
 
 /**
+ * Refuses a convert or refresh while a build or rebuild runs: its cbuild
+ * converts too, and CMSIS Solution would refresh under it.
+ */
+function refuseConvertUnderBuild(tracker: CmsisJobTracker, what: string): void {
+    const building = BUILD_ACTIONS.map((kind) => tracker.inFlight(kind)).find((job): job is Job => job !== undefined);
+    if (building) {
+        throw new ToolError('TASK_FAILED', `${what} not started: the ${building.action} (job ${building.id}) is still running, and its cbuild converts too.`,
+            'Wait for it with cmsis_action {action:\'status\'}; then repeat the call.');
+    }
+}
+
+/**
  * `convert` and `refresh`: csolution convert of the active target set
  * through API version 3 (`convertSolution`, no build); `refresh` asks for
  * the RTE update, which writes the files a component brings that a build
@@ -2320,12 +2335,7 @@ async function convertSolution(host: HandlerHost, tag: string, deadline: number,
     const what = `CMSIS '${action}'${tag}`;
     const updateRte = action === 'refresh';
     const convert = requireV3Method(peekSolutionApi(host.solutionExtension()) ?? ({} as SolutionApi), 'convertSolution', what);
-    const tracker = host.cmsisJobs();
-    const building = BUILD_ACTIONS.map((kind) => tracker.inFlight(kind)).find((job): job is Job => job !== undefined);
-    if (building) {
-        throw new ToolError('TASK_FAILED', `${what} not started: the ${building.action} (job ${building.id}) is still running, and its cbuild converts too.`,
-            'Wait for it with cmsis_action {action:\'status\'}; then repeat the call.');
-    }
+    refuseConvertUnderBuild(host.cmsisJobs(), what);
     const startedAt = host.now();
     const waitMs = Math.max(1, deadline - DEADLINE_MARGIN_MS - startedAt);
     let result: ApiConvertResult | undefined;
