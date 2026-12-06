@@ -91,7 +91,7 @@ export function shortPath(p: string): string {
     return parts.length <= 3 ? p : `…/${parts.slice(-3).join('/')}`;
 }
 
-export function parseBuildLog(text: string, file: string, stat?: { size: number; mtimeMs: number }): BuildLogSummary {
+export function parseBuildLog(text: string, file: string, stat?: { size: number; mtimeMs: number }, header?: string): BuildLogSummary {
     const lines = text.replace(ANSI, '').split(/\r?\n/);
     const summary: BuildLogSummary = {
         file, sizeBytes: stat?.size ?? Buffer.byteLength(text), mtimeMs: stat?.mtimeMs ?? 0, lines: lines.length,
@@ -235,28 +235,36 @@ export function parseBuildLog(text: string, file: string, stat?: { size: number;
         summary.ok = false;
     }
     // A log the extension captured names cbuild's exit code in its first line (resultLogHeader in buildResult.ts).
-    const exit = /^\[cmsis-developer-assistant\] Output of .* cbuild exit code (-?\d+)\.$/.exec(lines[0]?.trim() ?? '');
-    if (summary.ok === undefined && exit && Number(exit[1]) !== 0) {
+    // A non-zero one wins over what one context printed: "no work to do" there and a crash in the next is a failure.
+    const exit = /^\[cmsis-developer-assistant\] Output of .* cbuild exit code (-?\d+)\.$/.exec((header ?? lines[0])?.trim() ?? '');
+    if (exit && Number(exit[1]) !== 0) {
         summary.ok = false;
     }
     return summary;
 }
 
+/** How much of the start of a large log is read for its first line. */
+const HEADER_BYTES = 4_096;
+
 export function readBuildLog(file: string, maxBytes = 16 * 1024 * 1024): BuildLogSummary {
     const stat = fs.statSync(file);
     let text: string;
+    let header: string | undefined;
     if (stat.size > maxBytes) {
-        // Keep the tail: the failure and the summary are at the end.
+        // Keep the tail: the failure and the summary are at the end. The first line, the captured log's header, is read apart.
         const fd = fs.openSync(file, 'r');
         try {
             const buf = Buffer.alloc(maxBytes);
             fs.readSync(fd, buf, 0, maxBytes, stat.size - maxBytes);
             text = buf.toString('utf-8');
+            const head = Buffer.alloc(Math.min(HEADER_BYTES, maxBytes));
+            const read = fs.readSync(fd, head, 0, head.length, 0);
+            header = head.toString('utf-8', 0, read).split(/\r?\n/)[0];
         } finally { fs.closeSync(fd); }
     } else {
         text = fs.readFileSync(file, 'utf-8');
     }
-    return parseBuildLog(text, file, { size: stat.size, mtimeMs: stat.mtimeMs });
+    return parseBuildLog(text, file, { size: stat.size, mtimeMs: stat.mtimeMs }, header);
 }
 
 /** Cheap check that a `.log` is a build log and not, say, a serial capture. */
