@@ -598,6 +598,31 @@ suite('CMSIS Solution API version 3 (2.9.1)', () => {
             assert.match(unredacted.text, /HTTPS_PROXY=http:\/\/alice:example-password@proxy\.example:8080/, 'without redaction every value is shown');
         });
 
+        test('environment: a proxy setting without a scheme is read as an authority, and its password is withheld', async () => {
+            const yaml = [
+                'cmsis-tools-environment:',
+                '  environment:',
+                '    variables:',
+                '      HTTPS_PROXY: alice:example-password@proxy.example:8080',
+                '      all_proxy: bob:other-password@proxy.example:1080',
+                '      HTTP_PROXY: proxy.example:8080',
+                '      NOT_A_PROXY: carol:kept@example',
+            ].join('\n');
+            const passAll = (_name: string, value: string): { value: string; redacted: boolean } => ({ value, redacted: false });
+            const reply = await ask(v3({ getToolsEnvironment: async () => yaml }), { what: 'environment' }, soon(), passAll);
+            for (const secret of ['example-password', 'other-password']) {
+                assert.ok(!reply.text.includes(secret), reply.text);
+                assert.ok(!JSON.stringify(reply.data).includes(secret));
+            }
+            assert.strictEqual(reply.data?.withheld, 2);
+            assert.deepStrictEqual(reply.data?.variables, {
+                all_proxy: '<redacted: possible secret>',
+                HTTP_PROXY: 'proxy.example:8080',
+                HTTPS_PROXY: '<redacted: possible secret>',
+                NOT_A_PROXY: 'carol:kept@example',
+            });
+        });
+
         test('a getter waiting for Arm Tools answers running; a version 2 is TOOL_DISABLED for each kind', async () => {
             const waiting = await ask(v3({ getToolchains: () => never() }), { what: 'toolchains' }, soon(50));
             assert.strictEqual(waiting.status, 'running');
