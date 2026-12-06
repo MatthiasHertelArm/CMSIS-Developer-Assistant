@@ -159,6 +159,21 @@ suite('Workspace knowledge indexer', () => {
             [".cmsis/kb/proc-core-thing.md:2: warning: id 'proc-core-thing' is also in an index a reader asks before this one (the core index, a pack's or the user's own); rename the unit"]);
     });
 
+    test('the index being built is no index a reader asks before it, also when the setting names it', () => {
+        writeUnit(dir, 'concept-a.md', unit('concept-a'));
+        writeUnit(dir, 'concept-b.md', unit('concept-b'));
+        const first = buildWorkspaceIndex(dir, { builderVersion: '0' });
+        fs.rmSync(path.join(workspaceUnitsDir(dir), 'concept-b.md'));
+        writeUnit(dir, 'concept-c.md', unit('concept-c', 'requires: [concept-b]\n'));
+        const spelled = path.join(dir, '.cmsis', '..', '.cmsis', 'knowledge.db');
+        for (const own of [first.out, spelled]) {
+            const warnings = buildWorkspaceIndex(dir, { builderVersion: '0', known: [own], write: false }).diagnostics
+                .filter((item) => item.severity === 'warning').map((item) => item.message);
+            assert.deepStrictEqual([warnings.some((message) => message.includes('is also in an index')), warnings.some((message) => message.startsWith("requires 'concept-b'"))],
+                [false, true], `${own}: ${warnings.join('\n')}`);
+        }
+    });
+
     test('errors leave the old index in place', () => {
         const first = buildWorkspaceIndex(dir, { builderVersion: '0' });
         const before = fs.readFileSync(first.out);

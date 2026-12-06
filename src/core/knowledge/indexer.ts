@@ -610,6 +610,18 @@ export function titleAliases(title: string): string[] {
     return out;
 }
 
+/** Whether two paths name the same file, links resolved; a path that does not exist is compared as written. */
+function sameFile(a: string, b: string): boolean {
+    const real = (file: string): string => {
+        try {
+            return fs.realpathSync.native(file);
+        } catch {
+            return path.resolve(file);
+        }
+    };
+    return real(a) === real(b);
+}
+
 /** Whether a rename failed the way it does on Windows while a process has the target open. */
 function heldOpen(caught: unknown): boolean {
     const code = (caught as NodeJS.ErrnoException | undefined)?.code;
@@ -671,7 +683,8 @@ export function buildWorkspaceIndex(folder: string, options: BuildIndexOptions):
         report.warning(`${unitsDir}: no units`);
     }
 
-    const known = knownIds(options.known ?? [], report);
+    // The index being built is no index a reader asks before it, however the setting spells its path.
+    const known = knownIds((options.known ?? []).filter((file) => !sameFile(file, out)), report);
     for (const unit of units) {
         const id = unit.meta.id as string;
         if (known.has(id)) {
