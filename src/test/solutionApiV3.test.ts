@@ -509,6 +509,14 @@ suite('CMSIS Solution API version 3 (2.9.1)', () => {
             assert.match(refused.hint ?? '', /<project>\.<build-type>\+<target-type>/);
         });
 
+        test('packs missing: a version install_pack refuses is not offered for install', async () => {
+            const api = v3({ getPacks: async () => ({ packs: [{ pack: 'Vendor::DFP@1.2', origin: 'Blinky.csolution.yml' }] }) });
+            const reply = await ask(api, { what: 'packs', scope: 'missing', context: 'Blinky.Debug+HP' });
+            const entries = reply.data?.entries as Array<{ install?: string }> | undefined;
+            assert.strictEqual(entries?.[0].install, undefined, JSON.stringify(entries));
+            assert.match(reply.text, /- Vendor::DFP@1\.2 \(required by Blinky\.csolution\.yml\) → no exact version: cmsis_query \{what:'packs', name:'DFP'\} lists the versions there are/);
+        });
+
         test('toolchains and debuggers: as registered, and the adapters labelled as a catalog', async () => {
             const toolchains = await ask(v3(), { what: 'toolchains' });
             assert.strictEqual(toolchains.text, [

@@ -35,6 +35,7 @@
  */
 
 import { parseCmsisYaml, readToolsEnvironment } from './buildFailure';
+import { parsePackRequest } from './packInstall';
 import {
     ApiPackData,
     ApiPackScope,
@@ -199,9 +200,17 @@ function listedPack(pack: ApiPackData): { line: string; data: JsonObject } {
     return { line: `- ${id}${parts.length > 0 ? ` — ${parts.join(' — ')}` : ''}`, data };
 }
 
-/** A pack is installable by `install_pack` when it names one exact version. */
+/** A pack is installable by `install_pack` when it names one exact version: what the installer's own check takes. */
 function exactPack(text: string | undefined): string | undefined {
-    return text !== undefined && /^[^:\s]+::[^@\s]+@\d[\w.+-]*$/.test(text) ? text : undefined;
+    if (text === undefined) {
+        return undefined;
+    }
+    try {
+        parsePackRequest(text);
+        return text;
+    } catch {
+        return undefined;
+    }
 }
 
 /** One pack of the `missing` scope: the requirement, where it comes from, and the call that installs it. */
