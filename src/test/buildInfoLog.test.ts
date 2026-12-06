@@ -24,6 +24,7 @@ import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
 import { looksLikeBuildLog, parseBuildLog, readBuildLog, shortPath } from '../core/buildInfo/buildLog';
+import { resultLogHeader } from '../core/buildResult';
 import { BUILDINFO_FIXTURES } from './buildInfoElf.test';
 
 suite('buildInfo/buildLog', () => {
@@ -182,6 +183,13 @@ suite('buildInfo/buildLog', () => {
             ['error', 'cbuild', 'csolution', undefined, undefined, undefined, 'undefined variables in Blinky.cproject.yml: $Board-Layer$'],
         ]);
         assert.deepStrictEqual([s.errors, s.warnings, s.notes, s.ok], [6, 1, 0, false]);
+    });
+
+    test('a captured log whose cbuild exit code is not 0 is a failed build, also without a line the parser knows', () => {
+        const failed = parseBuildLog(resultLogHeader('CMSIS Build', 1) + 'segmentation fault\n', 'build-Debug.log');
+        assert.strictEqual(failed.ok, false);
+        const plain = parseBuildLog(resultLogHeader('CMSIS Build', 0) + 'nothing to say\n', 'build-Debug.log');
+        assert.strictEqual(plain.ok, undefined, 'exit 0 without a summary line says no more than before');
     });
 
     test('looksLikeBuildLog and shortPath', () => {

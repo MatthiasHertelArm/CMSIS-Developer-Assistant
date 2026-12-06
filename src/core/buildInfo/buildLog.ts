@@ -233,6 +233,11 @@ export function parseBuildLog(text: string, file: string, stat?: { size: number;
     } else if (summary.errors || summary.failedSteps.length) {
         summary.ok = false;
     }
+    // A log the extension captured names cbuild's exit code in its first line (resultLogHeader in buildResult.ts).
+    const exit = /^\[cmsis-developer-assistant\] Output of .* cbuild exit code (-?\d+)\.$/.exec(lines[0]?.trim() ?? '');
+    if (summary.ok === undefined && exit && Number(exit[1]) !== 0) {
+        summary.ok = false;
+    }
     return summary;
 }
 
