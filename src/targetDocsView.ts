@@ -323,6 +323,13 @@ export function registerTargetDocsView(context: vscode.ExtensionContext, handler
     }
 }
 
+/** Whether `file` lies inside `folder`; `paths` is the path module of the platform (`path.win32` in a test). */
+export function insideFolder(folder: string, file: string, paths: typeof path = path): boolean {
+    const relative = paths.relative(folder, file);
+    // On Windows a file on another drive has no relative path: relative() answers the file's own.
+    return !relative.startsWith('..') && !paths.isAbsolute(relative);
+}
+
 /**
  * Add a document to the target: a file or a URL, its parent (device, board,
  * core, pack, vendor, all targets), and for a file inside the project or a
@@ -352,7 +359,7 @@ export async function addDocument(handlers: PackDocsHandlers): Promise<void> {
     if (!parent) { return; }
     let scope: DocScope = 'user';
     const projectDir = context.solution ? path.dirname(context.solution) : undefined;
-    const insideProject = projectDir !== undefined && (!what.file || !path.relative(projectDir, source).startsWith('..'));
+    const insideProject = projectDir !== undefined && (!what.file || insideFolder(projectDir, source));
     if (insideProject) {
         const picked = await vscode.window.showQuickPick([
             { label: 'For me', description: 'this machine only (default)', scope: 'user' as DocScope },

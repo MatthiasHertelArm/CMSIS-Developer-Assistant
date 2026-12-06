@@ -26,10 +26,11 @@
 
 import * as vscode from 'vscode';
 import * as assert from 'assert';
+import * as path from 'path';
 import { LISTED_SOLUTION_GLOB, isSolutionFile } from '../core/bootstrapState';
 import type { DocRef } from '../core/packDocs';
 import type { PackDocsHandlers } from '../packDocsDispatch';
-import { SolutionSearch, TargetDocsProvider, followSolutions, mayChangeTarget, registerTargetDocsView } from '../targetDocsView';
+import { SolutionSearch, TargetDocsProvider, followSolutions, insideFolder, mayChangeTarget, registerTargetDocsView } from '../targetDocsView';
 
 /** A workspace whose files the test names; it records the searches and hands out the watchers' listeners. */
 function fakeWorkspace(files: string[], options: { watchers?: boolean } = {}): {
@@ -176,5 +177,13 @@ suite('Target Documents view: when it shows and what reloads it', () => {
             context.subscriptions.forEach((subscription) => subscription.dispose());
         }
         assert.strictEqual(live, 0, 'the view\'s dispose ends it');
+    });
+
+    test('a file is inside the project only on its drive and under its folder', () => {
+        assert.strictEqual(insideFolder('C:\\work\\proj', 'D:\\Downloads\\manual.pdf', path.win32), false, 'another drive');
+        assert.strictEqual(insideFolder('C:\\work\\proj', 'C:\\work\\proj\\docs\\manual.pdf', path.win32), true);
+        assert.strictEqual(insideFolder('C:\\work\\proj', 'C:\\work\\other\\manual.pdf', path.win32), false);
+        assert.strictEqual(insideFolder('/work/proj', '/work/proj/docs/manual.pdf', path.posix), true);
+        assert.strictEqual(insideFolder('/work/proj', '/home/u/manual.pdf', path.posix), false);
     });
 });
