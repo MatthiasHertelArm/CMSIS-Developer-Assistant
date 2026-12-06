@@ -547,7 +547,7 @@ function lint(unit: Unit, report: Report): boolean {
         }
     }
     if (type === 'troubleshooting' && asList(meta.symptoms).length === 0 && !pattern) {
-        report.warning("a troubleshooting unit without 'symptoms' or 'symptom_regex' is never found by its message",
+        report.warning("a troubleshooting unit without 'symptoms' or 'symptom_regex' is found by its message only through the words of its title and text",
             file, lineOf(unit, 'type'));
     }
     if (!meta.license) {
