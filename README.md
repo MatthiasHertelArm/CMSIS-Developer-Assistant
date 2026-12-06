@@ -278,6 +278,10 @@ build checks all units and lists errors and warnings in the **Problems** view
 with file and line. The index is written when no unit has an error, and the
 agent finds the new units with its next search.
 
+Commit a project's units in `.cmsis/kb/` and add `.cmsis/knowledge.db` to
+the project's `.gitignore`: the index is built from the units, and when a
+clone of the project is opened, the extension offers to build it.
+
 Agent Skills (`SKILL.md` files with `name` and `description`) use a different
 format and are not read as units. See
 [Your own knowledge](docs/user-guide.md#your-own-knowledge) in the user guide

@@ -283,7 +283,15 @@ The knowledge tools read the core index the extension ships and the indexes of t
 | A project | `.cmsis/kb/**/*.md` of a workspace folder | `.cmsis/knowledge.db` of that folder | In a window that has the folder open |
 | You | `.cmsis/kb/**/*.md` of your home folder: `~/.cmsis/kb/`, on Windows `%USERPROFILE%\.cmsis\kb\` | `~/.cmsis/knowledge.db`, beside your documents | In every window, with or without a workspace |
 
-A unit is one Markdown file about one thing: how a task is done on your board, a rule of your team, the cause and the fix of an error message. Sub-folders are for your own order and mean nothing to the index (`.cmsis/kb/segger/`); a `README.md` and a folder whose name starts with a dot are not read. Keep the units under version control with the project; the index is built from them and can be built again at any time. The units of a project hold for every project their `applies_to` fits, and those without `applies_to` for every project. The previews 2.9.5 and 2.9.6-preview1 named the folder of a workspace `.cmsis/units/`: a workspace folder that still has it, and no `.cmsis/kb/`, is told to rename it, and nothing is read from the old folder.
+A unit is one Markdown file about one thing: how a task is done on your board, a rule of your team, the cause and the fix of an error message. Sub-folders are for your own order and mean nothing to the index (`.cmsis/kb/segger/`); a `README.md` and a folder whose name starts with a dot are not read. The units of a project hold for every project their `applies_to` fits, and those without `applies_to` for every project. The previews 2.9.5 and 2.9.6-preview1 named the folder of a workspace `.cmsis/units/`: a workspace folder that still has it, and no `.cmsis/kb/`, is told to rename it, and nothing is read from the old folder.
+
+**The units go into git, the index does not.** `.cmsis/knowledge.db` is a build product: the extension builds it from the units, on any machine and at any time. A project commits its units in `.cmsis/kb/` and ignores the index, with one line in the `.gitignore` at the root of the workspace folder:
+
+```gitignore
+.cmsis/knowledge.db
+```
+
+Whoever clones the project has the units and no index; when they open the folder, a notification offers to build it (**Build Index**, below). Your own index, `~/.cmsis/knowledge.db`, is in no project.
 
 ### Building the index
 
