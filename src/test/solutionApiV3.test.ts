@@ -539,6 +539,34 @@ suite('CMSIS Solution API version 3 (2.9.1)', () => {
             assert.strictEqual(reply.data?.withheld, 3);
         });
 
+        test('environment: a URL with a user\'s password is withheld under any name; one without a password is shown', async () => {
+            const yaml = [
+                'cmsis-tools-environment:',
+                '  environment:',
+                '    variables:',
+                '      HTTPS_PROXY: http://alice:example-password@proxy.example:8080',
+                '      HTTP_PROXY: http://proxy.example:8080',
+                '      USER_ONLY: http://alice@proxy.example:8080',
+                '      USER_EMPTY: http://alice:@proxy.example:8080',
+                '      AT_IN_PATH: http://proxy.example:8080/a@b',
+            ].join('\n');
+            const passAll = (_name: string, value: string): { value: string; redacted: boolean } => ({ value, redacted: false });
+            const reply = await ask(v3({ getToolsEnvironment: async () => yaml }), { what: 'environment' }, soon(), passAll);
+            assert.ok(!reply.text.includes('example-password'), reply.text);
+            assert.ok(!JSON.stringify(reply.data).includes('example-password'));
+            assert.match(reply.text, /HTTPS_PROXY=<redacted: possible secret>/);
+            assert.strictEqual(reply.data?.withheld, 1);
+            assert.deepStrictEqual(reply.data?.variables, {
+                AT_IN_PATH: 'http://proxy.example:8080/a@b',
+                USER_EMPTY: 'http://alice:@proxy.example:8080',
+                HTTP_PROXY: 'http://proxy.example:8080',
+                HTTPS_PROXY: '<redacted: possible secret>',
+                USER_ONLY: 'http://alice@proxy.example:8080',
+            });
+            const unredacted = await ask(v3({ getToolsEnvironment: async () => yaml }), { what: 'environment' });
+            assert.match(unredacted.text, /HTTPS_PROXY=http:\/\/alice:example-password@proxy\.example:8080/, 'without redaction every value is shown');
+        });
+
         test('a getter waiting for Arm Tools answers running; a version 2 is TOOL_DISABLED for each kind', async () => {
             const waiting = await ask(v3({ getToolchains: () => never() }), { what: 'toolchains' }, soon(50));
             assert.strictEqual(waiting.status, 'running');

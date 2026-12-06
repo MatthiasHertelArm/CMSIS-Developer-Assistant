@@ -77,6 +77,8 @@ const CONTEXT_HINT = 'Pass context as <project>.<build-type>+<target-type> of th
 
 /** An environment variable whose name says it holds a credential: a part of it, between underscores, is one. */
 const SECRET_ENV_NAME = /(^|_)(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIALS?|AUTH)(_|$)/i;
+/** A value holding a URL whose user information carries a password (`scheme://user:password@host`), as a proxy setting does. */
+const URL_WITH_PASSWORD = /[a-z][a-z0-9+.-]*:\/\/[^\s/?#@:]*:[^\s/?#@]+@/i;
 /** What a withheld value reads as; the same words as the variable views. */
 const WITHHELD = '<redacted: possible secret>';
 
@@ -267,9 +269,11 @@ async function showEnvironment(api: SolutionApi, clock: Clock, deadline: number,
     }
     let withheld = 0;
     const variables: JsonObject = {};
-    // Environment names carry prefixes (ARTIFACTORY_PASSWORD, MY_API_KEY) that a whole-name rule misses.
+    // Environment names carry prefixes (ARTIFACTORY_PASSWORD, MY_API_KEY) that a whole-name rule misses;
+    // a proxy URL carries its password under a name that is no secret's (HTTPS_PROXY).
     const judge: Redact | undefined = redact === undefined ? undefined
-        : (name, value) => (SECRET_ENV_NAME.test(name) && value.length > 0 ? { value: WITHHELD, redacted: true } : redact(name, value));
+        : (name, value) => ((SECRET_ENV_NAME.test(name) && value.length > 0) || URL_WITH_PASSWORD.test(value)
+            ? { value: WITHHELD, redacted: true } : redact(name, value));
     const variableLines: string[] = [];
     for (const [name, raw] of Object.entries(environment.variables).sort(([a], [b]) => a.localeCompare(b))) {
         const shown = judge ? judge(name, raw) : { value: raw, redacted: false };
