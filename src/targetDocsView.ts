@@ -340,7 +340,7 @@ export function insideFolder(folder: string, file: string, paths: typeof path = 
 export async function addDocument(handlers: PackDocsHandlers): Promise<void> {
     const context = await handlers.docs.serviceContext();
     if (!context) {
-        void vscode.window.showWarningMessage('CMSIS Developer Assistant: no target resolves in this window, or the document service is off (setting packDocs.documentService).');
+        void vscode.window.showWarningMessage('CMSIS Developer Assistant: no target resolves in this window.');
         return;
     }
     const what = await vscode.window.showQuickPick([
