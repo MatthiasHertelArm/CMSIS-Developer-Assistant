@@ -487,6 +487,20 @@ suite('PackDocsHandler (end to end, through the document service)', () => {
             [parentKey({ board: h.targetKeys().board! })]);
     });
 
+    test('fetch_doc: a failure of another bundle\'s document service is read by its shape: a cancel is no request', async () => {
+        const url = 'https://cancel.example/manual.pdf';
+        const { fn } = fakeFetch({});
+        const chosen = serviceWith(world, fn).documentService!()!;
+        const requests: string[] = [];
+        chosen.service.downloadDocument = async () => { throw Object.assign(new Error('cancelled'), { error: { kind: 'cancelled', detail: 'stopped by the user' } }); };
+        chosen.service.requestDocument = async (_parent, name) => { requests.push(name); };
+        const h = new PackDocsHandler({ ...world.host, storageDir: path.join(world.root, 'store-cancel'), fetchFn: fn, documentService: () => chosen },
+            { timeoutMs: 5_000, workspaceRoot: () => world.workspace, extractor: new FakeExtractor(['x']) });
+        const reply = textOf(await h.handleFetchDoc({ url }));
+        assert.match(reply, /^Could not fetch web\/cancel-example\//, reply);
+        assert.deepStrictEqual(requests, [], 'a cancel is not the user\'s to resolve');
+    });
+
     test('fetch_doc: after the user imported the document elsewhere, the retry uses that copy instead of downloading again', async () => {
         const url = 'https://wall.example/datasheet.pdf';
         const { fn } = fakeFetch({ [url]: () => new Response('<html>Sign in</html>', { status: 403, headers: { 'content-type': 'text/html' } }) });

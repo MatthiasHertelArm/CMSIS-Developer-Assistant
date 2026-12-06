@@ -40,7 +40,7 @@ import { documentFailureText, serviceParentOf } from './core/packDocs/documentAp
 import { serviceDocRef, targetParents } from './core/packDocs/serviceDocs';
 import { targetCores, targetSolution } from './core/packDocs/targetDocs';
 import { migrateLegacyDocuments } from './core/packDocs/legacyMigration';
-import { DocParent, DocumentFailure, DocumentInfo, DocumentService } from './docService/contract';
+import { DocParent, DocumentError, DocumentFailure, DocumentInfo, DocumentService } from './docService/contract';
 import type { FetchRecord } from './core/packDocs/pageStore';
 import { inventoryErrorOf, REQUEST_PREFIX, requestErrorText, setInventoryError } from './core/packDocs/inventoryWriter';
 import { runTool } from './core/toolRun';
@@ -163,6 +163,19 @@ interface DownloadFailure {
     outcome: Extract<FetchOutcome, { ok: false }>;
     attempts: number;
     reported: boolean;
+}
+
+/**
+ * The failure a document service rejected with: its `DocumentFailure`, or
+ * one of another bundle (CMSIS Solution's service) read by its shape, as
+ * `documentFailureText()` reads it. Undefined for any other rejection.
+ */
+function failureOf(caught: unknown): DocumentError | undefined {
+    if (caught instanceof DocumentFailure) {
+        return caught.error;
+    }
+    const error = (caught as { error?: { kind?: unknown } | null } | undefined)?.error;
+    return error !== undefined && error !== null && typeof error.kind === 'string' ? error as DocumentError : undefined;
 }
 
 export class PackDocsHandler {
@@ -1106,10 +1119,11 @@ export class PackDocsHandler {
                 },
             };
         } catch (caught) {
-            const kind = caught instanceof DocumentFailure ? caught.error.kind : 'unknown';
+            const known = failureOf(caught);
+            const kind = known?.kind ?? 'unknown';
             // The source's own words, as before; the kind leads only where it tells the user what to do.
-            const failure = caught instanceof DocumentFailure && caught.error.detail && kind !== 'login-required' && kind !== 'not-pdf'
-                ? caught.error.detail : documentFailureText(caught);
+            const failure = known?.detail && kind !== 'login-required' && kind !== 'not-pdf'
+                ? known.detail : documentFailureText(caught);
             if (kind === 'html') {
                 // The service has recorded that the document is HTML only (the failure on its entry): the listing reads it from
                 // there. The reply names the document and its edition, which the entry takes too.
@@ -1133,14 +1147,14 @@ export class PackDocsHandler {
             try {
                 await service.requestDocument(parent, name, {
                     by: 'agent', reason: requestErrorText(failure, doc.url), title: doc.title,
-                    ...(caught instanceof DocumentFailure ? { error: caught.error } : {}),
+                    ...(known ? { error: known } : {}),
                 }, solution);
             } catch (requestFailed) {
                 this.host.log.debug(`fetch_doc: the request for ${doc.id} was not recorded (${documentFailureText(requestFailed)})`);
             }
             doc.service = {
                 parent, name, scope: doc.service?.scope ?? 'user', view, requested: { by: 'agent', reason: requestErrorText(failure, doc.url) },
-                ...(caught instanceof DocumentFailure ? { error: { ...caught.error } } : {}),
+                ...(known ? { error: { ...known } } : {}),
             };
             return { ok: false, error: failure };
         }
