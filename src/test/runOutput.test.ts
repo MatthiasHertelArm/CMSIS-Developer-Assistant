@@ -26,7 +26,7 @@ import {
     TerminalOutput,
     terminalLines,
 } from '../core/runOutput';
-import { attachRunOutput, KEPT_RUNS, MATCH_WINDOW_MS, OUTPUT_SETTLE_MS, RunOutputCapture, runOutputOf, runOutputsOf } from '../runOutputCapture';
+import { attachRunOutput, KEPT_RUNS, MATCH_WINDOW_MS, OUTPUT_SETTLE_MS, RunOutputCapture, runOutputOf, runOutputsOf, ShellExecutionLike, ShellExecutionSource } from '../runOutputCapture';
 import { FakeShell, FakeTasks, FixtureTask, ManualClock, settle } from './cmsisTaskFixtures';
 
 /**
@@ -271,6 +271,67 @@ suite('CMSIS Run output', () => {
             attached.dispose();
             assert.strictEqual(runOutputOf(tracker), undefined);
             assert.strictEqual(shell.listenerCount(), 0, 'dispose drops the subscription');
+        });
+
+        /** A terminal command that prints without end; it ends after `cap` chunks so that a reader that never stops cannot hang the suite. */
+        function endless(cap: number): { execution: ShellExecutionLike; pulled: () => number; returned: () => boolean; drained: () => Promise<void> } {
+            let pulled = 0;
+            let returned = false;
+            const stream: AsyncIterable<string> = {
+                [Symbol.asyncIterator]: () => ({
+                    next: async (): Promise<IteratorResult<string>> => {
+                        pulled++;
+                        await new Promise<void>((resolve) => setImmediate(resolve));
+                        return pulled > cap ? { value: undefined, done: true } : { value: 'compiled\r\n', done: false };
+                    },
+                    return: async (): Promise<IteratorResult<string>> => {
+                        returned = true;
+                        return { value: undefined, done: true };
+                    },
+                }),
+            };
+            const drained = async (): Promise<void> => {
+                while (!returned && pulled <= cap) {
+                    await new Promise<void>((resolve) => setImmediate(resolve));
+                }
+            };
+            return { execution: { commandLine: { value: 'npm run watch' }, read: () => stream }, pulled: () => pulled, returned: () => returned, drained };
+        }
+
+        /** A capture over a source of its own, and the way to start a command in it. */
+        function captureOf(): { clock: ManualClock; capture: RunOutputCapture; start: (execution: ShellExecutionLike) => void } {
+            const tasks = new FakeTasks();
+            const clock = new ManualClock(1_000);
+            let started: ((event: { execution: ShellExecutionLike }) => unknown) | undefined;
+            const source: ShellExecutionSource = {
+                onDidStartTerminalShellExecution: (listener) => {
+                    started = listener;
+                    return { dispose: () => undefined };
+                },
+            };
+            const capture = new RunOutputCapture(new CmsisJobTracker(tasks, clock), source, clock);
+            return { clock, capture, start: (execution) => started?.({ execution }) };
+        }
+
+        test('a terminal command no Run claimed is no longer read once the window has passed', async () => {
+            const { clock, start } = captureOf();
+            const command = endless(500);
+            start(command.execution);
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            clock.advance(clock.now() + MATCH_WINDOW_MS + 1);
+            await command.drained();
+            assert.strictEqual(command.returned(), true, `read to its end instead (${command.pulled()} chunks)`);
+            assert.ok(command.pulled() < 500);
+        });
+
+        test('dispose stops the reading of every terminal command', async () => {
+            const { capture, start } = captureOf();
+            const command = endless(500);
+            start(command.execution);
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            capture.dispose();
+            await command.drained();
+            assert.strictEqual(command.returned(), true, `read to its end instead (${command.pulled()} chunks)`);
         });
     });
 });
