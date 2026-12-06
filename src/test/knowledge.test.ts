@@ -1102,6 +1102,25 @@ suite('knowledge tools', () => {
             failing.dispose();
         });
 
+        test('the indexes a build knows are found within a deadline: a pack root or pack folders that never come leave the base alone', async () => {
+            const never = (): Promise<never> => new Promise<never>(() => undefined);
+            const hosts = [
+                new KnowledgeHandler({
+                    indexPath: () => file, includeIncomplete: () => false, packRoot: async () => undefined, packFolders: never,
+                    workspaceFolders: () => [], projectFacts: async () => ({}), log: silentLog,
+                }, { timeoutMs: 5_000, knownIndexesMs: 50 }),
+                new KnowledgeHandler({
+                    indexPath: () => file, includeIncomplete: () => false, packRoot: never,
+                    workspaceFolders: () => [], projectFacts: async () => ({}), log: silentLog,
+                }, { timeoutMs: 5_000, knownIndexesMs: 50 }),
+            ];
+            const answers = await Promise.all(hosts.map((host) => Promise.race([
+                host.knownIndexFiles(false),
+                new Promise<string>((resolve) => setTimeout(() => resolve('no answer after 2 s'), 2_000)),
+            ])));
+            assert.deepStrictEqual(answers, [[file], [file]]);
+        });
+
         test('an unreadable pack index fails the call with its file named', async () => {
             const bad = path.join(dir, 'bad-root', 'V', 'P', '1.0.0', '.knowledge');
             fs.mkdirSync(bad, { recursive: true });

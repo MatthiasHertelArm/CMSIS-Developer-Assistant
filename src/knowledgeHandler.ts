@@ -69,6 +69,8 @@ export interface KnowledgeHost {
 export interface KnowledgeHandlerOptions {
     /** Default per-call timeout. */
     timeoutMs: number;
+    /** The deadline of `knownIndexFiles` on the host's pack root and pack folders; {@link KNOWN_INDEXES_MS} when absent. */
+    knownIndexesMs?: number;
 }
 
 export interface KnowledgeSearchArgs {
@@ -90,6 +92,8 @@ export interface KnowledgeExpandArgs {
 }
 
 const TIMEOUT_NOTE = 'Call again.';
+/** How long `knownIndexFiles` waits for the pack root and the pack folders, which ask VS Code's file search and CMSIS Solution. */
+const KNOWN_INDEXES_MS = 10_000;
 /** Neighbours one `knowledge_expand` lists; a pack entity has thousands. */
 const MAX_NEIGHBOURS = 40;
 /** Characters of a read link's quote that a line shows; the longest quote of the core index has 297. */
@@ -348,14 +352,27 @@ export class KnowledgeHandler {
      * false). Never throws.
      */
     public async knownIndexFiles(withUser: boolean = true): Promise<string[]> {
+        const ms = this.options.knownIndexesMs ?? KNOWN_INDEXES_MS;
+        let timer: NodeJS.Timeout | undefined;
         try {
             const base = this.host.indexPath();
-            const others = discoverIndexes(await this.host.packRoot(), [], await this.packFolders(), withUser ? this.userFolder() : undefined)
+            // A file search that never answers would hold the build for good: after the deadline it knows no pack's index.
+            const where = await Promise.race([
+                (async (): Promise<[string | undefined, readonly PackFolder[]]> => [await this.host.packRoot(), await this.packFolders()])(),
+                new Promise<undefined>((resolve) => { timer = setTimeout(() => resolve(undefined), ms); }),
+            ]);
+            if (where === undefined) {
+                this.host.log.debug(`knowledge: the packs gave no answer within ${ms} ms; the build knows no pack's index`);
+            }
+            const [packRoot, packFolders] = where ?? [undefined, []];
+            const others = discoverIndexes(packRoot, [], packFolders, withUser ? this.userFolder() : undefined)
                 .map((found) => found.file);
             return [...(base === undefined ? [] : [base]), ...others.filter((file) => file !== base)];
         } catch (caught) {
             this.host.log.debug(`knowledge: no known indexes: ${caught instanceof Error ? caught.message : String(caught)}`);
             return [];
+        } finally {
+            clearTimeout(timer);
         }
     }
 
