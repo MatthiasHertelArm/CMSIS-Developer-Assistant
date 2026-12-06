@@ -1293,8 +1293,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60910,
-          "sha256": "d6f9a4e90a52f38317610cd746ec871cd4bd987a14c96d4782673db6f2f2b6b6"
+          "bytes": 60942,
+          "sha256": "091c1362eb86cb12df2431d37a685f4046f7910c905687a1055eabf9da6027ad"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -2696,8 +2696,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60910,
-          "sha256": "d6f9a4e90a52f38317610cd746ec871cd4bd987a14c96d4782673db6f2f2b6b6"
+          "bytes": 60942,
+          "sha256": "091c1362eb86cb12df2431d37a685f4046f7910c905687a1055eabf9da6027ad"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -4680,8 +4680,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60910,
-          "sha256": "d6f9a4e90a52f38317610cd746ec871cd4bd987a14c96d4782673db6f2f2b6b6"
+          "bytes": 60942,
+          "sha256": "091c1362eb86cb12df2431d37a685f4046f7910c905687a1055eabf9da6027ad"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -6531,8 +6531,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60910,
-          "sha256": "d6f9a4e90a52f38317610cd746ec871cd4bd987a14c96d4782673db6f2f2b6b6"
+          "bytes": 60942,
+          "sha256": "091c1362eb86cb12df2431d37a685f4046f7910c905687a1055eabf9da6027ad"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -8413,8 +8413,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60910,
-          "sha256": "d6f9a4e90a52f38317610cd746ec871cd4bd987a14c96d4782673db6f2f2b6b6"
+          "bytes": 60942,
+          "sha256": "091c1362eb86cb12df2431d37a685f4046f7910c905687a1055eabf9da6027ad"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,

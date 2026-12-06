@@ -122,13 +122,13 @@ The workspace is the active solution's: the `Active solution:` line of `get_sess
 
 ### Files to read, in this order
 
-| Step | File pattern (relative to workspace root) | What you learn |
+| Step | File pattern (relative to the csolution's folder) | What you learn |
 | ---- | ----------------------------------------- | -------------- |
 | 1 | `<name>.csolution.yml` | The top-level solution: which target / build types and contexts exist, packs required, target board. |
 | 2 | `<name>.cbuild-idx.yml` | Index of every built context. Lists `<context>.cbuild.yml` paths and the `<context>.cbuild-run.yml` for each context. **Start here** to find the active build artifacts. |
 | 3 | `out/<context>.cbuild.yml` (or wherever `cbuild-idx.yml` points) | Per-context build details: **device** (e.g. `AlifSemiconductor::AE822F4055U7AE_RTSS_HE`), processor core, **ELF / output paths**, used CMSIS packs, components, source files, defines. |
 | 4 | `out/<context>.cbuild-run.yml` | Debug runtime: GDB server (pyOCD / J-Link), port, programming algorithms, reset / debug sequences, SVD path. This is what the CMSIS Debugger extension hands to the gdbtarget config. |
-| 5 | `.vscode/launch.json` | The actual VS Code debug configurations. Look for `type: gdbtarget` entries — their `name` field is what you pass as `configurationName` to `start_debugging`. Should be auto-generated/refreshed by the user from the **CMSIS Solution → Manage Solution → Debugger** dialog. |
+| 5 | `.vscode/launch.json` of the workspace folder | The actual VS Code debug configurations. Look for `type: gdbtarget` entries — their `name` field is what you pass as `configurationName` to `start_debugging`. Should be auto-generated/refreshed by the user from the **CMSIS Solution → Manage Solution → Debugger** dialog. |
 
 ### Which target the panel will act on
 
