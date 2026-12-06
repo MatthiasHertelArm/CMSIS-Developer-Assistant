@@ -31,6 +31,7 @@ import { appliesIn, contextEntities, inScope, isIncomplete, knownMessages, messa
 import { detailOf, graphAround, overviewOf, renderMarkdown, TYPE_ORDER, unitRows } from '../core/knowledge/browse';
 import { discoverIndexes, installedPackIndexes, localRepositoryIndexes, userIndexes, workspaceIndexes } from '../core/knowledge/packIndexes';
 import { interleaveByRank, KnowledgeIndex, KnowledgeSet, packScopeOf, READ_RELATIONS, readRank, safeSymptomPattern } from '../core/knowledge/store';
+import type { KnowledgeNode } from '../core/knowledge/store';
 import { isKnowledgeOp, isKnownOp, isPackDocsDocOp, isPackDocsOp, KNOWLEDGE_OPS } from '../core/opTable';
 import { composeInstructions } from '../core/serverInstructions';
 import { silentLog } from '../core/packDocs/host';
@@ -320,6 +321,14 @@ suite('knowledge tools', () => {
             assert.strictEqual(isIncomplete(index.node('rule-empty')!), true);
             assert.strictEqual(isIncomplete(index.node('ts-packchk-m302')!), false);
             assert.strictEqual(sectionOf(CAUSE, 'cause'), 'The device pack is not installed.');
+        });
+
+        test('a unit without any text is incomplete, as the builder says when it leaves it out of search; an entity is not', () => {
+            const node = (kind: string, body: string): KnowledgeNode => ({ id: 'x', kind, type: 'troubleshooting', title: 'X', summary: '', body, meta: {} });
+            assert.strictEqual(isIncomplete(node('knowledge', '')), true);
+            assert.strictEqual(isIncomplete(node('knowledge', ' \n\t ')), true);
+            assert.strictEqual(isIncomplete(node('entity', '')), false);
+            assert.strictEqual(isIncomplete(node('knowledge', 'Some text.')), false);
         });
 
         test('the budget and k bound the answer; the first hit always fits', () => {

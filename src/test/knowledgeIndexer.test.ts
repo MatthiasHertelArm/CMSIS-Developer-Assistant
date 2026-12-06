@@ -126,6 +126,20 @@ suite('Workspace knowledge indexer', () => {
         }
     });
 
+    test('a unit without text, which the build says is left out of search, is found only when asked for', () => {
+        writeUnit(dir, 'concept-quokka.md', unit('concept-quokka', '', ''));
+        const result = buildWorkspaceIndex(dir, { builderVersion: '0' });
+        assert.ok(result.diagnostics.some((item) => item.message === 'the unit has no text yet and is left out of search'));
+        const set = new KnowledgeSet(workspaceIndexes([dir]));
+        try {
+            const query = 'Extra unit A short summary';
+            assert.ok(!searchKnowledge(set, query).results.some((hit) => hit.id === 'concept-quokka'));
+            assert.ok(searchKnowledge(set, query, { includeIncomplete: true }).results.some((hit) => hit.id === 'concept-quokka'));
+        } finally {
+            set.close();
+        }
+    });
+
     test('an index the extension reads confirms names and relation targets', () => {
         const base = path.join(dir, 'base.db');
         const db = new DatabaseSync(base);
