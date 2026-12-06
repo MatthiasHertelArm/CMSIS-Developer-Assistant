@@ -24,6 +24,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { inventoryDocsFor, mergeInventory, parseInventory, readInventory } from '../core/packDocs/inventory';
+import { withInventoryError } from '../core/packDocs/inventoryWriter';
 import { PageStore } from '../core/packDocs/pageStore';
 import { armDocRef, DocRef } from '../core/packDocs/pdscBooks';
 import { docState, renderFetchFailure } from '../core/packDocs/render';
@@ -239,5 +240,25 @@ suite('CMSIS Solution document inventory (2.9.2 stage 1)', () => {
             'an Arm catalogue document is not the target\'s list');
         assert.match(text, /The CMSIS view lists this document for the target: ask the user to use Download Document on it there/);
         assert.ok(!renderFetchFailure({ ...failed, inventory: undefined }, { ok: false, error: 'x' }, 'docs').includes('CMSIS view'));
+    });
+
+    test('a docs.yml with CRLF line ends gets its request set, replaced and cleared, and keeps CRLF on every line', () => {
+        const parent = { tag: 'device' as const, key: 'ST::STM32H7' };
+        const name = 'https://x.example/a.pdf';
+        const crlf = ['docs:', '  devices:', '    - device: ST::STM32H7', '      docs:', `        - name: ${name}`, '          title: A',
+            '        - name: https://x.example/b.pdf', '          title: B', ''].join('\r\n');
+        const steps: string[] = [];
+        let text = crlf;
+        for (const error of ['Requested by the agent: x', 'Requested by the agent: y', undefined]) {
+            const edit = withInventoryError(text, parent, name, error);
+            if (!('text' in edit)) {
+                assert.fail(`${String(error)}: ${edit.reason}`);
+            }
+            text = edit.text;
+            assert.ok(!/(^|[^\r])\n/.test(text), `${String(error)}: a line without CR in ${JSON.stringify(text)}`);
+            steps.push(text.split('\r\n')[6]);
+        }
+        assert.deepStrictEqual(steps, ['          error: "Requested by the agent: x"', '          error: "Requested by the agent: y"', '        - name: https://x.example/b.pdf']);
+        assert.strictEqual(text, crlf);
     });
 });

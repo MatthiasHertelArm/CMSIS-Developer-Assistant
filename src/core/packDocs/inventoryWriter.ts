@@ -97,6 +97,11 @@ function parsedEntry(data: unknown, parent: InventoryParent, name: string): Reco
  * there or the text is not in the shape CMSIS Solution writes.
  */
 export function withInventoryError(text: string, parent: InventoryParent, name: string, error: string | undefined): { text: string } | { reason: string } {
+    // A file with CRLF line ends throughout is edited without the CRs and gets them back on every line.
+    if (text.includes('\r\n') && !/(^|[^\r])\n/.test(text)) {
+        const edit = withInventoryError(text.replace(/\r\n/g, '\n'), parent, name, error);
+        return 'text' in edit ? { text: edit.text.replace(/\n/g, '\r\n') } : edit;
+    }
     const lines = text.split('\n');
     const parentLine = lines.findIndex((line) => {
         const match = new RegExp(`^\\s*- ${parent.tag}:\\s*(.+)$`).exec(line);
