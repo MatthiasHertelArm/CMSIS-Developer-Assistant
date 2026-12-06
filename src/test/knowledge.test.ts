@@ -1247,6 +1247,20 @@ suite('knowledge tools', () => {
             }
         });
 
+        test('a quote that is no text, an array, an object or a number, gives no quote', () => {
+            const odd = path.join(dir, 'read-links-odd.db');
+            writeEdgeIndex(odd, [['q-hub', 'concept'], ['q-array', 'concept'], ['q-object', 'concept'], ['q-number', 'concept'], ['q-text', 'concept']], [],
+                [['q-hub', 'about', 'q-array', '{"quote": ["a", "b"]}'], ['q-hub', 'about', 'q-object', '{"quote": {"x": 1}, "other": ["c"]}'],
+                    ['q-hub', 'about', 'q-number', '{"quote": 5}'], ['q-hub', 'about', 'q-text', { quote: 'a text' }]]);
+            const one = new KnowledgeIndex(odd);
+            try {
+                const quotes = one.neighbours('q-hub', undefined, 40, true).neighbours.map((neighbour) => [neighbour.id, neighbour.quote]);
+                assert.deepStrictEqual(quotes, [['q-array', undefined], ['q-number', undefined], ['q-object', undefined], ['q-text', { here: 'a text' }]]);
+            } finally {
+                one.close();
+            }
+        });
+
         test('a set keeps that order over its indexes: no read link of one index stands before a stated relation of another', () => {
             const alone = new KnowledgeSet([{ label: 'base', file: readFile }]);
             const both = new KnowledgeSet([{ label: 'base', file: readFile }, { label: 'RL::Pack@1.0.0', file: packFile }]);
