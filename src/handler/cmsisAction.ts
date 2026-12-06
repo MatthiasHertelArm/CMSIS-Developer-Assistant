@@ -2373,10 +2373,9 @@ export function convertResult(what: string, result: ApiConvertResult, tookMs: nu
     const texts = (list: unknown): string[] => (Array.isArray(list) ? list.filter((line): line is string => typeof line === 'string' && line.trim().length > 0) : []);
     const errors = texts(result?.logMessages?.errors);
     const warnings = texts(result?.logMessages?.warnings);
-    const all = [...errors.map((line) => `error: ${line.trim()}`), ...warnings.map((line) => `warning: ${line.trim()}`)];
-    if (all.length === 0) {
-        all.push(...texts(result?.toolsOutputMessages).map((line) => line.trim()));
-    }
+    // The tools' output follows: a failure's reason can be only there (a pack download that failed).
+    const all = [...errors.map((line) => `error: ${line.trim()}`), ...warnings.map((line) => `warning: ${line.trim()}`),
+        ...texts(result?.toolsOutputMessages).map((line) => line.trim())];
     const lines = all.slice(0, CONVERT_LINES).map((line) => `  ${line}`);
     if (all.length > CONVERT_LINES) {
         lines.push(`  … ${all.length - CONVERT_LINES} more`);

@@ -630,6 +630,14 @@ suite('CMSIS Solution API version 3 (2.9.1)', () => {
                 return true;
             });
         });
+        test('a failure whose reason is only in the tools\' output shows it after the warnings', () => {
+            assert.throws(() => convertResult('CMSIS \'convert\'', { success: false, severity: 'error', detection: false,
+                logMessages: { warnings: ['w'] }, toolsOutputMessages: ['error cpackget: download failed'] }, 900), (caught: unknown) => {
+                assert.ok(caught instanceof ToolError && caught.code === 'TASK_FAILED');
+                assert.match(caught.message, /:\n {2}warning: w\n {2}error cpackget: download failed$/);
+                return true;
+            });
+        });
     });
 
     suite('install_pack through installPacks', () => {
