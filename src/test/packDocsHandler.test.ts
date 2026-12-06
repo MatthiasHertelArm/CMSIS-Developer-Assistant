@@ -526,6 +526,38 @@ suite('PackDocsHandler (end to end, through the document service)', () => {
         assert.match(retry, /^Already fetched web\/wall-example\//, retry);
     });
 
+    test('fetch_doc: two calls for one new URL that both wait for the service\'s answer share one download', async () => {
+        const url = 'https://late.example/manual.pdf';
+        const { fn } = fakeFetch({ [url]: pdf(fs.readFileSync(path.join(FIXTURES, 'test-rm.pdf')), 'manual.pdf') });
+        const chosen = serviceWith(world, fn).documentService!()!;
+        let downloads = 0;
+        const downloadDocument = chosen.service.downloadDocument.bind(chosen.service);
+        chosen.service.downloadDocument = (...args) => {
+            downloads++;
+            return downloadDocument(...args);
+        };
+        // The service answers the lookup for a copy late: both calls wait there before either starts a download.
+        const answers: Array<() => void> = [];
+        const getDocuments = chosen.service.getDocuments.bind(chosen.service);
+        chosen.service.getDocuments = (...args) => new Promise((resolve, reject) => {
+            answers.push(() => { getDocuments(...args).then(resolve, reject); });
+        });
+        const h = new PackDocsHandler({ ...world.host, storageDir: path.join(world.root, 'store-late'), fetchFn: fn, documentService: () => chosen },
+            { timeoutMs: 5_000, workspaceRoot: () => world.workspace, extractor: new FakeExtractor(['1 Manual\nVDD']) });
+        const calls = [h.handleFetchDoc({ url }), h.handleFetchDoc({ url })];
+        for (let round = 0; round < 100 && answers.length < 2; round++) {
+            await new Promise((resolve) => setTimeout(resolve, 5));
+        }
+        assert.strictEqual(answers.length, 2, 'both calls ask the service');
+        answers.splice(0).forEach((answer) => answer());
+        chosen.service.getDocuments = getDocuments;
+        const replies = (await Promise.all(calls)).map(textOf);
+        assert.strictEqual(downloads, 1, 'one download for both calls');
+        for (const reply of replies) {
+            assert.match(reply, /^Fetched web\/late-example\//, reply);
+        }
+    });
+
     test('fetch_doc: dispose stops a running download and leaves no part file', async () => {
         const bytes = fs.readFileSync(path.join(FIXTURES, 'test-rm.pdf'));
         const url = 'https://stalled.example/manual.pdf';

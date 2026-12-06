@@ -379,9 +379,11 @@ export class PackDocsHandler {
 
             const t0 = Date.now();
             let outcome: FetchOutcome | undefined;
-            const running = this.downloads.get(doc.id);
+            let running = this.downloads.get(doc.id);
             if (!running && !doc.cached && !args.refresh && doc.format !== 'html') {
                 await this.adoptServiceCopy(doc);
+                // Another call for the same document may have started its download while this one waited.
+                running = this.downloads.get(doc.id);
             }
             if (running || !doc.cached || args.refresh || doc.format === 'html') {
                 const dropFolder = this.host.settings().workspaceDocDirs[0];
