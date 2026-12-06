@@ -676,11 +676,13 @@ export class BuildDiagnosisRunner {
         this.cleanSnapshots.delete(decided.key);
         const before = this.buildSnapshots.get(decided.key);
         this.buildSnapshots.delete(decided.key);
+        // Taken as the build ends: a stop_build or a build start while its captured result is awaited counts for its re-run.
+        const marks = this.marks();
         if (entry && (job.state === 'ok' || job.state === 'failed')) {
-            this.tracker.completeWith(job.id, this.fromResult(job, decided, entry, snapshot, before), PENDING_RESULT);
+            this.tracker.completeWith(job.id, this.fromResult(job, decided, entry, snapshot, before, marks), PENDING_RESULT);
             return;
         }
-        const work = this.withoutResult(job, decided, snapshot, before);
+        const work = this.withoutResult(job, decided, snapshot, before, marks);
         if (work) {
             this.tracker.completeWith(job.id, work);
         }
@@ -690,15 +692,17 @@ export class BuildDiagnosisRunner {
      * The work for a job without a captured result: the diagnosis of a failed build or rebuild, the check of one
      * that exited 0, the check of what a clean that exited 0 removed. Undefined when there is nothing to find out.
      */
-    private withoutResult(job: Job, decided: JobExecution, snapshot: Promise<CleanSnapshot> | undefined, before: ImageStamps | undefined): Promise<JobDiagnosis> | undefined {
+    private withoutResult(
+        job: Job, decided: JobExecution, snapshot: Promise<CleanSnapshot> | undefined, before: ImageStamps | undefined, marks: RerunMarks,
+    ): Promise<JobDiagnosis> | undefined {
         if (job.state === 'failed' && decided.exitCode !== 0) {
-            return this.diagnose(decided).then((diagnosis) => this.withKnownMessages(diagnosis));
+            return this.diagnose(decided, marks).then((diagnosis) => this.withKnownMessages(diagnosis));
         }
         if (job.state === 'ok' && decided.exitCode === 0 && job.action === 'clean') {
             return Promise.resolve(snapshot).then((images) => this.checkClean(images));
         }
         if (job.state === 'ok' && decided.exitCode === 0 && this.tracker.definitionOf(decided.key)?.clean !== true) {
-            return this.check(decided, before).then((diagnosis) => this.withKnownMessages(diagnosis));
+            return this.check(decided, before, marks).then((diagnosis) => this.withKnownMessages(diagnosis));
         }
         return undefined;
     }
@@ -713,6 +717,7 @@ export class BuildDiagnosisRunner {
         entry: CapturedEntry,
         snapshot: Promise<CleanSnapshot> | undefined,
         before: ImageStamps | undefined,
+        marks: RerunMarks,
     ): Promise<JobDiagnosis> {
         let result: CapturedBuildResult | undefined;
         let why = `it had not settled ${formatDuration(RESULT_FENCE_MS)} after the task ended`;
@@ -729,13 +734,13 @@ export class BuildDiagnosisRunner {
         }
         if (!result) {
             logger.info(`Build result: CMSIS Solution's captured result of '${decided.name}' is not used (${why}); the build is checked as before`);
-            return await (this.withoutResult(job, decided, snapshot, before) ?? Promise.resolve(NOTHING_FOUND));
+            return await (this.withoutResult(job, decided, snapshot, before, marks) ?? Promise.resolve(NOTHING_FOUND));
         }
         try {
             return await this.withKnownMessages(await this.diagnosisOfResult(job, decided, result, entry, snapshot));
         } catch (caught) {
             logger.warn('Build result: reading the captured result failed', caught);
-            return await (this.withoutResult(job, decided, snapshot, before) ?? Promise.resolve(NOTHING_FOUND));
+            return await (this.withoutResult(job, decided, snapshot, before, marks) ?? Promise.resolve(NOTHING_FOUND));
         }
     }
 
@@ -1010,9 +1015,8 @@ export class BuildDiagnosisRunner {
         return lines.length > 0 ? { ...diagnosis, text: [diagnosis.text, ...lines].filter((part) => part.length > 0).join('\n') } : diagnosis;
     }
 
-    /** The check of the build `decided` ran, which exited 0; never rejects. */
-    async check(decided: JobExecution, before?: ImageStamps): Promise<JobDiagnosis> {
-        const marks = this.marks();
+    /** The check of the build `decided` ran, which exited 0; never rejects. `marks`: the counts as the build ended. */
+    async check(decided: JobExecution, before?: ImageStamps, marks: RerunMarks = this.marks()): Promise<JobDiagnosis> {
         try {
             return await this.checkResult(decided, before, marks);
         } catch (caught) {
@@ -1021,9 +1025,8 @@ export class BuildDiagnosisRunner {
         }
     }
 
-    /** The diagnosis of the build `decided` ran; never rejects. */
-    async diagnose(decided: JobExecution): Promise<JobDiagnosis> {
-        const marks = this.marks();
+    /** The diagnosis of the build `decided` ran; never rejects. `marks`: the counts as the build ended. */
+    async diagnose(decided: JobExecution, marks: RerunMarks = this.marks()): Promise<JobDiagnosis> {
         try {
             return await this.collect(decided, marks);
         } catch (caught) {

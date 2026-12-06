@@ -1430,6 +1430,20 @@ suite('build diagnosis (#15)', () => {
             assert.strictEqual((await diagnosed(w, job.id)).diagnosis?.check, 'rebuilt');
         });
 
+        test('cmsis_action stop_build while the captured result is awaited: when it does not come, cbuild is not re-run', async () => {
+            const w = make();
+            capturing(w);
+            const { job } = failBuild(w);
+            await rounds();
+            assert.strictEqual(w.tracker.job(job.id)?.diagnosis?.state, 'pending');
+            w.tracker.stopFollowUps();
+            w.clock.advance(w.clock.now() + 10_000);
+            await until(() => w.children.length > 0 || w.tracker.job(job.id)?.diagnosis?.state === 'done', 'a re-run or the diagnosis');
+            assert.strictEqual(w.children.length, 0, 'the stop came before the re-run could start');
+            assert.strictEqual(w.tracker.job(job.id)?.diagnosis?.text, 'No error lines: cmsis_action stop_build stopped the diagnostic re-run of cbuild before it started.\n'
+                + 'cmsis_action build re-runs cbuild with --log itself when it can.');
+        });
+
         test('a host without getBuildResult is never asked, and builds are checked as before', async () => {
             const w = make();
             const image = builtLayout(w, { ageMs: 3_600_000 });
