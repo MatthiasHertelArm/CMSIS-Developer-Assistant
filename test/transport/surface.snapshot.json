@@ -1293,8 +1293,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60942,
-          "sha256": "091c1362eb86cb12df2431d37a685f4046f7910c905687a1055eabf9da6027ad"
+          "bytes": 60957,
+          "sha256": "227b4e4ba4a254a24991cbea34fe3a22ab4c5f73bc036dede3951caa08046c7c"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -1305,8 +1305,8 @@
           "sha256": "77ab0e155ab8a38d8a066c46a42c94685a7ae7395e56fa3503a24906b81a8682"
         },
         "cmsis-developer-assistant://docs/cmsis-embedded-guide": {
-          "bytes": 7437,
-          "sha256": "655abc509e10f0e1571f5e6eea9ed40b1502b4b717266ada2e197c27badb99fd"
+          "bytes": 7448,
+          "sha256": "1cdf9f83132593a625f5cdb12c9612b8b89e6c094dcdce97d3ee7ba9ba0064c3"
         },
         "cmsis-developer-assistant://docs/troubleshooting/embedded": {
           "bytes": 8634,
@@ -2696,8 +2696,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60942,
-          "sha256": "091c1362eb86cb12df2431d37a685f4046f7910c905687a1055eabf9da6027ad"
+          "bytes": 60957,
+          "sha256": "227b4e4ba4a254a24991cbea34fe3a22ab4c5f73bc036dede3951caa08046c7c"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -2708,8 +2708,8 @@
           "sha256": "77ab0e155ab8a38d8a066c46a42c94685a7ae7395e56fa3503a24906b81a8682"
         },
         "cmsis-developer-assistant://docs/cmsis-embedded-guide": {
-          "bytes": 7437,
-          "sha256": "655abc509e10f0e1571f5e6eea9ed40b1502b4b717266ada2e197c27badb99fd"
+          "bytes": 7448,
+          "sha256": "1cdf9f83132593a625f5cdb12c9612b8b89e6c094dcdce97d3ee7ba9ba0064c3"
         },
         "cmsis-developer-assistant://docs/troubleshooting/embedded": {
           "bytes": 8634,
@@ -4680,8 +4680,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60942,
-          "sha256": "091c1362eb86cb12df2431d37a685f4046f7910c905687a1055eabf9da6027ad"
+          "bytes": 60957,
+          "sha256": "227b4e4ba4a254a24991cbea34fe3a22ab4c5f73bc036dede3951caa08046c7c"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -4692,8 +4692,8 @@
           "sha256": "77ab0e155ab8a38d8a066c46a42c94685a7ae7395e56fa3503a24906b81a8682"
         },
         "cmsis-developer-assistant://docs/cmsis-embedded-guide": {
-          "bytes": 7437,
-          "sha256": "655abc509e10f0e1571f5e6eea9ed40b1502b4b717266ada2e197c27badb99fd"
+          "bytes": 7448,
+          "sha256": "1cdf9f83132593a625f5cdb12c9612b8b89e6c094dcdce97d3ee7ba9ba0064c3"
         },
         "cmsis-developer-assistant://docs/troubleshooting/embedded": {
           "bytes": 8634,
@@ -6531,8 +6531,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60942,
-          "sha256": "091c1362eb86cb12df2431d37a685f4046f7910c905687a1055eabf9da6027ad"
+          "bytes": 60957,
+          "sha256": "227b4e4ba4a254a24991cbea34fe3a22ab4c5f73bc036dede3951caa08046c7c"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -6543,8 +6543,8 @@
           "sha256": "77ab0e155ab8a38d8a066c46a42c94685a7ae7395e56fa3503a24906b81a8682"
         },
         "cmsis-developer-assistant://docs/cmsis-embedded-guide": {
-          "bytes": 7437,
-          "sha256": "655abc509e10f0e1571f5e6eea9ed40b1502b4b717266ada2e197c27badb99fd"
+          "bytes": 7448,
+          "sha256": "1cdf9f83132593a625f5cdb12c9612b8b89e6c094dcdce97d3ee7ba9ba0064c3"
         },
         "cmsis-developer-assistant://docs/troubleshooting/embedded": {
           "bytes": 8634,
@@ -8413,8 +8413,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60942,
-          "sha256": "091c1362eb86cb12df2431d37a685f4046f7910c905687a1055eabf9da6027ad"
+          "bytes": 60957,
+          "sha256": "227b4e4ba4a254a24991cbea34fe3a22ab4c5f73bc036dede3951caa08046c7c"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -8425,8 +8425,8 @@
           "sha256": "77ab0e155ab8a38d8a066c46a42c94685a7ae7395e56fa3503a24906b81a8682"
         },
         "cmsis-developer-assistant://docs/cmsis-embedded-guide": {
-          "bytes": 7437,
-          "sha256": "655abc509e10f0e1571f5e6eea9ed40b1502b4b717266ada2e197c27badb99fd"
+          "bytes": 7448,
+          "sha256": "1cdf9f83132593a625f5cdb12c9612b8b89e6c094dcdce97d3ee7ba9ba0064c3"
         },
         "cmsis-developer-assistant://docs/troubleshooting/embedded": {
           "bytes": 8634,

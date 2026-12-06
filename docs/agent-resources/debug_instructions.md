@@ -327,7 +327,7 @@ A running target rejects every read and step: call `pause_execution` first, then
 This is the characteristic embedded bug, and the reason the memory tools exist.
 
 - **Read the peripheral, not the shadow copy.** `read_peripheral_register` decodes through the SVD (`GPIOA` / `ODR` by name; without a register name it lists the registers). If the SVD is missing, the `cbuild-run.yml` says where it should be.
-- **Ask the SVD before you read:** `lookup_peripheral` gives the register map, with `register` the bit fields of one register, with `address` what sits at an address; it needs no session.
+- **Ask the SVD before you read:** `lookup_peripheral {name}` gives the register map, with `register` as well the bit fields of one register, with `address` what sits at an address; it needs no session.
 - **Read the address directly.** `read_memory` on the register address shows what the bus sees. A mismatch against the C variable means the write never landed — wrong alias, missing `volatile`, or a peripheral clock that is off.
 - **Check the clock first.** A peripheral whose clock gate is closed reads back zeros or defaults and silently ignores writes (`RCC.AHBxENR` / `RCC.APBxENR` or the vendor's equivalent): the single most common "the peripheral is broken" cause.
 - **Watch for caches and write buffers** on M7 and larger parts: what the core wrote may not be what DMA reads, and what DMA wrote may not be what the core reads until the D-cache line is invalidated.
