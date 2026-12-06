@@ -104,8 +104,9 @@ prints. The Serial Monitor's API does not allow it:
   from and answered nothing; they went, and the module with them, since
   nothing else called it. Should a later Serial Monitor pass on what it
   receives, the module and its tests are in the history of the repository
-  (last in the parent of `3d23433`, the commit that removed them), and a subscription should
-  follow the release rules of an owned port.
+  (`git log --diff-filter=D -- src/core/serialMonitorBridge.ts` names the
+  commit that removed them), and a subscription should follow the release
+  rules of an owned port.
 - **Ports are listed with serialport.** The API's port list is serialport's
   own, without the serial numbers, so `serial_list_ports` does not ask it; it
   shows the friendly name that serialport gives a port on Windows instead.
