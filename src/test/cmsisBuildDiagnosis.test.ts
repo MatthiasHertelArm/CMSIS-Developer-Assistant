@@ -650,6 +650,28 @@ suite('build diagnosis (#15)', () => {
         assert.match(done.diagnosis?.text ?? '', /^No error lines: the diagnostic re-run of cbuild was stopped because another build started;/);
     });
 
+    test('a build that fails while an older failed build still asks for its environment keeps its re-run', async () => {
+        const w = make({ environment: false });
+        const bin = path.join(w.dir, 'toolbox', 'bin').replace(/\\/g, '/');
+        const environment = ['cmsis-tools-environment:', '  environment:', '    path:', `      - ${bin}`, '  tools:',
+            '    - name: CMSIS-Toolbox', `      directory: ${bin}`, ''].join('\n');
+        // CMSIS Solution answers the older build's ask late, the newer one's at once.
+        let answerOlder: (text: string) => void = () => undefined;
+        let asks = 0;
+        w.host.apiToolsEnvironment = () => (++asks === 1 ? new Promise<string>((resolve) => { answerOlder = resolve; }) : Promise.resolve(environment));
+        const older = failBuild(w).job;
+        await until(() => asks === 1, 'the older build asks for the environment');
+        const newer = failBuild(w).job;
+        await until(() => w.children.length === 1, 'the newer build\'s re-run was spawned');
+        answerOlder(environment);
+        await rounds();
+        assert.deepStrictEqual(w.killed, [], 'the older build does not stop the newer one\'s re-run');
+        w.children[0].finish(1, GCC_LOG);
+        assert.strictEqual((await diagnosed(w, newer.id)).diagnosis?.errorCount, 2);
+        assert.strictEqual(w.children.length, 1, 'the older build is not re-run');
+        assert.match((await diagnosed(w, older.id)).diagnosis?.text ?? '', /^No error lines: the diagnostic re-run of cbuild was stopped because another build started;/);
+    });
+
     test('cmsis_action stop_build stops a running re-run: the lines it printed before count, and its log is cut and marked', async () => {
         const w = make();
         const { job } = failBuild(w);

@@ -1219,6 +1219,10 @@ export class BuildDiagnosisRunner {
             active = resolved;
         }
 
+        // A build that started while this one asked is newer: its re-run is not this one's to stop.
+        if (this.buildStarts !== marks.buildStarts) {
+            return skipped({ kind: 'superseded' });
+        }
         const turn = ++this.turns;
         for (const older of [...this.running]) {
             older.stop('superseded');
