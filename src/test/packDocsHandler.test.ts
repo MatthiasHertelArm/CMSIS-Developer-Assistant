@@ -467,6 +467,30 @@ suite('PackDocsHandler (end to end, through the document service)', () => {
             [parentKey({ device: 'STMicroelectronics::STM32F756NGHx' })]);
     });
 
+    test('fetch_doc: after the user imported the document elsewhere, the retry uses that copy instead of downloading again', async () => {
+        const url = 'https://wall.example/datasheet.pdf';
+        const { fn } = fakeFetch({ [url]: () => new Response('<html>Sign in</html>', { status: 403, headers: { 'content-type': 'text/html' } }) });
+        const chosen = serviceWith(world, fn).documentService!()!;
+        let downloads = 0;
+        const downloadDocument = chosen.service.downloadDocument.bind(chosen.service);
+        chosen.service.downloadDocument = (...args) => {
+            downloads++;
+            return downloadDocument(...args);
+        };
+        const h = new PackDocsHandler({ ...world.host, storageDir: path.join(world.root, 'store-wall'), fetchFn: fn, documentService: () => chosen },
+            { timeoutMs: 5_000, workspaceRoot: () => world.workspace, extractor: new FakeExtractor(['1 Data\nVDD']) });
+        const first = textOf(await h.handleFetchDoc({ url }));
+        assert.match(first, /^Could not fetch web\/wall-example\//, first);
+        assert.strictEqual(downloads, 1);
+        // The user imports the PDF in another window or in CMSIS Solution's view; this window lists nothing in between.
+        const downloaded = path.join(world.root, 'Downloads-datasheet.pdf');
+        fs.copyFileSync(path.join(FIXTURES, 'test-rm.pdf'), downloaded);
+        await chosen.service.importDocument({ device: h.targetKeys().device! }, url, downloaded);
+        const retry = textOf(await h.handleFetchDoc({ url }));
+        assert.strictEqual(downloads, 1, 'no second download');
+        assert.match(retry, /^Already fetched web\/wall-example\//, retry);
+    });
+
     test('fetch_doc: dispose stops a running download and leaves no part file', async () => {
         const bytes = fs.readFileSync(path.join(FIXTURES, 'test-rm.pdf'));
         const url = 'https://stalled.example/manual.pdf';

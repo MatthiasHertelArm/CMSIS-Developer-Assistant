@@ -37,7 +37,7 @@ import {
 } from './core/packDocs';
 import type { ToolText } from './core/toolResult';
 import { documentFailureText, serviceParentOf } from './core/packDocs/documentApi';
-import { targetParents } from './core/packDocs/serviceDocs';
+import { serviceDocRef, targetParents } from './core/packDocs/serviceDocs';
 import { targetCores, targetSolution } from './core/packDocs/targetDocs';
 import { migrateLegacyDocuments } from './core/packDocs/legacyMigration';
 import { DocParent, DocumentFailure, DocumentInfo, DocumentService } from './docService/contract';
@@ -367,6 +367,9 @@ export class PackDocsHandler {
             const t0 = Date.now();
             let outcome: FetchOutcome | undefined;
             const running = this.downloads.get(doc.id);
+            if (!running && !doc.cached && !args.refresh && doc.format !== 'html') {
+                await this.adoptServiceCopy(doc);
+            }
             if (running || !doc.cached || args.refresh || doc.format === 'html') {
                 const dropFolder = this.host.settings().workspaceDocDirs[0];
                 const failed = this.downloadFailures.get(doc.id);
@@ -1007,6 +1010,32 @@ export class PackDocsHandler {
         this.migration ??= migrateLegacyDocuments(service, this.store, log)
             .catch((caught: unknown) => log.warn(`moving the documents to the document service failed: ${documentFailureText(caught)}`));
         return this.migration;
+    }
+
+    /**
+     * A copy the document service holds by now for `doc`, which this window
+     * listed without one: the user imported it in another window or in
+     * CMSIS Solution's view. Taken over as a listing would, so that a retry
+     * does not download again. Never throws; nothing changes without a copy.
+     */
+    private async adoptServiceCopy(doc: DocRef): Promise<void> {
+        const chosen = this.host.documentService?.();
+        if (!chosen || !doc.url) { return; }
+        const parent: DocParent = doc.service?.parent ?? serviceParentOf(doc.inventory?.parent) ?? (doc.arm ? { all: true } : this.targetParent()) ?? { all: true };
+        const name = doc.service?.name ?? doc.url;
+        const solution = doc.service?.scope === 'project' ? this.lastTarget.solution : undefined;
+        let infos: DocumentInfo[];
+        try {
+            infos = await chosen.service.getDocuments(parent, solution);
+        } catch (caught) {
+            this.host.log.debug(`fetch_doc: the document service did not list ${doc.id} (${documentFailureText(caught)})`);
+            return;
+        }
+        const info = infos.find((entry) => entry.name === name && entry.path !== undefined && entry.error?.kind !== 'missing-file');
+        if (!info) { return; }
+        doc.service = serviceDocRef(info, chosen.view).service;
+        this.registerServiceRoots([info]);
+        this.store.annotate(doc);
     }
 
     /**
