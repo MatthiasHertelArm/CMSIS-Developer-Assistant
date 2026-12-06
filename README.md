@@ -202,7 +202,7 @@ name is prefixed with **CMSIS Developer Assistant:**.
 | **Release Serial Port** | Return an agent-held serial port to the Serial Monitor or another application. |
 | **List Target Documentation** | List the current target's manuals, datasheets, Arm documents, and imported PDFs. |
 | **Index Target Documentation** | Index all target PDFs now so searches are immediately available. |
-| **Import Document for Current Target** | Add a document that is not supplied by a software pack (a file or a URL) to the target's documents, for you or the project; or in the CMSIS view's documents (CMSIS Solution 1.74.0 or later). |
+| **Import Document for Current Target** | Add a document that is not supplied by a software pack (a file or a URL) to the target's documents, for you or, when it is a URL or a file inside the project, for the project; or in the CMSIS view's documents (CMSIS Solution 1.74.0 or later). |
 | **Open Pack Docs Panel** | Inspect target documents, SVD peripherals, index state, and documentation tools. |
 | **Open Knowledge Browser** | Search the knowledge base and explore relationships between topics. |
 | **Build Workspace Knowledge Index** | Check the knowledge units of a project (`.cmsis/kb/` in a workspace folder) and build their index. |
@@ -262,7 +262,7 @@ Allocate buffers statically, or take them from an RTOS memory pool.
 
 | Field | Value |
 |-------|-------|
-| `id` | A unique name: lower-case letters, digits, `-`, `_`, and `.` |
+| `id` | A unique name: lower-case letters, digits, `-`, `_`, and `.`, starting with a letter or a digit |
 | `type` | `concept`, `procedure`, `rule`, `pattern`, or `troubleshooting` |
 | `title` | One line |
 | `summary` | Up to 40 words; a search returns the summary |
@@ -279,8 +279,9 @@ with file and line. The index is written when no unit has an error, and the
 agent finds the new units with its next search.
 
 Commit a project's units in `.cmsis/kb/` and add `.cmsis/knowledge.db` to
-the project's `.gitignore`: the index is built from the units, and when a
-clone of the project is opened, the extension offers to build it.
+the `.gitignore` of the workspace folder that holds `.cmsis/kb/`: the index
+is built from the units, and when that folder of a clone is opened, the
+extension offers to build it.
 
 Agent Skills (`SKILL.md` files with `name` and `description`) use a different
 format and are not read as units. See
