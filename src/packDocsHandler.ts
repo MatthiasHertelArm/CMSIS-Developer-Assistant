@@ -890,7 +890,8 @@ export class PackDocsHandler {
         if ('error' in target) { return undefined; }
         const names = { device: target.solutionNames?.device ?? target.device, board: target.solutionNames?.board ?? target.board };
         const parents = targetParents({ ...names, devicePack: target.devicePack, boardPack: target.boardPack, cores: targetCores(this.host, target) });
-        const solution = this.lastTarget.solution;
+        // This call's target: a listing of another one may have replaced the remembered target while resolve() waited.
+        const solution = targetSolution(target);
         return { ...chosen, parents, ...(solution ? { solution } : {}) };
     }
 

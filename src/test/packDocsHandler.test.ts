@@ -794,6 +794,35 @@ suite('PackDocsHandler for the panel, the Target Documents view and the commands
         assert.strictEqual(await handler.serviceEntry(byId(after, 'stm32f7xx-dfp/test-rm')), undefined);
     });
 
+    test('the view\'s context keeps the solution of the target it resolved while a listing of another target runs', async () => {
+        const chosen = serviceWith(world, world.host.fetchFn!).documentService!()!;
+        let release: () => void = () => undefined;
+        let hold: Promise<void> | undefined = new Promise<void>((resolve) => { release = resolve; });
+        let held = 0;
+        const getDocuments = chosen.service.getDocuments.bind(chosen.service);
+        chosen.service.getDocuments = async (parent, solution) => {
+            const wait = hold;
+            if (wait) {
+                held++;
+                await wait;
+            }
+            return getDocuments(parent, solution);
+        };
+        const h = new PackDocsHandler({ ...world.host, documentService: () => chosen }, options(world));
+        const pending = h.serviceContext();
+        for (let round = 0; round < 200 && held === 0; round++) {
+            await new Promise((resolve) => setTimeout(resolve, 2));
+        }
+        assert.ok(held > 0, 'the context waits for the service');
+        hold = undefined;
+        // A listing of a pack and device, without a solution, completes while the context waits.
+        await h.handleListTargetDocs({ pack: 'Keil::STM32F7xx_DFP', device: 'STM32F756ZGTx' });
+        release();
+        const context = await pending;
+        const run = (await world.host.findCbuildRunFiles())[0];
+        assert.strictEqual(context?.solution, path.resolve(path.dirname(run), 'TFLiteRT_HelloWorld.csolution.yml'));
+    });
+
     test('without a document service there is no context, no entry and no place of its own', async () => {
         const off = buildWorld({ service: false });
         const plain = new PackDocsHandler(off.host, options(off));
