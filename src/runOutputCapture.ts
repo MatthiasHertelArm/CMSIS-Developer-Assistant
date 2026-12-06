@@ -204,7 +204,8 @@ export class RunOutputCapture implements RunOutputSource {
     private pair(capture: Capture, key: number): void {
         capture.key = key;
         this.byKey.set(key, capture);
-        logger.debug(`CMSIS Run output: reading the terminal of '${capture.commandLine}'`);
+        // The command line is not logged: a task may have resolved a secret into it.
+        logger.debug(`CMSIS Run output: reading the terminal of CMSIS Run ${key}`);
         for (const oldest of [...this.byKey.keys()].slice(0, Math.max(0, this.byKey.size - KEPT_RUNS))) {
             this.byKey.delete(oldest);
         }

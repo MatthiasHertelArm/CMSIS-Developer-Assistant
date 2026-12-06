@@ -27,6 +27,7 @@ import {
     terminalLines,
 } from '../core/runOutput';
 import { attachRunOutput, KEPT_RUNS, MATCH_WINDOW_MS, OUTPUT_SETTLE_MS, RunOutputCapture, runOutputOf, runOutputsOf, ShellExecutionLike, ShellExecutionSource } from '../runOutputCapture';
+import { logger } from '../utils/logger';
 import { FakeShell, FakeTasks, FixtureTask, ManualClock, settle } from './cmsisTaskFixtures';
 
 /**
@@ -185,6 +186,27 @@ suite('CMSIS Run output', () => {
             const view = capture.outputOf(key)?.view(RESULT_LINES, RESULT_CHARS);
             assert.strictEqual(view?.complete, true);
             assert.strictEqual(view?.lines[view.lines.length - 1], 'late line', 'what arrives after the task\'s end is part of it');
+        });
+
+        test('pairing a Run logs no part of its command line, which may hold a resolved secret', async () => {
+            const { tasks, tracker, shell, capture } = world();
+            const words = [...FVP_WORDS, '--token', 'SECRET123'];
+            const messages: string[] = [];
+            const spied = logger as unknown as { debug: (message: string, detail?: unknown) => void };
+            const debug = spied.debug;
+            spied.debug = (message: string, detail?: unknown) => {
+                messages.push(`${message} ${String(detail ?? '')}`);
+            };
+            try {
+                shell.start(words.join(' '));
+                tasks.start(tasks.execution(runTask(words)));
+                await settle();
+                assert.ok(capture.outputOf(tracker.liveExecutions()[0].key), 'the Run was paired');
+            } finally {
+                spied.debug = debug;
+            }
+            assert.ok(messages.length > 0, 'the pairing was logged');
+            assert.deepStrictEqual(messages.filter((message) => message.includes('SECRET123') || message.includes('FVP_Corstone')), []);
         });
 
         test('the terminal command that starts just after its CMSIS Run is paired too; another command is not', async () => {
