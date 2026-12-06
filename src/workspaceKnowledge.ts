@@ -118,14 +118,15 @@ function sameFolder(one: string, other: string): boolean {
 }
 
 /**
- * Whether `file` lies in the units folder `unitsDir`, as the Problems view
+ * Whether `file` is the units folder `unitsDir` or lies in it, as the Problems view
  * names it: on Windows with the drive letter in lower case. `paths` is the
  * platform's path module; a test passes `path.win32`.
  */
 export function isUnitFileIn(unitsDir: string, file: string, paths: typeof path.posix = path): boolean {
     // Windows' relative() ignores case, as its file system does; a prefix test does not.
     const relative = paths.relative(unitsDir, file);
-    return relative.length > 0 && relative !== '..' && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative);
+    // The folder itself too: a folder that could not be read is reported on the folder.
+    return relative !== '..' && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative);
 }
 
 /** Watches the workspace folders' knowledge units and builds their indexes, and the index of the user's own units. */

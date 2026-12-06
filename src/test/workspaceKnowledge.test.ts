@@ -31,13 +31,21 @@ suite('Workspace knowledge in the window', () => {
             isUnitFileIn(units, 'c:\\Users\\a\\.cmsis\\kb\\x.md', path.win32),
             isUnitFileIn(units, 'C:\\Users\\a\\.cmsis\\kb\\sub\\y.md', path.win32),
             isUnitFileIn(units, 'c:\\users\\a\\project\\.cmsis\\kb\\x.md', path.win32),
-            isUnitFileIn(units, 'c:\\Users\\a\\.cmsis\\kb', path.win32),
             isUnitFileIn(units, 'c:\\Users\\a\\.cmsis\\kb-old\\x.md', path.win32),
-        ], [true, true, false, false, false]);
+        ], [true, true, false, false]);
         assert.deepStrictEqual([
             isUnitFileIn('/home/a/.cmsis/kb', '/home/a/.cmsis/kb/x.md', path.posix),
             isUnitFileIn('/home/a/.cmsis/kb', '/home/a/.CMSIS/kb/x.md', path.posix),
             isUnitFileIn('/home/a/.cmsis/kb', '/home/a/project/.cmsis/kb/x.md', path.posix),
         ], [true, false, false]);
+    });
+
+    test('the units folder itself is the folder\'s: the error of a folder that could not be read goes with the next good build', () => {
+        assert.deepStrictEqual([
+            isUnitFileIn('/home/a/.cmsis/kb', '/home/a/.cmsis/kb', path.posix),
+            isUnitFileIn('/home/a/.cmsis/kb', '/home/a/.cmsis/kb/sub', path.posix),
+            isUnitFileIn(path.win32.join('C:\\Users\\a', '.cmsis', 'kb'), 'c:\\Users\\a\\.cmsis\\kb', path.win32),
+            isUnitFileIn('/home/a/.cmsis/kb', '/home/a/.cmsis', path.posix),
+        ], [true, true, true, false]);
     });
 });
