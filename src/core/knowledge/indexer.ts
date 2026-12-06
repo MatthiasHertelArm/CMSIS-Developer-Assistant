@@ -222,7 +222,9 @@ function entriesBelow(dir: string): string[] {
         const full = path.join(dir, entry.name);
         if (entry.isDirectory()) {
             if (!entry.name.startsWith('.')) {
-                found.push(...entriesBelow(full));
+                for (const below of entriesBelow(full)) {
+                    found.push(below); // one by one: a spread of a large folder overflows the stack
+                }
             }
         } else {
             found.push(full);
@@ -250,7 +252,10 @@ export function indexState(folder: string): IndexState {
     if (!isDirectory(units)) {
         return { kind: 'none' };
     }
-    const newest = Math.max(...entriesBelow(units).map((entry) => mtime(entry) ?? 0));
+    let newest = -Infinity; // as Math.max(), without one argument per entry, which a large folder overflows
+    for (const entry of entriesBelow(units)) {
+        newest = Math.max(newest, mtime(entry) ?? 0);
+    }
     const built = mtime(workspaceIndexFile(folder));
     if (built === undefined) {
         return { kind: 'missing', newest };
