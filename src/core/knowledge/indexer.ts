@@ -805,7 +805,7 @@ export function buildWorkspaceIndex(folder: string, options: BuildIndexOptions):
                     continue;
                 }
                 if (!seen.has(dst) && !known.has(dst)) {
-                    report.warning(`${relation} '${dst}': not a unit of this workspace or of an index the extension reads`,
+                    report.warning(`${relation} '${dst}': not a unit of this build, of the core index, of a pack's index or of your own`,
                         unit.file, lineOf(unit, relation));
                 }
                 addEdge(id, relation, dst, null);
