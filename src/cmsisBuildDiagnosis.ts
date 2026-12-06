@@ -853,11 +853,15 @@ export class BuildDiagnosisRunner {
     /** The solution's folder and the target set a starting build runs for: its definition's, else the active ones. */
     private async placeOf(definition: TaskDefinitionLike): Promise<ResultPlace | undefined> {
         const named = this.buildFiles(definition);
+        // A target set the definition names as it is counts also when its solution is named through a variable.
+        const active = typeof definition.active === 'string' && definition.active.length > 0 && !holdsVariable(definition.active)
+            ? definition.active
+            : undefined;
         // Both are asked now, in the tick of the task's start: a target asked only after the solution answered
         // would be the one of a switch that came in between.
         const [solution, target] = await Promise.all([
             named?.solution ?? this.solutionOf(definition, this.host.workingDirectory()),
-            named?.target ?? this.host.activeTarget(),
+            named?.target ?? active ?? this.host.activeTarget(),
         ]);
         if (!solution) {
             return undefined;

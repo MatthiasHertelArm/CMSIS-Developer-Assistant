@@ -1307,6 +1307,15 @@ suite('build diagnosis (#15)', () => {
             assert.ok(!fs.existsSync(logOfTarget(w, 'Other')));
         });
 
+        test('a task that names the solution through a variable and the target set as it is writes the log of that target set', async () => {
+            const w = make();
+            const capture = capturing(w);
+            const task = buildTask(w, { solution: '${command:cmsis-csolution.getSolutionFile}', active: 'B' });
+            const done = await diagnosed(w, captured(w, capture, 0, { exitCode: 0, output: output('build-warning') }, task).id);
+            assert.strictEqual(done.diagnosis?.logFile, logOfTarget(w, 'B'), 'the task\'s target set, not the window\'s active one');
+            assert.ok(!fs.existsSync(logOfTarget(w, 'MPS3')));
+        });
+
         test('a switch of the active target while the solution is still asked for does not rename the log', async () => {
             const w = make();
             const capture = capturing(w);
