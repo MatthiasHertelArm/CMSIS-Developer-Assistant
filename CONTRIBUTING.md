@@ -47,11 +47,13 @@ code --install-extension cmsis-developer-assistant-<platform>-<version>.vsix --f
 
 ### Tests
 
-Build the extension first: the VS Code test host loads `dist/extension.js`.
 `npm test` compiles the test sources and runs the source linter before the tests.
+It needs no bundle in `dist/`: the run leaves out CMSIS Solution, the extension's
+dependency, so VS Code does not activate the extension and the suites call the
+compiled modules directly. `test/transport/config-scenarios.js` checks the
+activation.
 
 ```sh
-npm run build
 npm test                                              # VS Code integration tests
 npm run test:transport                                # session lifecycle + two-window routing, over real sockets
 node test/transport/packaged-vsix.js <built.vsix>        # verify a packaged VSIX
