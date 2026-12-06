@@ -20,14 +20,16 @@
  * made after activation) and which task's end makes it read the target's
  * documents again. The view itself is registered once per window by the
  * extension's activation, so the tests drive the two functions behind it
- * over a workspace of their own, and its tree over a handler of their own.
+ * over a workspace of their own, and its tree and its registration over a
+ * handler of their own.
  */
 
+import * as vscode from 'vscode';
 import * as assert from 'assert';
 import { LISTED_SOLUTION_GLOB, isSolutionFile } from '../core/bootstrapState';
 import type { DocRef } from '../core/packDocs';
 import type { PackDocsHandlers } from '../packDocsDispatch';
-import { SolutionSearch, TargetDocsProvider, followSolutions, mayChangeTarget } from '../targetDocsView';
+import { SolutionSearch, TargetDocsProvider, followSolutions, mayChangeTarget, registerTargetDocsView } from '../targetDocsView';
 
 /** A workspace whose files the test names; it records the searches and hands out the watchers' listeners. */
 function fakeWorkspace(files: string[], options: { watchers?: boolean } = {}): {
@@ -145,5 +147,34 @@ suite('Target Documents view: when it shows and what reloads it', () => {
         await first;
         assert.strictEqual(provider.find('target-a'), undefined, 'the older answer, of the target before the switch, is not shown');
         assert.ok(provider.find('target-b'));
+    });
+
+    test('two refreshes that overlap leave one listener on the document service', async () => {
+        let live = 0;
+        const service = { onDidChangeDocuments: () => { live++; return { dispose: () => { live--; } }; } };
+        const contexts: Array<() => void> = [];
+        const handlers = {
+            docs: {
+                serviceContext: () => new Promise((resolve) => { contexts.push(() => resolve({ service, view: 'the Target Documents view', parents: [] })); }),
+                inspectTarget: async () => ({ docs: [] }),
+            },
+        } as unknown as PackDocsHandlers;
+        const context = { subscriptions: [] as { dispose(): unknown }[] } as unknown as vscode.ExtensionContext;
+        registerTargetDocsView(context, handlers);
+        try {
+            const pending = contexts.length;
+            await vscode.commands.executeCommand('cmsis-developer-assistant.targetDocs.refresh');
+            await vscode.commands.executeCommand('cmsis-developer-assistant.targetDocs.refresh');
+            for (const answer of contexts.splice(pending)) {
+                answer();
+            }
+            await settled();
+            contexts.splice(0).forEach((answer) => answer());
+            await settled();
+            assert.strictEqual(live, 1);
+        } finally {
+            context.subscriptions.forEach((subscription) => subscription.dispose());
+        }
+        assert.strictEqual(live, 0, 'the view\'s dispose ends it');
     });
 });

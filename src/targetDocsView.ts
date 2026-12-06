@@ -225,10 +225,16 @@ export function registerTargetDocsView(context: vscode.ExtensionContext, handler
     provider.view = view;
     const refresh = (): void => { void provider.reload(); };
     let serviceListener: vscode.Disposable | undefined;
+    let newestSubscription = 0;
     const subscribe = async (): Promise<void> => {
+        const mine = ++newestSubscription;
         serviceListener?.dispose();
+        serviceListener = undefined;
         const service = (await handlers.docs.serviceContext())?.service;
-        serviceListener = service ? service.onDidChangeDocuments(refresh) : undefined;
+        // Of two calls that overlap, only the newest listens: the other's listener would be lost and never disposed.
+        if (mine === newestSubscription) {
+            serviceListener = service ? service.onDidChangeDocuments(refresh) : undefined;
+        }
     };
     const docOf = (node: unknown): DocRef | undefined => (node && (node as Item).kind === 'doc' ? provider.find((node as Item).doc.id) ?? (node as Item).doc : undefined);
     const report = (title: string, text: string): void => {
