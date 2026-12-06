@@ -283,7 +283,8 @@ export function registerTargetDocsView(context: vscode.ExtensionContext, handler
         vscode.commands.registerCommand(`${COMMAND}.remove`, async (node: unknown) => {
             const doc = docOf(node);
             const context = await handlers.docs.serviceContext();
-            if (!doc?.service || !context) { return; }
+            // A project row without the csolution would reach the user's own entry of that name.
+            if (!doc?.service || !context || (doc.service.scope === 'project' && !context.solution)) { return; }
             const answer = await vscode.window.showWarningMessage(`Remove "${doc.title}" from the target's documents?`, {
                 modal: true,
                 detail: doc.service.scope === 'project' ? 'The entry is removed from the project\'s .cmsis/docs.yml. The file itself stays where it is.'
@@ -297,7 +298,7 @@ export function registerTargetDocsView(context: vscode.ExtensionContext, handler
         vscode.commands.registerCommand(`${COMMAND}.dismiss`, async (node: unknown) => {
             const doc = docOf(node);
             const context = await handlers.docs.serviceContext();
-            if (!doc?.service || !context) { return; }
+            if (!doc?.service || !context || (doc.service.scope === 'project' && !context.solution)) { return; }
             await context.service.clearRequest(doc.service.parent, doc.service.name, doc.service.scope === 'project' ? context.solution : undefined);
             refresh();
         }),

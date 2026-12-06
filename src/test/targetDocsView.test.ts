@@ -179,6 +179,40 @@ suite('Target Documents view: when it shows and what reloads it', () => {
         assert.strictEqual(live, 0, 'the view\'s dispose ends it');
     });
 
+    test('remove and dismiss on a project row make no call when the target has no csolution', async () => {
+        const calls: string[] = [];
+        const service = {
+            onDidChangeDocuments: () => ({ dispose: () => undefined }),
+            removeDocument: async (_parent: unknown, name: string, solution?: string) => { calls.push(`remove ${name} ${solution}`); },
+            clearRequest: async (_parent: unknown, name: string, solution?: string) => { calls.push(`clear ${name} ${solution}`); },
+        };
+        let solution: string | undefined;
+        const handlers = {
+            docs: {
+                serviceContext: async () => ({ service, view: 'the Target Documents view', parents: [], ...(solution ? { solution } : {}) }),
+                inspectTarget: async () => ({ docs: [] }),
+            },
+        } as unknown as PackDocsHandlers;
+        const node = { kind: 'doc', doc: { id: 'manual', title: 'Manual', service: { scope: 'project', parent: { device: 'D' }, name: 'manual' } } };
+        const window = vscode.window as unknown as { showWarningMessage: unknown };
+        const warn = window.showWarningMessage;
+        window.showWarningMessage = async () => 'Remove';
+        const context = { subscriptions: [] as { dispose(): unknown }[] } as unknown as vscode.ExtensionContext;
+        registerTargetDocsView(context, handlers);
+        try {
+            await vscode.commands.executeCommand('cmsis-developer-assistant.targetDocs.remove', node);
+            await vscode.commands.executeCommand('cmsis-developer-assistant.targetDocs.dismiss', node);
+            assert.deepStrictEqual(calls, [], 'without a csolution no call reaches the user\'s entry of that name');
+            solution = '/work/demo.csolution.yml';
+            await vscode.commands.executeCommand('cmsis-developer-assistant.targetDocs.remove', node);
+            await vscode.commands.executeCommand('cmsis-developer-assistant.targetDocs.dismiss', node);
+            assert.deepStrictEqual(calls, [`remove manual ${solution}`, `clear manual ${solution}`]);
+        } finally {
+            window.showWarningMessage = warn;
+            context.subscriptions.forEach((subscription) => subscription.dispose());
+        }
+    });
+
     test('a file is inside the project only on its drive and under its folder', () => {
         assert.strictEqual(insideFolder('C:\\work\\proj', 'D:\\Downloads\\manual.pdf', path.win32), false, 'another drive');
         assert.strictEqual(insideFolder('C:\\work\\proj', 'C:\\work\\proj\\docs\\manual.pdf', path.win32), true);
