@@ -278,7 +278,8 @@ export function runCommandKind(words: readonly string[] | undefined): RunCommand
     if (!words || words.length === 0) {
         return 'unknown';
     }
-    if (words.some((word) => GDB_SERVER_WORD.test(word))) {
+    // The last part of a path only: a project folder such as /work/gdbserver-demo names no GDB server.
+    if (words.some((word) => GDB_SERVER_WORD.test(word.split(/[\\/]/).pop() ?? word))) {
         return 'gdbServer';
     }
     const program = words[0].split(/[\\/]/).pop() ?? words[0];

@@ -130,6 +130,10 @@ suite('GDB server ports of the attach configurations', () => {
         assert.strictEqual(runCommandKind(['FVP_Corstone_SSE-320', '-D', '--plugin', '/opt/fvp/plugins/GDBServer.so', '-C', 'GDBServer.port=3333']),
             'gdbServer', 'the model with its GDBServer plugin');
         assert.strictEqual(runCommandKind(['/w/.vscode/fvp.sh', '-f', 'board/fvp_config.txt', '-a', 'x.axf']), 'unknown', 'a model shim');
+        assert.strictEqual(runCommandKind(['FVP_Corstone_SSE-300', '-f', '/work/gdbserver-demo/board.txt', '-a', 'x.axf']), 'bareModel',
+            'a folder named after a GDB server in a path is no GDB server');
+        assert.strictEqual(runCommandKind(CUSTOM_SERVER), 'gdbServer', 'the wrapper of a custom debug setup');
+        assert.strictEqual(runCommandKind(['C:\\ST\\STM32CubeIDE\\plugins\\ST-LINK_gdbserver.exe', '-p', '61234']), 'gdbServer');
         assert.strictEqual(runCommandKind(['openocd', '-f', 'board.cfg']), 'unknown');
         assert.strictEqual(runCommandKind([]), 'unknown');
         assert.strictEqual(runCommandKind(undefined), 'unknown');
