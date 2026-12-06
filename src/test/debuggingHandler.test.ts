@@ -3760,6 +3760,37 @@ suite('DebuggingHandler', () => {
                         + 'No CMSIS task is running in this window.');
                 });
 
+                test('stop_build while the held build asks for the active target after the setup stops it; it never goes out', async () => {
+                    const w = jobWorld();
+                    const setup = w.tasks.start(w.tasks.execution(SETUP_TASK));
+                    let builds = 0;
+                    let asked = 0;
+                    let answerQuery: () => void = () => undefined;
+                    solutionOn('HE', {
+                        // The second ask, the held build's after the setup, waits for the test; the others answer at once.
+                        'cmsis-csolution.getActiveTargetSet': () => (++asked === 2 ? new Promise((resolve) => { answerQuery = () => resolve('HE'); }) : 'HE'),
+                        'cmsis-csolution.build': () => {
+                            builds++;
+                            return runs(w.tasks, BUILD_TASK, 0, true)();
+                        },
+                    });
+                    const build = w.handler.handleCmsisCommand({ action: 'build', timeoutMs: 4_000 });
+                    await new Promise((resolve) => setTimeout(resolve, 20));
+                    w.tasks.finish(setup, 0);
+                    for (let round = 0; round < 50 && asked < 2; round++) {
+                        await new Promise((resolve) => setTimeout(resolve, 2));
+                    }
+                    assert.strictEqual(asked, 2, 'the held build asks for the active target after the setup');
+                    assert.strictEqual(w.tracker.job('b-1')?.state, 'armed');
+                    const stopped = await w.handler.handleCmsisCommand({ action: 'stop_build', timeoutMs: 4_000 });
+                    answerQuery();
+                    const ended = await build.then((reply) => JSON.stringify(reply), (caught: unknown) => (caught instanceof Error ? caught.message : String(caught)));
+                    await new Promise((resolve) => setTimeout(resolve, 30));
+                    assert.strictEqual(builds, 0, `the build went out after stop_build answered: ${JSON.stringify(stopped)}`);
+                    assert.strictEqual(w.tracker.last('build')?.state, 'cancelled');
+                    assert.match(ended, /stop_build stopped it before its command went out/);
+                });
+
                 test('a build that arrives while status waits for the setup is the job status reports', async () => {
                     const w = jobWorld();
                     const setup = w.tasks.start(w.tasks.execution(SETUP_TASK));

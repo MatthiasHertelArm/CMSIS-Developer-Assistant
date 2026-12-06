@@ -805,7 +805,7 @@ async function setupsEnded(issue: Pick<Issue, 'tracker' | 'context'>, id: string
         const setups = tracker.setupExecutions();
         const job = tracker.job(id);
         if (setups.length === 0 || !job || isSettled(job.state)) {
-            tracker.release(id);
+            // Released by mayIssueAfterHold, after its query of the active target.
             return true;
         }
         tracker.holdBack(id, setups[setups.length - 1].name);
@@ -825,17 +825,23 @@ async function setupsEnded(issue: Pick<Issue, 'tracker' | 'context'>, id: string
  * The job is settled with the reason in the last case.
  */
 async function mayIssueAfterHold(issue: Issue, id: string, action: JobAction): Promise<boolean> {
-    const job = issue.tracker.job(id);
-    if (!job || isSettled(job.state) || executionIn(job, 'main') !== undefined) {
-        return false;
+    // Still held during the query of the active target, so that a stop_build meanwhile finds the job and stops it.
+    try {
+        const job = issue.tracker.job(id);
+        if (!job || isSettled(job.state) || executionIn(job, 'main') !== undefined) {
+            return false;
+        }
+        const active = await activeTargetName();
+        if (issue.target !== undefined && active !== undefined && active !== issue.target) {
+            issue.tracker.settle(id, 'not-started', `The active target changed to '${active}' meanwhile, so the ${action} of '${issue.target}' `
+                + 'did not go out.');
+            return false;
+        }
+        const now = issue.tracker.job(id);
+        return now !== undefined && !isSettled(now.state);
+    } finally {
+        issue.tracker.release(id);
     }
-    const active = await activeTargetName();
-    if (issue.target !== undefined && active !== undefined && active !== issue.target) {
-        issue.tracker.settle(id, 'not-started', `The active target changed to '${active}' meanwhile, so the ${action} of '${issue.target}' `
-            + 'did not go out.');
-        return false;
-    }
-    return true;
 }
 
 /**
