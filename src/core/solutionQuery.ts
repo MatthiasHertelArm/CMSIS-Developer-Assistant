@@ -34,7 +34,7 @@
  * caller.
  */
 
-import { readToolsEnvironment } from './buildFailure';
+import { parseCmsisYaml, readToolsEnvironment } from './buildFailure';
 import {
     ApiPackData,
     ApiPackScope,
@@ -256,6 +256,15 @@ async function listDebuggers(api: SolutionApi, clock: Clock, deadline: number): 
     return { text, status: 'ok', data: { what: 'debuggers', total: names.length, entries: names } };
 }
 
+/** Whether a parsed document is a tools environment: its root `cmsis-tools-environment`, a mapping or empty. */
+function hasEnvironmentRoot(parsed: ReturnType<typeof parseCmsisYaml>): boolean {
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed) || !('cmsis-tools-environment' in parsed)) {
+        return false;
+    }
+    const root = parsed['cmsis-tools-environment'];
+    return root === null || (typeof root === 'object' && !Array.isArray(root));
+}
+
 /** `environment`: the window's tools environment, variable values redacted. */
 async function showEnvironment(api: SolutionApi, clock: Clock, deadline: number, redact: Redact | undefined): Promise<ToolReply> {
     const what = 'cmsis_query {what:\'environment\'}';
@@ -263,7 +272,12 @@ async function showEnvironment(api: SolutionApi, clock: Clock, deadline: number,
     const yaml = await within('getToolsEnvironment', () => getToolsEnvironment(), what, clock, deadline);
     let environment: ReturnType<typeof readToolsEnvironment>;
     try {
-        environment = readToolsEnvironment(typeof yaml === 'string' ? yaml : '');
+        const text = typeof yaml === 'string' ? yaml : '';
+        // readToolsEnvironment reads a document it cannot parse, or one of another root, as an empty environment.
+        if (text.trim() !== '' && !hasEnvironmentRoot(parseCmsisYaml(text))) {
+            throw new Error('no cmsis-tools-environment document');
+        }
+        environment = readToolsEnvironment(text);
     } catch (caught) {
         throw new ToolError('TASK_FAILED', `${what} failed: CMSIS Solution's tools environment could not be read (${messageOf(caught)}).`);
     }

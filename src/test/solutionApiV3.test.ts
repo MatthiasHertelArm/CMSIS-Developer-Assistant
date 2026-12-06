@@ -580,6 +580,15 @@ suite('CMSIS Solution API version 3 (2.9.1)', () => {
             const refused = await refusalOf(ask(v3({ getDebuggers: async () => { throw new Error('Unable to load debugger adapters'); } }), { what: 'debuggers' }), 'TASK_FAILED');
             assert.strictEqual(refused.message, 'cmsis_query {what:\'debuggers\'} failed: CMSIS Solution\'s getDebuggers rejected (Unable to load debugger adapters).');
         });
+
+        test('environment: a document that cannot be read is TASK_FAILED, not an empty environment', async () => {
+            for (const yaml of ['cmsis-tools-environment:\n  environment:\n    variables: [unclosed', 'other-root:\n  environment:\n    path: []']) {
+                const refused = await refusalOf(ask(v3({ getToolsEnvironment: async () => yaml }), { what: 'environment' }), 'TASK_FAILED');
+                assert.match(refused.message, /^cmsis_query \{what:'environment'\} failed: CMSIS Solution's tools environment could not be read \(/);
+            }
+            const empty = await ask(v3({ getToolsEnvironment: async () => 'cmsis-tools-environment: {}' }), { what: 'environment' });
+            assert.strictEqual(empty.status, 'ok', 'an environment without entries is one');
+        });
     });
 
     suite('cmsis_action convert', () => {
