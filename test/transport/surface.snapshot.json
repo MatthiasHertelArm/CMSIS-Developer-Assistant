@@ -1293,8 +1293,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60870,
-          "sha256": "bea69f6e3763c8914ec50e471b6f8a855f6fb9b9dfd7d2ab777e37bf74e878e2"
+          "bytes": 60910,
+          "sha256": "d6f9a4e90a52f38317610cd746ec871cd4bd987a14c96d4782673db6f2f2b6b6"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -2696,8 +2696,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60870,
-          "sha256": "bea69f6e3763c8914ec50e471b6f8a855f6fb9b9dfd7d2ab777e37bf74e878e2"
+          "bytes": 60910,
+          "sha256": "d6f9a4e90a52f38317610cd746ec871cd4bd987a14c96d4782673db6f2f2b6b6"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -4173,7 +4173,7 @@
         },
         {
           "name": "get_build_diagnostics",
-          "description": "Errors and warnings of the newest build log (GCC/Clang/armclang/armlink/CMake/ninja/cbuild) with file:line, and the final build status. Logs come from the diagnostic re-run of cmsis_action build; pass file for one saved elsewhere.",
+          "description": "Errors and warnings of the newest build log (GCC/Clang/armclang/armlink/CMake/ninja/cbuild) with file:line, and the final build status. Logs come from cmsis_action build (cbuild's output, or its diagnostic re-run); pass file for one saved elsewhere.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "type": "object",
@@ -4680,8 +4680,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60870,
-          "sha256": "bea69f6e3763c8914ec50e471b6f8a855f6fb9b9dfd7d2ab777e37bf74e878e2"
+          "bytes": 60910,
+          "sha256": "d6f9a4e90a52f38317610cd746ec871cd4bd987a14c96d4782673db6f2f2b6b6"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -4994,7 +4994,7 @@
           "text": "No *.cbuild-run.yml found in the workspace — no build output yet. Build first: cmsis_action build (the Build button of the CMSIS Solution view) builds the active solution; the build writes out/<solution>+<target>.cbuild-run.yml and the images."
         },
         "get_build_diagnostics": {
-          "text": "No build log found (searched **/out/**/*.log, **/build*.log). The CMSIS Solution extension runs cbuild in a terminal and keeps no log file. cmsis_action build shows the error lines of a failed build itself: it re-runs cbuild with --log into out/cmsis-developer-assistant/build-diagnostic.log, which this tool then reads. Pass file: <path> for a log the user saved elsewhere. Do not run cbuild yourself."
+          "text": "No build log found (searched **/out/**/*.log, **/build*.log). The CMSIS Solution extension runs cbuild in a terminal and keeps no log file. cmsis_action build shows the error lines of a failed build itself and writes the log this tool reads: cbuild's output into out/cmsis-developer-assistant/build-<target>.log when CMSIS Solution hands it out, else, after a failed build, a re-run of cbuild with --log into out/cmsis-developer-assistant/build-diagnostic.log. Pass file: <path> for a log the user saved elsewhere. Do not run cbuild yourself."
         },
         "knowledge_search": {
           "isError": true,
@@ -6531,8 +6531,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60870,
-          "sha256": "bea69f6e3763c8914ec50e471b6f8a855f6fb9b9dfd7d2ab777e37bf74e878e2"
+          "bytes": 60910,
+          "sha256": "d6f9a4e90a52f38317610cd746ec871cd4bd987a14c96d4782673db6f2f2b6b6"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -8413,8 +8413,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60870,
-          "sha256": "bea69f6e3763c8914ec50e471b6f8a855f6fb9b9dfd7d2ab777e37bf74e878e2"
+          "bytes": 60910,
+          "sha256": "d6f9a4e90a52f38317610cd746ec871cd4bd987a14c96d4782673db6f2f2b6b6"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,

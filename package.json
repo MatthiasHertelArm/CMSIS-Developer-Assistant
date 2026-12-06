@@ -402,7 +402,7 @@
             "**/out/**/*.log",
             "**/build*.log"
           ],
-          "markdownDescription": "Workspace globs searched for build logs by `get_build_diagnostics` (newest first). After a failed build, `cmsis_action build` writes one into `out/cmsis-developer-assistant/build-diagnostic.log`."
+          "markdownDescription": "Workspace globs searched for build logs by `get_build_diagnostics` (newest first). `cmsis_action build` writes cbuild's output into `out/cmsis-developer-assistant/build-<target>.log` beside the csolution when CMSIS Solution hands it out; otherwise, after a failed build, its diagnostic re-run writes `build-diagnostic.log` there."
         },
         "cmsis-developer-assistant.sourceBrowsing.enabled": {
           "type": "boolean",

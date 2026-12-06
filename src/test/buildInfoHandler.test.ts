@@ -395,7 +395,7 @@ suite('BuildInfoHandler (end to end)', () => {
         assert.match(textOf(await twoRoots.handleGetBuildDiagnostics({ file: path.join(other, 'build.log') })), /^Status: ok — Build summary: 1 succeeded, 0 failed/m);
         const noLogs = new BuildInfoHandler({ ...world.host, settings: () => ({ ...defaultBuildInfoSettings, logGlobs: ['**/nothing/*.log'] }) }, { timeoutMs: 5000 });
         const none = textOf(await noLogs.handleGetBuildDiagnostics({ target: 'NUCLEO' }));
-        assert.match(none, /^No build log found \(searched \*\*\/nothing\/\*\.log\)\. The CMSIS Solution extension runs cbuild in a terminal and keeps no log file\. cmsis_action build shows the error lines of a failed build itself: it re-runs cbuild with --log into out\/cmsis-developer-assistant\/build-diagnostic\.log, which this tool then reads\. Pass file: <path> for a log the user saved elsewhere\. Do not run cbuild yourself\.$/m);
+        assert.match(none, /^No build log found \(searched \*\*\/nothing\/\*\.log\)\. The CMSIS Solution extension runs cbuild in a terminal and keeps no log file\. cmsis_action build shows the error lines of a failed build itself and writes the log this tool reads: cbuild's output into out\/cmsis-developer-assistant\/build-<target>\.log when CMSIS Solution hands it out, else, after a failed build, a re-run of cbuild with --log into out\/cmsis-developer-assistant\/build-diagnostic\.log\. Pass file: <path> for a log the user saved elsewhere\. Do not run cbuild yourself\.$/m);
     });
 
     test('get_build_diagnostics: the captured log of the target asked for, not the newer one of another target', async () => {
