@@ -69,6 +69,13 @@ async function settled(): Promise<void> {
     }
 }
 
+/**
+ * Whether VS Code's own workspace API is there: the view registers against
+ * it. The `vscode` stub of the headless runs (the mutation run) has no
+ * `findFiles`, and a test that registers the view skips itself there.
+ */
+const VIEW_HOST = typeof (vscode.workspace as { findFiles?: unknown } | undefined)?.findFiles === 'function';
+
 suite('Target Documents view: when it shows and what reloads it', () => {
     test('a workspace whose only solution is a .csolution.yaml shows the view', async () => {
         const w = fakeWorkspace(['/w/Blinky/Blinky.csolution.yaml', '/w/Blinky/main.c']);
@@ -150,7 +157,10 @@ suite('Target Documents view: when it shows and what reloads it', () => {
         assert.ok(provider.find('target-b'));
     });
 
-    test('two refreshes that overlap leave one listener on the document service', async () => {
+    test('two refreshes that overlap leave one listener on the document service', async function (this: Mocha.Context) {
+        if (!VIEW_HOST) {
+            this.skip();
+        }
         let live = 0;
         const service = { onDidChangeDocuments: () => { live++; return { dispose: () => { live--; } }; } };
         const contexts: Array<() => void> = [];
@@ -179,7 +189,10 @@ suite('Target Documents view: when it shows and what reloads it', () => {
         assert.strictEqual(live, 0, 'the view\'s dispose ends it');
     });
 
-    test('remove and dismiss on a project row make no call when the target has no csolution', async () => {
+    test('remove and dismiss on a project row make no call when the target has no csolution', async function (this: Mocha.Context) {
+        if (!VIEW_HOST) {
+            this.skip();
+        }
         const calls: string[] = [];
         const service = {
             onDidChangeDocuments: () => ({ dispose: () => undefined }),
