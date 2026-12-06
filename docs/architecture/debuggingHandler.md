@@ -1071,7 +1071,7 @@ after it (a result or a place that came late): it then names no log, and
 its lines still come from its output. The solution's `out/` folder holds
 the logs of every target, so the build-artefact tools take the captured log
 of the target they resolved (`isResultLogOf`), never a newer one of another
-target. A result no job takes (a second build beside a job's own) is let
+target, nor one under the folder of another solution. A result no job takes (a second build beside a job's own) is let
 go by a timer a minute after it settled. No image is looked at and cbuild is never run a second time, which is
 what interfered with CMSIS Solution's own setup task. The job itself still
 settles from the task's end event: the captured result settles with it. A

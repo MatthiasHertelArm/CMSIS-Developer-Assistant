@@ -425,6 +425,34 @@ suite('BuildInfoHandler (end to end)', () => {
         }
     });
 
+    test('get_build_diagnostics: the captured log of another solution with the same target type is not this one\'s', async () => {
+        const root = path.join(world.root, 'twosol');
+        const run = (name: string): string => `cbuild-run:\n  generated-by: csolution version 2.14.1\n  solution: ${name}.csolution.yml\n  target-type: Debug\n`
+            + `  compiler: GCC\n  device: ARM::SSE-300-MPS3\n  device-pack: ARM::V2M_MPS3_SSE_300_BSP@1.5.0\n  output:\n    - file: out/${name}/Debug/${name}.elf\n      type: elf\n`;
+        const folders = ['A', 'B'].map((name) => {
+            const dir = path.join(root, name);
+            fs.mkdirSync(dir, { recursive: true });
+            fs.writeFileSync(path.join(dir, `${name}.csolution.yml`), 'solution:\n');
+            // The run file at the solution's root, as some layouts write it; the captured log lies under out/.
+            fs.writeFileSync(path.join(dir, `${name}+Debug.cbuild-run.yml`), run(name));
+            return dir;
+        });
+        const logOf = (dir: string): string => path.join(dir, ...resultLogPath('Debug').split('/'));
+        fs.mkdirSync(path.dirname(logOf(folders[1])), { recursive: true });
+        fs.copyFileSync(path.join(BUILDINFO_FIXTURES, 'build-failed.log'), logOf(folders[1]));
+        const host: BuildInfoHost = { ...world.host, workspaceFolders: () => folders,
+            findFiles: async (glob) => folders.flatMap((dir) => walkGlob(dir, glob)) };
+        const h = new BuildInfoHandler(host, { timeoutMs: 30_000, workspaceRoot: () => folders[0] });
+        const a = textOf(await h.handleGetBuildDiagnostics({ target: 'A+Debug' }));
+        assert.doesNotMatch(a, /twosol[\\/]B[\\/]/, a);
+        assert.doesNotMatch(a, /^Status: FAILED/m, a);
+        fs.mkdirSync(path.dirname(logOf(folders[0])), { recursive: true });
+        fs.copyFileSync(path.join(BUILDINFO_FIXTURES, 'build-ok.log'), logOf(folders[0]));
+        const own = textOf(await h.handleGetBuildDiagnostics({ target: 'A+Debug' }));
+        assert.match(own, /^Build log: out\/cmsis-developer-assistant\/build-Debug\.log /m, 'the target\'s own log is found beside a run file at the solution\'s root');
+        assert.match(own, /^Status: ok/m, own);
+    });
+
     test('no build output yet, timeout fence, failure text', async () => {
         const ws = path.join(world.root, 'fresh');
         fs.mkdirSync(path.join(ws, 'out'), { recursive: true });
