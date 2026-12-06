@@ -310,10 +310,20 @@ function counterpart(docs: readonly DocRef[], doc: DocRef): DocRef | undefined {
         || sameFile(listed.path, doc.path));
 }
 
+/** Whether an inventory entry says more than where the document is filed: a copy, a failure or the user mark. */
+function carries(known: DocRef['inventory']): boolean {
+    return known !== undefined && (known.copy !== undefined || known.error !== undefined || known.user === true);
+}
+
 /** Give `listed` what the inventory knows of it. */
 function enrich(listed: DocRef, known: NonNullable<DocRef['inventory']>): boolean {
     listed.inventory = { ...listed.inventory, ...known };
-    return known.copy !== undefined || known.error !== undefined || known.user === true;
+    return carries(known);
+}
+
+/** Whether `known` is the entry of a device or a board, not of the Arm commons. */
+function isTargetEntry(known: DocRef['inventory']): boolean {
+    return known?.parent?.tag === 'device' || known?.parent?.tag === 'board';
 }
 
 /** Whether `file` lies inside `folder`. */
@@ -341,6 +351,9 @@ export function mergeInventory(docs: DocRef[], inventory: Inventory, target: { d
                 docs.push(doc);
                 merge.added++;
             }
+        } else if (isTargetEntry(listed.inventory) && (carries(listed.inventory) || !carries(doc.inventory))) {
+            // The same document under the device and the board: one entry whole, the one with a state, else the first.
+            continue;
         } else if (enrich(listed, doc.inventory ?? {})) {
             merge.enriched++;
         }

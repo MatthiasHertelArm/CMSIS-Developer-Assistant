@@ -156,6 +156,23 @@ suite('CMSIS Solution document inventory (2.9.2 stage 1)', () => {
         assert.deepStrictEqual(docs.slice(2).map((doc) => doc.title), ['FPB-RA6E2 v1 User\'s Manual', 'REN_DA14531.pdf']);
     });
 
+    test('one URL under the device and the board keeps one entry whole: the one with a state, else the first, never the parent of one and the error of the other', () => {
+        const url = 'https://www.example.com/docs/um1234.pdf';
+        const target = { device: { vendor: 'ST', name: 'STM32F756ZGTx' }, board: { vendor: 'ST', name: 'NUCLEO-F756ZG' } };
+        const listedWith = (deviceExtra: string, boardExtra: string): DocRef | undefined => {
+            const yaml = ['docs:', '  devices:', '    - device: ST::STM32F756ZGTx', '      docs:', `        - name: ${url}`, ...deviceExtra ? [`          ${deviceExtra}`] : [],
+                '  boards:', '    - board: ST::NUCLEO-F756ZG', '      docs:', `        - name: ${url}`, ...boardExtra ? [`          ${boardExtra}`] : []].join('\n');
+            const docs: DocRef[] = [];
+            mergeInventory(docs, parseInventory(yaml, 'x', packRoot), target, packRoot);
+            assert.strictEqual(docs.length, 1);
+            return docs[0];
+        };
+        const parentAndError = (doc: DocRef | undefined): [string | undefined, string | undefined] => [doc?.inventory?.parent?.tag, doc?.inventory?.error];
+        assert.deepStrictEqual(parentAndError(listedWith('error: Download failed', '')), ['device', 'Download failed']);
+        assert.deepStrictEqual(parentAndError(listedWith('', 'error: Download failed')), ['board', 'Download failed']);
+        assert.deepStrictEqual(parentAndError(listedWith('', '')), ['device', undefined]);
+    });
+
     test('a web document is read from CMSIS Solution\'s copy: cached without a download, and the listing says whose copy it is', () => {
         const store = new PageStore(path.join(tmp, 'store'));
         const entry = lookupArmDoc('ddi0553');
