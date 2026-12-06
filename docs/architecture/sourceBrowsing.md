@@ -122,9 +122,11 @@ tells clangd, and no editor appears.
   looks for the editor's document of a file under every spelling
   (`openDocumentIndex`) before it opens one: that document has the text the
   user sees, unsaved changes included, and clangd knows it already. For a
-  document asked at under a linked path clangd lists references twice, from
-  the document and from the index of the saved file; the document's own
-  count, and every place is listed once.
+  document asked at under a linked path, or on Windows under the other case
+  of the drive letter, clangd lists references twice, from the document and
+  from the index of the saved file; the document's own count, and every
+  place is listed once. On Windows the files of an answer are therefore
+  compared without regard to case.
 - **`source_find` says what `source_get` returns.** A card lists the relations
   that exist for the symbol's kind, with their counts where a count costs
   milliseconds. Every list entry is `file:line` with the source line, and an

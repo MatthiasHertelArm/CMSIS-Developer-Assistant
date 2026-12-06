@@ -471,6 +471,42 @@ suite('Source browsing: answers of the server', () => {
         assert.deepStrictEqual(distinctPlaces([a, { ...a }, { file: 'a.c', position: { line: 1, character: 3 } }, a]), [a, { file: 'a.c', position: { line: 1, character: 3 } }]);
     });
 
+    test('on Windows a place clangd answers under both cases of the drive letter is one reference', async () => {
+        // Seen in a Windows guest: the editor opens c:\…\Blinky.c, clangd's index names C:\…\Blinky.c, and
+        // source_get listed each file twice ("7 references in 5 files" for 4 in 3).
+        const range = (line: number): { start: Position; end: Position } => ({ start: { line, character: 2 }, end: { line, character: 14 } });
+        const at = (uri: string, ...lines: number[]): Array<{ uri: string; range: { start: Position; end: Position } }> => lines.map((line) => ({ uri, range: range(line) }));
+        const clock = { now: (): number => 0, startTimer: (): (() => void) => () => undefined };
+        const editor = 'file:///c%3A/w/Blinky/Blinky.c';
+        const indexed = 'file:///C:/w/Blinky/Blinky.c';
+        const answer = [
+            ...at(editor, 42, 73), // the document's own places
+            ...at('file:///C:/w/Blinky/led_port.h', 54), ...at('file:///C:/w/Blinky/led_port.c', 40),
+            ...at(indexed, 42, 73), // the index's copy of the same file
+            ...at('file:///c%3A/w/Blinky/led_port.c', 40), // a document open in the editor, answered once more
+        ];
+        const references = async (platform: NodeJS.Platform): Promise<{ places: string[]; files: number }> => {
+            const index: SourceIndex = {
+                generation: {},
+                server: { callHierarchy: false, typeHierarchy: false },
+                open: () => Promise.resolve({ uri: editor, languageId: 'c', text: '' }),
+                request: <T>(): Promise<T> => Promise.resolve(answer as T),
+            };
+            const found = await referencesOf(new Lookup(index, clock, 60_000, () => Promise.resolve(undefined)), { file: fileOfUri(editor), position: range(42).start }, platform);
+            return { places: found.places.map((place) => `${place.file}:${place.position.line}`), files: found.files };
+        };
+        assert.deepStrictEqual(await references('win32'), {
+            places: [`${fileOfUri(editor)}:42`, `${fileOfUri(editor)}:73`, `${fileOfUri('file:///C:/w/Blinky/led_port.h')}:54`, `${fileOfUri('file:///C:/w/Blinky/led_port.c')}:40`],
+            files: 3,
+        }, 'each place once, the document\'s own spelling for the file asked about');
+        // Where file names have case, the two spellings are two files, as before: the asked file is spelt as the root is.
+        assert.strictEqual((await references('linux')).files, 5);
+        const lower = { file: 'c:\\w\\a.c', position: { line: 1, character: 2 } };
+        const upper = { file: 'C:\\w\\a.c', position: { line: 1, character: 2 } };
+        assert.deepStrictEqual(distinctPlaces([lower, upper], 'win32'), [lower]);
+        assert.deepStrictEqual(distinctPlaces([lower, upper], 'linux'), [lower, upper]);
+    });
+
     test('a definition answer is read in every form the protocol allows', () => {
         const range = { start: { line: 1, character: 2 }, end: { line: 1, character: 5 } };
         assert.deepStrictEqual(locationsOf({ uri: 'file:///a.c', range }), [{ uri: 'file:///a.c', range }]);
