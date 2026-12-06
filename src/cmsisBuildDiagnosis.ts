@@ -986,7 +986,10 @@ export class BuildDiagnosisRunner {
     checkClean(snapshot: CleanSnapshot | undefined, trusted = false): JobDiagnosis {
         const images = snapshot?.images;
         if (!images) {
-            return checked('cleaned', 'Which images were there before the clean is not known, so their removal was not checked.');
+            // Nothing to compare with: only cbuild's own exit code confirms the clean then.
+            return trusted
+                ? checked('cleaned', 'cbuild exited 0; which images were there before the clean is not known, so their removal was not checked.')
+                : checked('unverified', 'Which images were there before the clean is not known, so their removal could not be checked.');
         }
         const solutionDir = snapshot?.solutionDir ?? '';
         if (images.length === 0) {

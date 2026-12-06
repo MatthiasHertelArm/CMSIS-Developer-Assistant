@@ -1110,7 +1110,7 @@ suite('build diagnosis (#15)', () => {
                 /clean on MPS3 ⚠️ exit 0, not confirmed [\d.]+ s ago \(job c-1, .*\nClean job c-1 exited 0, but that does not confirm it: out\/Blinky/);
         });
 
-        test('nothing built before, or a solution named through a variable: cleaned, and the result says what it could tell', async () => {
+        test('nothing built before: cleaned; a solution named through a variable: not confirmed, and the result says what it could tell', async () => {
             const w = make();
             const none = await diagnosed(w, runClean(w, () => undefined).id);
             assert.strictEqual(none.diagnosis?.check, 'cleaned');
@@ -1119,8 +1119,9 @@ suite('build diagnosis (#15)', () => {
             // The solution named through a variable, and CMSIS Solution does not say which one is active either.
             w.host.solutionFile = async () => undefined;
             const unknown = await diagnosed(w, runClean(w, () => undefined, { solution: '${command:cmsis-csolution.getSolutionFile}' }).id);
-            assert.strictEqual(unknown.diagnosis?.check, 'cleaned');
-            assert.strictEqual(unknown.diagnosis?.text, 'Which images were there before the clean is not known, so their removal was not checked.');
+            // CMSIS Solution reports exit 0 for a failed clean too, and there is nothing to compare with.
+            assert.strictEqual(unknown.diagnosis?.check, 'unverified');
+            assert.strictEqual(unknown.diagnosis?.text, 'Which images were there before the clean is not known, so their removal could not be checked.');
         });
 
         test('a clean whose task names no solution, as one started through CMSIS Solution\'s API: the active solution\'s images are read at its start', async () => {
@@ -1417,6 +1418,20 @@ suite('build diagnosis (#15)', () => {
             const cleanTask: FixtureTask = { name: 'cbuild Blinky.csolution.yml --clean', source: 'cmsis-csolution.build', definition: { ...buildTask(w).definition, clean: true } };
             const done = await diagnosed(w, captured(w, capture, 0, { exitCode: 0, output: output('clean') }, cleanTask, 'clean').id);
             assert.deepStrictEqual([done.diagnosis?.check, done.diagnosis?.text], ['cleaned', 'cbuild exited 0, and out/Blinky/MPS3/Debug/Blinky.axf is still there.']);
+        });
+
+        test('cbuild\'s own exit 0 confirms a clean whose images before were not known', async () => {
+            const w = make();
+            const capture = capturing(w);
+            builtLayout(w);
+            w.host.solutionFile = async () => undefined;
+            const cleanTask: FixtureTask = {
+                name: 'cbuild --clean', source: 'cmsis-csolution.build',
+                definition: { ...buildTask(w).definition, solution: '${command:cmsis-csolution.getSolutionFile}', clean: true },
+            };
+            const done = await diagnosed(w, captured(w, capture, 0, { exitCode: 0, output: output('clean') }, cleanTask, 'clean').id);
+            assert.deepStrictEqual([done.diagnosis?.check, done.diagnosis?.text],
+                ['cleaned', 'cbuild exited 0; which images were there before the clean is not known, so their removal was not checked.']);
         });
 
         test('a result CMSIS Solution refuses leaves the build to the old check', async () => {

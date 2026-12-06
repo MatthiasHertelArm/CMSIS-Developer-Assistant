@@ -1044,7 +1044,9 @@ A clean that exited 0 has a check of its own, since exit 0 proves nothing
 there either: when its task starts, before cbuild gets to work,
 `BuildDiagnosisRunner.onStarted` notes which images of the active target
 exist; at its end, `checkClean` names those it removed (`cleaned`), or the
-one still there (`unverified`). A failed clean is never re-run.
+one still there (`unverified`). When the images at the start are not known,
+only cbuild's own exit code confirms the clean; otherwise it is
+`unverified`. A failed clean is never re-run.
 
 None of this is needed where CMSIS Solution captures the result of its build
 tasks (#140). A CMSIS Solution with `getBuildResult` in its API version 3
