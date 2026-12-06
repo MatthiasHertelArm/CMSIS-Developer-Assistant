@@ -583,6 +583,19 @@ suite('PackDocsHandler (end to end, through the document service)', () => {
         const doc = { id: 'x', title: 'x', scope: 'unlisted', source: 'pack', path: path.join(world.packRoot, 'Keil', 'STM32F7xx_DFP', '3.0.0', 'Documentation', 'test-rm.pdf'), sizeBytes: 5_000_000, cached: false, indexed: false } as const;
         await assert.rejects(() => tiny.indexDocument({ ...doc }), /exceeds maxPdfMb 0\.0001/);
     });
+
+    test('a PDF the user imports is held to maxPdfMb by its own size, not by the entry it is filed under', async () => {
+        const tiny = new PackDocsHandler({
+            ...world.host,
+            storageDir: path.join(world.root, 'store-import'),
+            settings: () => ({ ...world.host.settings(), maxPdfMb: 0.0001 }),
+        }, { timeoutMs: 30_000, workspaceRoot: () => world.workspace });
+        // The import hands in the old entry, which knows no size, with the imported file's path.
+        const imported = path.join(world.packRoot, 'Keil', 'STM32F7xx_DFP', '3.0.0', 'Documentation', 'test-rm.pdf');
+        const entry = { id: 'web-manual', title: 'Web manual', scope: 'unlisted', source: 'pack', path: imported, cached: true, indexed: false } as const;
+        await assert.rejects(() => tiny.indexDocument({ ...entry }), /^Error: \d+ MB exceeds maxPdfMb 0\.0001 \(cmsis-developer-assistant\.packDocs\.maxPdfMb\)$/);
+        assert.ok(!fs.existsSync(path.join(world.root, 'store-import')) || !fs.readdirSync(path.join(world.root, 'store-import'), { recursive: true }).some(f => String(f).endsWith('.pages.jsonl')), 'nothing was extracted');
+    });
 });
 
 /** An extractor whose tool is not installed. */

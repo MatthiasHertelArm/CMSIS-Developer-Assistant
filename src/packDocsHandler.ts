@@ -661,7 +661,16 @@ export class PackDocsHandler {
 
     /** Extract + index one document that is already on disk (after an import). */
     public async indexDocument(doc: DocRef): Promise<LoadedDoc> {
-        const why = this.oversize(doc);
+        // The file is what gets extracted: an import hands in the entry it files under, which may know no size.
+        let sizeBytes = doc.sizeBytes;
+        if (doc.path) {
+            try {
+                sizeBytes = (await fs.promises.stat(doc.path)).size;
+            } catch {
+                // No file to measure: the store's own read says so.
+            }
+        }
+        const why = this.oversize({ ...doc, sizeBytes });
         if (why) { throw new Error(why); }
         return this.store.ensure(doc, this.extractor, { timeoutMs: this.options.timeoutMs, log: prefixedLog(this.host.log, '[import]') });
     }
