@@ -807,9 +807,9 @@ CMSIS Solution publishes a versioned API (`exports.getApi(n)`, the types of
 `@arm-software/vscode-cmsis-csolution`). Version 2 is the catalog: it merges
 Arm's web catalog with the installed packs, so it knows a board's examples
 before any of its packs is installed, which `csolution list examples` does
-not. Version 3, on CMSIS Solution's `main` after 1.72.0 and marked "in
-development" there, keeps version 2 and adds what this extension used to
-reach through hidden commands or rebuild from files: the getters of the
+not. Version 3, released with CMSIS Solution 1.74.0 and marked "in
+development" in its API documentation, keeps version 2 and adds what this
+extension used to reach through hidden commands or rebuild from files: the getters of the
 loaded solution, the target switch, a conversion without a build, the tools
 environment, the registered toolchains, the debug-adapter catalog, the pack
 lists and their installation. `handleCmsisQuery` serves both: `what` is

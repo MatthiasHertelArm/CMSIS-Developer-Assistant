@@ -64,7 +64,7 @@ of the extension's getters.
 
 ## CMSIS Solution's document inventory
 
-CMSIS Solution after 1.72.0 keeps a document manager of its own: the CMSIS
+CMSIS Solution 1.74.0 and later keep a document manager of its own: the CMSIS
 view lists the books of the device and board, the Arm catalogue and the
 user's additions, and records them in `~/.cmsis/docs.yml`, with downloads
 and imports under `~/.cmsis/docs/`. Without a bridge the two managers do
