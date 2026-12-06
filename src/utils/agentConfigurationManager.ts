@@ -431,8 +431,9 @@ interface EntryMigration {
  * rest: without it, Kimi Code ends every call after 60 s. Other entries for
  * this server next to ours are removed (`dropDuplicates`). Recomputed from
  * the parsed file on every attempt, so it has no effect outside `servers`.
+ * Exported for its tests.
  */
-function migrateServers(servers: unknown, wanted: MCPServerConfig): EntryMigration {
+export function migrateServers(servers: unknown, wanted: MCPServerConfig): EntryMigration {
     const table = servers as Record<string, unknown> | null | undefined;
     let renamed = false;
     if (table && table[LEGACY_SERVER_KEY]) {
@@ -449,8 +450,10 @@ function migrateServers(servers: unknown, wanted: MCPServerConfig): EntryMigrati
     const duplicates = dropDuplicates(table, wanted);
     const onSse = present.type === 'sse' || present.transport === 'sse' || (typeof present.url === 'string' && present.url.endsWith('/sse'));
     const otherTransport = wanted.type !== undefined && present.type !== undefined && wanted.type !== present.type;
-    const movedUrl = (typeof present.url === 'string' && wanted.url !== undefined && present.url !== wanted.url)
-        || (typeof present.httpUrl === 'string' && wanted.httpUrl !== undefined && present.httpUrl !== wanted.httpUrl);
+    // Gemini CLI takes the endpoint as `httpUrl` or as `url`: compare it whichever field holds it.
+    const movedUrl = (typeof present.url === 'string' || typeof present.httpUrl === 'string')
+        && (wanted.url !== undefined || wanted.httpUrl !== undefined)
+        && entryUrl(present as Record<string, unknown>) !== entryUrl(wanted as Record<string, unknown>);
     const movedArgs = Array.isArray(present.args) && wanted.args !== undefined
         && JSON.stringify(present.args) !== JSON.stringify(wanted.args);
     const replace = onSse || otherTransport || movedUrl || movedArgs;
