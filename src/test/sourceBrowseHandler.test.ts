@@ -150,6 +150,22 @@ suite('Source browsing: the handler', () => {
         assert.strictEqual(other.message, '\'Yard::scale\' does not stand in src/shape.cpp: where \'scale\' stands there, it is the name of another scope.');
     });
 
+    test('an index hit whose place holds another name now is not taken for the name', async () => {
+        // The index still has led_lit where the file now has led_on (an outside change clangd has not indexed yet).
+        const send = server.sendRequest.bind(server);
+        server.sendRequest = async (method: string, params: unknown) => {
+            const query = (params as { query?: string } | undefined)?.query;
+            if (method === 'workspace/symbol' && query === 'led_lit') {
+                const stale = await send(method, { query: 'led_on' }) as Array<{ name: string }>;
+                return stale.filter((hit) => hit.name === 'led_on').map((hit) => ({ ...hit, name: 'led_lit' }));
+            }
+            return send(method, params);
+        };
+        const text = await find({ name: 'led_lit' });
+        assert.doesNotMatch(text, /led_on: function/);
+        assert.match(text, /\nled_lit: function\n[\s\S]*\n {2}found {6}from its use at /);
+    });
+
     test('a name in another case is found when no symbol has it as written', async () => {
         assert.match(await find({ name: 'LED_ON' }), /led_on: function/);
     });

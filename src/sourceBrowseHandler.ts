@@ -430,7 +430,9 @@ export class SourceBrowseHandler {
         const { lookup, roots } = session;
         if (ranked.exact.length === 1) {
             const hit = ranked.exact[0];
-            return describeAt(lookup, placeOfHit(lookup, hit), hit);
+            const resolved = await describeAt(lookup, placeOfHit(lookup, hit), hit);
+            // A stale place of the index holds another symbol now: the search for a use goes on, as for a name the index lacks.
+            return resolved === undefined || isSymbolNamed(resolved, ranked.caseInsensitive ? hit.name : name) ? resolved : undefined;
         }
         if (ranked.exact.length > 1) {
             return renderCandidates(name, ranked.exact.map((hit) => ({ hit, place: placeOfHit(lookup, hit) })), roots, limit, ranked.caseInsensitive);
