@@ -72,5 +72,5 @@ export function legacyUserDocsNotice(root: string, count: number): string | unde
     }
     return `The user documents folder ${root} (${count} PDF${count === 1 ? '' : 's'}) is no longer used: the documentation tools do not read it. `
         + 'Add the documents you still need to a target with Add Document in the Target Documents view or Import Document for Current Target. '
-        + 'Delete the folder only when every document you still need opens from a place outside it: a document added for the project is not copied.';
+        + 'Delete the folder only when it holds nothing else you keep and every document you still need opens from a place outside it: a document added for the project is not copied.';
 }
