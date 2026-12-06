@@ -905,7 +905,7 @@ export class PackDocsHandler {
         if (doc.service) {
             return { parent: doc.service.parent, name: doc.service.name, ...(doc.service.scope === 'project' && this.lastTarget.solution ? { solution: this.lastTarget.solution } : {}) };
         }
-        const parent = serviceParentOf(doc.inventory?.parent) ?? (doc.arm ? { all: true } as DocParent : this.targetParent());
+        const parent = serviceParentOf(doc.inventory?.parent) ?? (doc.arm ? { all: true } as DocParent : this.targetParent(doc));
         if (!parent || !doc.url) { return undefined; }
         await chosen.service.addDocument(parent, doc.url, { title: doc.title, ...(doc.category ? { category: doc.category } : {}) });
         return { parent, name: doc.url };
@@ -955,8 +955,11 @@ export class PackDocsHandler {
         this.host.log.debug(`fetch_doc: inventory request for ${doc.id} ${edit.written ? 'cleared' : `left (${edit.reason})`}`);
     }
 
-    /** The parent a new document of the target goes to: its device, else its board. */
-    private targetParent(): DocParent | undefined {
+    /** The parent a new document of the target goes to: its device, else its board; a board's document goes to the board. */
+    private targetParent(doc?: DocRef): DocParent | undefined {
+        if (doc?.scope === 'board' && this.lastTarget.board) {
+            return { board: this.lastTarget.board };
+        }
         return this.lastTarget.device ? { device: this.lastTarget.device } : this.lastTarget.board ? { board: this.lastTarget.board } : undefined;
     }
 
@@ -1021,7 +1024,7 @@ export class PackDocsHandler {
     private async adoptServiceCopy(doc: DocRef): Promise<void> {
         const chosen = this.host.documentService?.();
         if (!chosen || !doc.url) { return; }
-        const parent: DocParent = doc.service?.parent ?? serviceParentOf(doc.inventory?.parent) ?? (doc.arm ? { all: true } : this.targetParent()) ?? { all: true };
+        const parent: DocParent = doc.service?.parent ?? serviceParentOf(doc.inventory?.parent) ?? (doc.arm ? { all: true } : this.targetParent(doc)) ?? { all: true };
         const name = doc.service?.name ?? doc.url;
         const solution = doc.service?.scope === 'project' ? this.lastTarget.solution : undefined;
         let infos: DocumentInfo[];
@@ -1054,12 +1057,12 @@ export class PackDocsHandler {
             return { ok: false, error: `${doc.id} has no URL` };
         }
         const { service, view } = chosen;
-        let targetParent = this.targetParent();
+        let targetParent = this.targetParent(doc);
         if (!doc.service && !doc.inventory && !doc.arm && (doc.scope === 'unlisted' || !targetParent)) {
             // fetch_doc { url }: the current target decides where the document belongs, not the one a listing saw
             // before a target switch.
             const target = await this.resolve({}, this.host.log);
-            targetParent = 'error' in target ? undefined : this.targetParent();
+            targetParent = 'error' in target ? undefined : this.targetParent(doc);
         }
         // Without a target, a document belongs to every target, as fetched documents did before.
         const parent: DocParent = doc.service?.parent ?? serviceParentOf(doc.inventory?.parent) ?? (doc.arm ? { all: true } : targetParent) ?? { all: true };

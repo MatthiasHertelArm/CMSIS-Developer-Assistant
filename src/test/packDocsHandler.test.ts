@@ -467,6 +467,26 @@ suite('PackDocsHandler (end to end, through the document service)', () => {
             [parentKey({ device: 'STMicroelectronics::STM32F756NGHx' })]);
     });
 
+    test('fetch_doc of a board\'s web book without an inventory entry files it under the board, not the device', async () => {
+        const url = 'https://www.st.com/resource/en/data_brief/nucleo-f756zg.pdf';
+        const { fn } = fakeFetch({ [url]: pdf(fs.readFileSync(path.join(FIXTURES, 'test-rm.pdf')), 'nucleo-f756zg.pdf') });
+        const chosen = serviceWith(world, fn).documentService!()!;
+        const added: string[] = [];
+        const addDocument = chosen.service.addDocument.bind(chosen.service);
+        chosen.service.addDocument = (parent, name, options) => {
+            added.push(`${parentKey(parent)} ${name}`);
+            return addDocument(parent, name, options);
+        };
+        const h = new PackDocsHandler({ ...world.host, storageDir: path.join(world.root, 'store-board'), fetchFn: fn, documentService: () => chosen },
+            { timeoutMs: 5_000, workspaceRoot: () => world.workspace, extractor: new FakeExtractor(['1 x']) });
+        const book = (await h.inspectTarget({})).docs.find((doc) => doc.url === url);
+        assert.strictEqual(book?.scope, 'board');
+        const reply = textOf(await h.handleFetchDoc({ doc: book.id }));
+        assert.match(reply, /^Fetched /, reply);
+        assert.deepStrictEqual(added.filter((line) => line.endsWith(url)).map((line) => line.split(' ')[0]),
+            [parentKey({ board: h.targetKeys().board! })]);
+    });
+
     test('fetch_doc: after the user imported the document elsewhere, the retry uses that copy instead of downloading again', async () => {
         const url = 'https://wall.example/datasheet.pdf';
         const { fn } = fakeFetch({ [url]: () => new Response('<html>Sign in</html>', { status: 403, headers: { 'content-type': 'text/html' } }) });
