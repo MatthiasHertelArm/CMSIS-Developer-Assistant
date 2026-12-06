@@ -252,9 +252,9 @@ or a stop (#127). What the window does instead (`src/handler/pendingStarts.ts`):
   still to start may take a start over, the status shows that one instead.
 - The window's next start on such a port takes it over (`startsToTakeOver()`,
   `acquire` with `takeOver`): once every port of the start has passed the
-  check, with no moment in which another window could have it, and after
-  asking VS Code to cancel what it still prepares of a launch taken over, so
-  that the old one does not come up beside the new one. The reservation still
+  check, with no moment in which another window could have it; then it asks
+  VS Code to cancel what it still prepares of a launch taken over, which is
+  best effort (see the executor), so the old one can still come up beside the new one. The reservation still
   covers the earlier start: when the new start is over, the port goes back to
   it, as the reservation it was (its batch, its age, its handle), so its
   other ports still end with it. An earlier start that reported its end
@@ -633,8 +633,7 @@ window's CMSIS job tracker (next section):
   without it is refused with the update hint, and the hidden `installPack`
   command of 1.72.0 is not used. So the call checks what it can first:
   `Vendor::Name@version` with the version required, the extension installed,
-  and `installPacks` offered once the extension is activated (a window
-  without a csolution has not activated it). The licence gate reads the `<license>`
+  and `installPacks` offered once the extension is activated. The licence gate reads the `<license>`
   of the pack's PDSC in the pack root's `.Web/` and asks the user in a modal
   before anything is installed; without that PDSC it installs and says that
   the licence was not checked. After the install the folder is checked, a
@@ -1162,7 +1161,7 @@ it with the CMSIS Run the tracker sees start (`onDidStartExecution`) by the
 command line (`commandLineMatches()`), within 5 s either way, since the
 command can start before or after the task does. A command no Run claims in
 that time is let go, and what it printed is dropped, never shown. The
-output of the last four Runs is kept, each within its last 64 kB, in memory
+output of the last four Runs is kept, each within its last 64 K characters, in memory
 only (`TerminalOutput` in `src/core/runOutput.ts`, which also turns terminal
 data into the lines a reader sees). The last data arrives a few
 milliseconds after the task process end that settles a job, so a reply
@@ -1178,8 +1177,8 @@ the latest Run's last 20 lines, so far or to its end, and how a Run that
 the job counted as running ended since. Truncation is named; without a
 captured terminal the text says where the output is. Neither the FVP model
 nor an `ended` Run is sent to probe troubleshooting: the model's failure
-hint says that no probe or GDB port is involved. The terminals of Load,
-Erase and builds are not read (#69).
+hint says that no probe or GDB port is involved. The output of Load,
+Erase and builds is not reported (#69).
 
 ## The problem journal
 
@@ -1320,7 +1319,7 @@ by #56.
 | `src/core/solutionApi.ts`, `src/core/catalogQuery.ts`, `src/core/solutionQuery.ts` | CMSIS Solution's API version 3 as far as it is used, `acquireSolutionApi()`, `peekSolutionApi()`, `v3Method()`, the line for an extension that is too old, the lookups by id, `catalogErrorsOf()`; `cmsis_query`'s catalog kinds, filters, caps, texts and data; the kinds version 3 added (`packs`, `toolchains`, `debuggers`, `environment`); the note for web examples alike that CMSIS Solution names no pack for |
 | `src/handler/createSolution.ts` | `cmsis_action create_solution`: the folder, the window check, the lookups, `createNewSolution`, the text of what follows |
 | `src/core/bootstrapState.ts`, `src/utils/solutionFiles.ts` | The refusals and status lines of a window that lacks a folder, the CMSIS extensions or a loaded solution, and the active-solution line of `get_session_status`; path comparison per platform and the CMSIS Solution extension's csolution search; the csolution files below a folder that is not open yet |
-| `src/core/solutionAnswers.ts`, `src/utils/solutionQueries.ts` | What the answers of the CMSIS Solution extension's getters mean (`getSolutionFile`, `getActiveTargetSet`, `getCbuildRunFile`, `getDfpPath`, `getBspPath`), for every caller; asking the hidden getters only while the extension is active, feature-detected, under a 3 s fence |
+| `src/core/solutionAnswers.ts`, `src/utils/solutionQueries.ts` | What the answers of the CMSIS Solution extension's getters mean (`getSolutionFile`, `getActiveTargetSet`, `getCbuildRunFile`, `getDfpPath`, `getBspPath`), for every caller; asking the getters of API version 3 only while the extension is active, feature-detected, under a 3 s fence |
 | `src/handler/jobText.ts` | job results, `running` replies, `status`, `PROBE_BUSY` refusals, the `get_session_status` task line; `flashFailedHint()` by the task's program |
 | `src/handler/pendingStarts.ts` | starts that reserved a GDB port and got no session or task (#127): their status lines, what they wait for, the take-over by the window's next start, the cancel `stop_debugging` asks for, the note of the `running` reply of `load_and_debug` |
 | `src/core/programLookup.ts`, `src/handler/taskProgram.ts` | The kind of a task's program, the PATH of the CMSIS tasks and VS Code's, the lookup and the SEGGER folders; `failedTaskProgram()`, `gdbServerMissingHint()` |
