@@ -641,6 +641,34 @@ suite('knowledge tools', () => {
             live.dispose();
         });
 
+        test('a search that waits for the project is not broken when the set is closed meanwhile, as a build in this window does', async () => {
+            let release = (): void => undefined;
+            const gate = new Promise<void>((resolve) => { release = resolve; });
+            let waiting = 0;
+            const slow = new KnowledgeHandler({
+                indexPath: () => file, includeIncomplete: () => false, packRoot: async () => undefined, workspaceFolders: () => [],
+                projectFacts: async () => { waiting++; await gate; return { facts }; }, log: silentLog,
+            }, { timeoutMs: 5_000 });
+            try {
+                const search = slow.handleKnowledgeSearch({ query: 'board mounted device STM32U585AIIx not found' })
+                    .then((reply) => textOf(reply).split('\n')[0], (failure: unknown) => `failed: ${failure instanceof Error ? failure.message : String(failure)}`);
+                const browse = slow.browseSearch('stack sizing pattern', true)
+                    .then((found) => found.ids.join(), (failure: unknown) => `failed: ${failure instanceof Error ? failure.message : String(failure)}`);
+                const lines = slow.knownMessageLines(['board mounted device X not found']).then((found) => found.length);
+                while (waiting < 3) {
+                    await new Promise((resolve) => setTimeout(resolve, 5));
+                }
+                slow.dispose();
+                release();
+                const [searched, browsed, known] = await Promise.all([search, browse, lines]);
+                assert.deepStrictEqual({ searched: /^Knowledge search: /.test(searched) ? 'answered' : searched, browsed, known },
+                    { searched: 'answered', browsed: 'fx-generic', known: 1 });
+            } finally {
+                release();
+                slow.dispose();
+            }
+        });
+
         test('the lines for a failed build name complete units, and never throw', async () => {
             assert.deepStrictEqual(await handler.knownMessageLines(['board mounted device X not found', 'no installed board was found']),
                 ['Known message: knowledge_get { id: "ts-csolution-board-mounted-device" } has its cause and fix.']);

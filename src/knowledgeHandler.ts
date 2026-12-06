@@ -151,8 +151,9 @@ export class KnowledgeHandler {
             if (!query) {
                 throw new ToolError('INVALID_ARGUMENT', 'knowledge_search needs a query', 'Pass the exact error text, or the question in a few words.');
             }
-            const index = await this.index();
+            // The project first: a set closed while this call waits would leave it a closed reader.
             const project = await this.host.projectFacts();
+            const index = await this.index();
             const tools = (args.tools ?? []).map((tool) => tool.trim()).filter((tool) => tool.length > 0);
             const facts: ProjectFacts | undefined = project.facts || tools.length > 0 ? { ...project.facts, tools } : undefined;
             const context = facts ? contextEntities(index, facts) : undefined;
@@ -302,8 +303,8 @@ export class KnowledgeHandler {
     public async browseSearch(query: string, useContext: boolean): Promise<{
         ids: string[]; exact: string[]; unverified: string[]; matched: number; context?: string; note?: string;
     }> {
-        const index = await this.index();
         const project = useContext ? await this.host.projectFacts() : undefined;
+        const index = await this.index();
         const context = project?.facts ? contextEntities(index, project.facts) : undefined;
         const result = searchKnowledge(index, query, { context, k: BROWSE_RESULTS, budgetTokens: Number.MAX_SAFE_INTEGER, includeIncomplete: true });
         return {
@@ -327,8 +328,8 @@ export class KnowledgeHandler {
                 return [];
             }
             // The context of the build that failed: the active target now, not the project of the last search.
-            const index = await this.index();
             const project = await this.host.projectFacts();
+            const index = await this.index();
             const context = project.facts ? contextEntities(index, project.facts) : undefined;
             return knownMessages(index, messages, context).map(({ id, summary }) => (summary
                 ? `Known message: knowledge_get { id: "${id}" } — the error line it matches only sums up the errors before it; fix the first of those.`
