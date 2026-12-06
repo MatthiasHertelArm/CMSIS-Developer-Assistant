@@ -279,7 +279,7 @@ export const ACTIVATION_MS = 20_000;
 const API_METHODS: readonly (keyof SolutionApiV2)[] = ['getBoards', 'getDevices', 'getDraftProjects', 'createNewSolution'];
 /** The refusal hint for an extension without API version 3, or without a method of it. */
 export const V3_UPDATE_HINT = 'Ask the user to update the CMSIS Solution extension: this needs its API version 3, '
-    + 'which comes with a release after 1.72.0 (today only its nightly build).';
+    + 'which CMSIS Solution 1.74.0 and later offer.';
 
 /** What the CMSIS Solution data manager says when Arm's web catalog failed. */
 const WEB_FAILURE = /web service could not be reached/i;

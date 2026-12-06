@@ -2816,8 +2816,8 @@ suite('DebuggingHandler', () => {
             const tooOld = await refusedBy({ ...opened, ...installed, findFiles: async () => [vscode.Uri.file(file)], solutionExtension: () => old }, 'TOOL_DISABLED');
             assert.strictEqual(errorDetail(tooOld), 'CMSIS \'stop_run\' not attempted: the CMSIS Solution extension 1.72.0 offers no API version 3, '
                 + 'so its active solution and target cannot be read.\n'
-                + 'Ask the user to update the CMSIS Solution extension: this needs its API version 3, which comes with a release after 1.72.0 '
-                + '(today only its nightly build).');
+                + 'Ask the user to update the CMSIS Solution extension: this needs its API version 3, which CMSIS Solution 1.74.0 '
+                + 'and later offer.');
             for (const action of ['build', 'load', 'run', 'detach', 'stop_build', 'refresh', 'activate_environment'] as const) {
                 const refused = await refusalOf(handlerFor(x, { ...opened, ...installed, solutionExtension: () => old }).handleCmsisCommand({ action }), 'TOOL_DISABLED');
                 assert.match(refused.message, new RegExp(`^CMSIS '${action}' not attempted: the CMSIS Solution extension 1\\.72\\.0 offers no API version 3`), action);

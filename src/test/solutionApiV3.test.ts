@@ -318,7 +318,7 @@ suite('CMSIS Solution API version 3 (2.9.1)', () => {
             const refused = await refusalOf(acquireSolutionApi(handle, 'cmsis_query {what:\'boards\'}', CLOCK), 'TOOL_DISABLED');
             assert.strictEqual(refused.message,
                 'cmsis_query {what:\'boards\'} not attempted: the CMSIS Solution extension 1.72.1-86 offers no API version 3 (No API version 3 found).');
-            assert.match(refused.hint ?? '', /API version 3, which comes with a release after 1\.72\.0/);
+            assert.match(refused.hint ?? '', /API version 3, which CMSIS Solution 1\.74\.0 and later offer/);
             assert.deepStrictEqual(handle.asked, [3]);
             assert.strictEqual(peekSolutionApi(handle), undefined, 'the getters get no API object either');
         });
@@ -328,7 +328,7 @@ suite('CMSIS Solution API version 3 (2.9.1)', () => {
             assert.ok(v3Method(got, 'getToolchains'));
             const refused = await refusalOf(Promise.resolve().then(() => requireV3Method(got, 'convertSolution', 'CMSIS \'convert\'')), 'TOOL_DISABLED');
             assert.strictEqual(refused.message, 'CMSIS \'convert\' not attempted: the CMSIS Solution extension offers no convertSolution (API version 3).');
-            assert.match(refused.hint ?? '', /API version 3, which comes with a release after 1\.72\.0/);
+            assert.match(refused.hint ?? '', /API version 3, which CMSIS Solution 1\.74\.0 and later offer/);
         });
 
         test('a version 3 without the catalog methods is refused: version 2 is not taken in its place', async () => {

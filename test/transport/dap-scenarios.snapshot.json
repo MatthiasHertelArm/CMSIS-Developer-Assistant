@@ -3178,7 +3178,7 @@
             "action": "build"
           },
           "isError": true,
-          "text": "[TOOL_DISABLED] CMSIS 'build' not attempted: the CMSIS Solution extension 1.72.0 offers no API version 3, so its active solution and target cannot be read.\nAsk the user to update the CMSIS Solution extension: this needs its API version 3, which comes with a release after 1.72.0 (today only its nightly build).",
+          "text": "[TOOL_DISABLED] CMSIS 'build' not attempted: the CMSIS Solution extension 1.72.0 offers no API version 3, so its active solution and target cannot be read.\nAsk the user to update the CMSIS Solution extension: this needs its API version 3, which CMSIS Solution 1.74.0 and later offer.",
           "traffic": []
         },
         {
