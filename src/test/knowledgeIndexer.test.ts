@@ -23,6 +23,7 @@
  */
 
 import * as assert from 'assert';
+import { execFileSync } from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -227,6 +228,19 @@ suite('Workspace knowledge indexer', () => {
         } finally {
             fs.rmSync(own, { recursive: true, force: true });
         }
+    });
+
+    test('a named pipe called like a unit is no unit: the build ends, and a link to a unit file is still read', function () {
+        if (process.platform === 'win32' || process.getuid?.() === 0) {
+            this.skip(); // no named pipe in the file system on Windows
+        }
+        execFileSync('mkfifo', [path.join(workspaceUnitsDir(dir), 'concept-pipe.md')]);
+        const elsewhere = path.join(dir, 'concept-linked.md');
+        fs.writeFileSync(elsewhere, unit('concept-linked'));
+        fs.symlinkSync(elsewhere, path.join(workspaceUnitsDir(dir), 'concept-linked.md'));
+        const result = buildWorkspaceIndex(dir, { builderVersion: '0', write: false });
+        assert.strictEqual(result.counts.units, 4, result.diagnostics.map((item) => diagnosticLine(dir, item)).join('\n'));
+        assert.ok(!result.diagnostics.some((item) => item.severity === 'error'), result.diagnostics.map((item) => diagnosticLine(dir, item)).join('\n'));
     });
 
     test('an index another window has open, where Windows refuses the rename: the rows go into the file as it stands', () => {

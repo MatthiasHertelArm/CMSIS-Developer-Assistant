@@ -285,7 +285,7 @@ export function unitFiles(dir: string, unreadable?: (folder: string, caught: unk
             const full = path.join(current, entry.name);
             if (entry.isDirectory()) {
                 walk(full, hidden || entry.name.startsWith('.'));
-            } else if (!hidden && entry.name.endsWith('.md') && entry.name.toLowerCase() !== 'readme.md') {
+            } else if (!hidden && entry.name.endsWith('.md') && entry.name.toLowerCase() !== 'readme.md' && !special(entry, full)) {
                 found.push(full);
             }
         }
@@ -293,6 +293,26 @@ export function unitFiles(dir: string, unreadable?: (folder: string, caught: unk
     walk(dir, false);
     const rel = (file: string): string => path.relative(dir, file).split(path.sep).join('/');
     return found.sort((a, b) => compare(rel(a), rel(b)));
+}
+
+/**
+ * Whether a directory entry is a named pipe, a socket or a device, itself or
+ * behind a link: a read of it would wait for a writer for ever. A link to a
+ * file, a folder or nothing is left to the read, which reports it.
+ */
+function special(entry: fs.Dirent, full: string): boolean {
+    if (entry.isFile()) {
+        return false;
+    }
+    if (!entry.isSymbolicLink()) {
+        return true;
+    }
+    try {
+        const target = fs.statSync(full);
+        return !target.isFile() && !target.isDirectory();
+    } catch {
+        return false;
+    }
 }
 
 /** Code-point order, as Python sorts strings. */
