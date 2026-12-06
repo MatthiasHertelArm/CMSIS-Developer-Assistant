@@ -813,7 +813,20 @@ async function setupsEnded(issue: Pick<Issue, 'tracker' | 'context'>, id: string
         if (left <= 0) {
             return false;
         }
-        await tracker.waitForEnd(setups.map((setup) => setup.execution), left);
+        // The wait also ends when the job settles meanwhile (stop_build); the setup's waiter is left as it is.
+        let stopped: { dispose(): void } | undefined;
+        const settled = new Promise<void>((wake) => {
+            stopped = tracker.onDidFinishJob((ended) => {
+                if (ended.id === id) {
+                    wake();
+                }
+            });
+        });
+        try {
+            await Promise.race([tracker.waitForEnd(setups.map((setup) => setup.execution), left), settled]);
+        } finally {
+            stopped?.dispose();
+        }
     }
 }
 

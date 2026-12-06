@@ -3804,6 +3804,22 @@ suite('DebuggingHandler', () => {
                     assert.match(ended, /stop_build stopped it before its command went out/);
                 });
 
+                test('a build call that waits behind the setup answers as soon as stop_build stops it', async () => {
+                    const w = jobWorld();
+                    const setup = w.tasks.start(w.tasks.execution(SETUP_TASK));
+                    let builds = 0;
+                    solutionOn('HE', { 'cmsis-csolution.build': () => { builds++; } });
+                    const build = w.handler.handleCmsisCommand({ action: 'build', timeoutMs: 120_000 });
+                    const ended = build.then((reply) => JSON.stringify(reply), (caught: unknown) => (caught instanceof Error ? caught.message : String(caught)));
+                    await new Promise((resolve) => setTimeout(resolve, 20));
+                    await w.handler.handleCmsisCommand({ action: 'stop_build', timeoutMs: 4_000 });
+                    const answer = await Promise.race([ended, new Promise<string>((resolve) => setTimeout(() => resolve('no answer within 1 s'), 1_000))]);
+                    assert.match(answer, /stop_build stopped it before its command went out/);
+                    assert.strictEqual(builds, 0);
+                    w.tasks.finish(setup, 0);
+                    await ended;
+                });
+
                 test('a build that arrives while status waits for the setup is the job status reports', async () => {
                     const w = jobWorld();
                     const setup = w.tasks.start(w.tasks.execution(SETUP_TASK));
