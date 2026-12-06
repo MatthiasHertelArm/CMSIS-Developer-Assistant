@@ -3820,6 +3820,25 @@ suite('DebuggingHandler', () => {
                     await ended;
                 });
 
+                test('a held build whose target is no longer the active one after the setup does not go out', async () => {
+                    const w = jobWorld();
+                    const setup = w.tasks.start(w.tasks.execution(SETUP_TASK));
+                    let target = 'HE';
+                    let builds = 0;
+                    solutionOn('HE', {
+                        'cmsis-csolution.getActiveTargetSet': () => target,
+                        'cmsis-csolution.build': () => { builds++; },
+                    });
+                    await replyAnswer(w.handler.handleCmsisCommand({ action: 'build', timeoutMs: 4_000 }), 'running');
+                    // The setup was a switch to another target.
+                    target = 'HP';
+                    w.tasks.finish(setup, 0);
+                    const status = await refusalOf(w.handler.handleCmsisCommand({ action: 'status', timeoutMs: 4_000 }));
+                    assert.strictEqual(builds, 0, 'the build of HE did not go out on HP');
+                    assert.strictEqual(w.tracker.last('build')?.state, 'not-started');
+                    assert.match(status.message, /^CMSIS 'build' on HE was not started \(job b-1\): it waited for CMSIS Solution's task 'cbuild setup .*' to end\. The active target changed to 'HP' meanwhile, so the build of 'HE' did not go out\.$/);
+                });
+
                 test('a build that arrives while status waits for the setup is the job status reports', async () => {
                     const w = jobWorld();
                     const setup = w.tasks.start(w.tasks.execution(SETUP_TASK));
@@ -3860,6 +3879,12 @@ suite('DebuggingHandler', () => {
                     assert.match(await textAnswer(w.handler.handleCmsisCommand({ action: 'stop_build' })),
                         /^CMSIS 'stop_build' on HE: stopped 'cbuild setup .*' \(ended [\d.]+ s after the stop request\)\./);
                     assert.strictEqual(stops, 1, 'with no build of its own left, CMSIS Solution\'s Stop Build ends the setup');
+                    // The setup has ended: the held continuation runs now, and the stopped build must still not go out.
+                    for (let round = 0; round < 50 && w.tracker.job('b-1')?.heldBy !== undefined; round++) {
+                        await new Promise((resolve) => setTimeout(resolve, 2));
+                    }
+                    await new Promise((resolve) => setTimeout(resolve, 50));
+                    assert.strictEqual(builds, 0, 'the stopped build did not go out after the setup ended');
                     assert.match(await textAnswer(w.handler.handleCmsisCommand({ action: 'status' })),
                         /^No CMSIS job in flight in this window\. Last results: build on HE stopped before it started [\d.]+ s ago \(job b-1\)\.\nNo CMSIS task is running in this window\.$/);
                 });
