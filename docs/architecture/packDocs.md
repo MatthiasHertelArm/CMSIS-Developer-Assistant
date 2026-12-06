@@ -31,12 +31,12 @@ as its one-page map.
 
 - **Op table** (`src/core/opTable.ts`): `PACKDOCS_DOC_OPS` (5) and `PACKDOCS_BUILD_OPS` (5) form `PACKDOCS_OPS`; the shared dispatch also includes `KNOWLEDGE_OPS` (3). `isPackDocsOp`, `isKnowledgeOp` and `isPackDocsDocOp` select the handler. The five documentation ops are `SLOW_OPS` (10-minute router floor). Compile-time coverage checks the op lists against the handlers' `handle*` methods.
 - **Every window** builds the documentation, build and knowledge handlers at activation (`extension.ts` → `createPackDocsHandlers`) — they do nothing until called — and hands them to its `ControlServer`, so a forwarded op executes in the window that owns the workspace. The op table selects the serial, documentation, build, knowledge or debugging handler.
-- **Downloads** of `fetch_doc` are jobs of the handler, one per document id (`startDownload()` in `src/packDocsHandler.ts`): up to 10 minutes whatever the call waits, so a client that gives up after 60 s no longer ends them. A call waits until shortly before its deadline, then answers `running` with the bytes received (`renderDownloadRunning()`); a later call joins the same download and indexes the PDF once it is in. A failure is kept until a download succeeds: the next call reports it if no reply has, and from the second failed attempt on the reply sends the user to the workspace docs folder instead. `dispose()` aborts what runs (`ResolveContext.signal`); `downloadPdf()` reports progress through `ResolveContext.onProgress`.
+- **Downloads** of `fetch_doc` are jobs of the handler, one per document id (`startDownload()` in `src/packDocsHandler.ts`): up to 10 minutes whatever the call waits, so a client that gives up after 60 s no longer ends them. A call waits until shortly before its deadline, then answers `running` with the bytes received (`renderDownloadRunning()`); a later call joins the same download and indexes the PDF once it is in. A failure is kept until a download succeeds: the next call reports it if no reply has, and from the second failed attempt on the reply sends the user to *Import a File* in the document service's view instead (to the workspace docs folder for a document the service does not hold). `dispose()` aborts what runs (`ResolveContext.signal`); `downloadPdf()` reports progress through `ResolveContext.onProgress`.
 - **Router**: `RoutingDebuggingHandler.packDocsOp` forwards like `serialOp`; `WindowCoordinator.sessionHandlers()` returns `packDocs: (op, args) => router.packDocsOp(op, args)`. Documentation and build calls resolve through the pinned / cached / sole-window rungs. Knowledge calls can fall back to the router's window, and `knowledge_search` accepts a `window` argument for its project context; see [windowRouting.md](windowRouting.md#choosing-the-target-window).
 - **Gates**: `DebugMCPServerOptions.packDocsEnabled` and `buildInfoEnabled` (default `false` in the options; the settings `packDocs.enabled` and `buildInfo.enabled` are on by default since 2.5.3), fixed per server instance; `registerTools()` registers those two groups only when their gate is on and the session has a dispatch. The MCP `instructions` describe each enabled group and name the setting for a disabled one. Knowledge has no gate: its tools are registered whenever the dispatch exists. The bare single-window `DebugMCPServer` default (tests) has no dispatch and registers none of these three groups.
 - **Hand-over to the source tools**: `lookup_symbol` reads the linked image and knows no source line. When the
-  source tools are on (`BuildInfoHost.sourceBrowsing()`, read once like their gate), an answer that found one symbol
-  ends with the `source_find` call for it; [sourceBrowsing.md](sourceBrowsing.md) says why the two stay separate tools.
+  source tools are on (`BuildInfoHost.sourceBrowsing()`, read once like their gate), an answer that found the symbol by
+  its address or its whole name ends with the `source_find` call for it; [sourceBrowsing.md](sourceBrowsing.md) says why the two stay separate tools.
 
 ## The target and its packs
 
@@ -57,8 +57,8 @@ folders as `packDirs`, and `locatePack` takes them before the pack root,
 where another installed version stands in for a missing one and the note
 says so. The VS Code host asks through `src/utils/solutionQueries.ts`: only
 while the extension is active (asking would activate it), through the
-getter of CMSIS Solution's API version 3 when it offers one, else the hidden
-command, feature-detected, 3 s per answer; `src/core/solutionAnswers.ts`
+getter of CMSIS Solution's API version 3, feature-detected (no answer when
+it offers none), 3 s per answer; `src/core/solutionAnswers.ts`
 interprets the answers (`""` and `"<not found>"` are none) for every caller
 of the extension's getters.
 
@@ -160,7 +160,7 @@ part of it: they stay in this extension.
 - **Storage: `~/.cmsis/`, shared with CMSIS Solution.** The emulator keeps
   no store of its own: its root is the folder of CMSIS Solution's document
   manager, so the user, the CMSIS view and the agent have one inventory and
-  one folder of copies, with or without CMSIS Solution installed. What that
+  one folder of copies, with or without a document service of CMSIS Solution. What that
   folder has a place for goes there, in CMSIS Solution's form; the rest goes
   beside it:
   - `docs.yml`, in CMSIS Solution's layout. The emulator writes only the
@@ -246,10 +246,11 @@ part of it: they stay in this extension.
   a reference never hides a copy. Two local documents of one parent with
   the same file name are both listed, the second under the id with a hash
   of its own name. `fetch_doc` downloads through the
-  service (`fetchVia`) inside the same job, so progress, the wait, the
-  failure count and the reply stay as they were; a failure becomes the
-  service's request. CMSIS Solution's inventory (`~/.cmsis/docs.yml`), the
-  packs and the workspace folders stay read-only sources.
+  service (`fetchVia`) inside the same job, so progress, the wait and the
+  failure count stay as they were; a failure becomes the service's request,
+  and the reply names the view's actions. The packs and the workspace
+  folders stay read-only sources; CMSIS Solution's inventory
+  (`~/.cmsis/docs.yml`) is read here, and what writes it is said above.
 - **The view.** `src/targetDocsView.ts`, *Target Documents* in the Explorer:
   the target's documents by group with their states, a warning and a badge
   for what the agent asked for (G10), and Download, Import a File, Open the
