@@ -186,6 +186,8 @@ export const TOOLS_ENVIRONMENT_MS = 5_000;
 /** The last environment API version 3 answered, for the synchronous readers; never logged. */
 let lastToolsEnvironment: string | undefined;
 let toolsEnvironmentAsk: Promise<string | undefined> | undefined;
+/** Counts the resets: an ask started before the last one does not cache its answer. */
+let toolsEnvironmentGeneration = 0;
 
 /**
  * The window's tools environment as CMSIS Solution's API version 3 answers
@@ -204,6 +206,7 @@ export function apiToolsEnvironment(source: SolutionSource = VSCODE_SOLUTION_SOU
     if (toolsEnvironmentAsk !== undefined) {
         return toolsEnvironmentAsk;
     }
+    const generation = toolsEnvironmentGeneration;
     const ask = (async (): Promise<string | undefined> => {
         try {
             if (!safelyActive(source)) {
@@ -215,7 +218,10 @@ export function apiToolsEnvironment(source: SolutionSource = VSCODE_SOLUTION_SOU
             }
             const text: unknown = await withTimeout('cmsis getToolsEnvironment', ms, () => Promise.resolve(getter()));
             if (typeof text === 'string' && text.trim().length > 0) {
-                lastToolsEnvironment = text;
+                // An ask from before a reset answers its caller, but the environment may have changed since.
+                if (generation === toolsEnvironmentGeneration) {
+                    lastToolsEnvironment = text;
+                }
                 return text;
             }
             return undefined;
@@ -249,6 +255,7 @@ export function cachedApiToolsEnvironment(source: SolutionSource = VSCODE_SOLUTI
 
 /** Forget the cached environment: after an activation that rewrote the file, and between tests. */
 export function resetApiToolsEnvironment(): void {
+    toolsEnvironmentGeneration++;
     lastToolsEnvironment = undefined;
     toolsEnvironmentAsk = undefined;
 }

@@ -433,6 +433,21 @@ suite('CMSIS Solution API version 3 (2.9.1)', () => {
             assert.strictEqual(await apiToolsEnvironment(source(api)), text);
         });
 
+        test('an ask from before the reset does not replace the answer of the ask after it', async () => {
+            let answerOld: (text: string) => void = () => undefined;
+            let asks = 0;
+            const api = v3({
+                getToolsEnvironment: () => (++asks === 1 ? new Promise<string>((resolve) => { answerOld = resolve; }) : Promise.resolve('cmsis-tools-environment: {} # new')),
+            });
+            const old = apiToolsEnvironment(source(api));
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            resetApiToolsEnvironment();
+            assert.strictEqual(await apiToolsEnvironment(source(api)), 'cmsis-tools-environment: {} # new');
+            answerOld('cmsis-tools-environment: {} # old');
+            await old;
+            assert.strictEqual(cachedApiToolsEnvironment(source(api, false)), 'cmsis-tools-environment: {} # new');
+        });
+
         test('no answer: without version 3, an inactive extension, an empty text, a rejection, or none within the fence', async () => {
             assert.strictEqual(await apiToolsEnvironment(source(v2())), undefined);
             assert.strictEqual(await apiToolsEnvironment(source(v3(), false)), undefined);
