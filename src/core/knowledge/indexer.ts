@@ -258,14 +258,22 @@ export function indexState(folder: string): IndexState {
     return newest > built ? { kind: 'stale', newest, built } : { kind: 'current', newest, built };
 }
 
-/** The unit files below `dir`, sorted by their path relative to it; README.md files and hidden folders are not units. */
-export function unitFiles(dir: string): string[] {
+/**
+ * The unit files below `dir`, sorted by their path relative to it; README.md
+ * files and hidden folders are not units. A folder that cannot be read, a
+ * hidden one aside, is passed to `unreadable`, so that the caller does not take
+ * it for an empty one.
+ */
+export function unitFiles(dir: string, unreadable?: (folder: string, caught: unknown) => void): string[] {
     const found: string[] = [];
     const walk = (current: string, hidden: boolean): void => {
         let entries: fs.Dirent[];
         try {
             entries = fs.readdirSync(current, { withFileTypes: true });
-        } catch {
+        } catch (caught) {
+            if (!hidden) {
+                unreadable?.(current, caught); // a hidden folder holds no units
+            }
             return;
         }
         for (const entry of entries) {
@@ -637,7 +645,10 @@ export function buildWorkspaceIndex(folder: string, options: BuildIndexOptions):
 
     const units: Unit[] = [];
     const seen = new Map<string, string>();
-    for (const file of unitFiles(unitsDir)) {
+    const unreadable = (dir: string, caught: unknown): void => {
+        report.error(`folder not read: ${caught instanceof Error ? caught.message : String(caught)}`, dir);
+    };
+    for (const file of unitFiles(unitsDir, unreadable)) {
         const unit = readUnit(file, folder, report);
         if (unit === undefined || !lint(unit, report)) {
             continue;

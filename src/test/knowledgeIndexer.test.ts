@@ -161,6 +161,45 @@ suite('Workspace knowledge indexer', () => {
         assert.deepStrictEqual(fs.readdirSync(path.join(dir, '.cmsis')).sort(), ['kb', 'knowledge.db']);
     });
 
+    test('a units folder that cannot be read is an error, and the old index stays', function () {
+        if (process.platform === 'win32' || process.getuid?.() === 0) {
+            this.skip(); // a folder mode keeps out neither Windows nor root
+        }
+        const own = fs.mkdtempSync(path.join(os.tmpdir(), 'cda-ws-unreadable-'));
+        const sub = path.join(workspaceUnitsDir(own), 'sub');
+        try {
+            writeUnit(own, 'concept-a.md', unit('concept-a'));
+            writeUnit(own, 'sub/concept-b.md', unit('concept-b'));
+            const first = buildWorkspaceIndex(own, { builderVersion: '0' });
+            assert.strictEqual(first.counts.units, 2);
+            fs.chmodSync(sub, 0o000);
+            let second;
+            try {
+                second = buildWorkspaceIndex(own, { builderVersion: '0' });
+            } finally {
+                fs.chmodSync(sub, 0o755);
+            }
+            assert.strictEqual(second.written, false);
+            const errors = second.diagnostics.filter((item) => item.severity === 'error');
+            assert.strictEqual(errors.length, 1, errors.map((item) => diagnosticLine(own, item)).join('\n'));
+            assert.strictEqual(errors[0].file, sub);
+            assert.strictEqual(rows(first.out, 'SELECT id FROM nodes WHERE kind = \'knowledge\'').length, 2);
+            // A hidden folder holds no units, so one that cannot be read changes nothing.
+            const hidden = path.join(workspaceUnitsDir(own), '.hidden');
+            fs.mkdirSync(hidden);
+            fs.chmodSync(hidden, 0o000);
+            let third;
+            try {
+                third = buildWorkspaceIndex(own, { builderVersion: '0' });
+            } finally {
+                fs.chmodSync(hidden, 0o755);
+            }
+            assert.strictEqual(third.written, true, third.diagnostics.map((item) => diagnosticLine(own, item)).join('\n'));
+        } finally {
+            fs.rmSync(own, { recursive: true, force: true });
+        }
+    });
+
     test('an index another window has open, where Windows refuses the rename: the rows go into the file as it stands', () => {
         const first = buildWorkspaceIndex(dir, { builderVersion: '0' });
         // The reader of a second window: open before the build and through it.
