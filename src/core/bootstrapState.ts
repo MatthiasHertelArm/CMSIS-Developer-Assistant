@@ -334,7 +334,8 @@ export function strayDropInNote(
     const named = files.map((file) => paths.join(rootDropIn, file)).join(' and ');
     const one = files.length === 1;
     return `${named} ${one ? 'is' : 'are'} not read: CMSIS Solution merges .vscode.d drop-ins from the active csolution's own folder only, `
-        + `so ${one ? 'it belongs' : 'they belong'} in ${paths.join(own, '.vscode.d')}. Move ${one ? 'it' : 'them'} there, or merge `
+        + `so ${one ? 'it belongs' : 'they belong'} in ${paths.join(own, '.vscode.d')}. If ${one ? 'it was' : 'they were'} written for this csolution, `
+        + `move ${one ? 'it' : 'them'} there, or merge `
         + `${one ? 'it with the file of the same name already there; never overwrite that file' : 'them with the files of the same names already there; never overwrite those'}; `
         + 'then cmsis_action refresh '
         + '(or the command Update Debug Tasks and Launch Configurations) merges the drop-in, provided the target set names a debugger.';

@@ -244,6 +244,7 @@ suite('Stray drop-in note (#147)', () => {
         assert.ok(note !== undefined);
         assert.ok(note.startsWith('/ws/repo/.vscode.d/tasks.json is not read:'), note);
         assert.ok(note.includes('it belongs in /ws/repo/Sensor/.vscode.d.'), note);
+        assert.ok(note.includes('If it was written for this csolution, move it there, or merge it with the file of the same name already there; never overwrite that file;'), note);
         assert.ok(note.includes('cmsis_action refresh'), note);
         assert.ok(note.includes('Update Debug Tasks and Launch Configurations'), note);
     });
@@ -252,6 +253,7 @@ suite('Stray drop-in note (#147)', () => {
         const note = strayDropInNote(nested, folder, probeOf(['/ws/repo/.vscode.d/tasks.json', '/ws/repo/.vscode.d/launch.json']), 'linux');
         assert.ok(note?.startsWith('/ws/repo/.vscode.d/tasks.json and /ws/repo/.vscode.d/launch.json are not read:'), note);
         assert.ok(note?.includes('they belong in /ws/repo/Sensor/.vscode.d.'), note);
+        assert.ok(note?.includes('If they were written for this csolution, move them there, or merge them with the files of the same names already there; never overwrite those;'), note);
     });
 
     test('says nothing without a drop-in file at the root: a bare .vscode.d folder or other files in it do not count', () => {

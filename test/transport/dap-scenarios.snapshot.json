@@ -3133,7 +3133,7 @@
             "action": "open_solution",
             "path": "<tmp>/project/Sensor/Sensor.csolution.yml"
           },
-          "text": "<tmp>/project/Sensor is open in this VS Code window. Active solution: <tmp>/project/Sensor/Sensor.csolution.yml, target NUCLEO-F401RE. Next: cmsis_action build, then load_and_debug.\n<tmp>/project/.vscode.d/tasks.json is not read: CMSIS Solution merges .vscode.d drop-ins from the active csolution's own folder only, so it belongs in <tmp>/project/Sensor/.vscode.d. Move it there, or merge it with the file of the same name already there; never overwrite that file; then cmsis_action refresh (or the command Update Debug Tasks and Launch Configurations) merges the drop-in, provided the target set names a debugger.",
+          "text": "<tmp>/project/Sensor is open in this VS Code window. Active solution: <tmp>/project/Sensor/Sensor.csolution.yml, target NUCLEO-F401RE. Next: cmsis_action build, then load_and_debug.\n<tmp>/project/.vscode.d/tasks.json is not read: CMSIS Solution merges .vscode.d drop-ins from the active csolution's own folder only, so it belongs in <tmp>/project/Sensor/.vscode.d. If it was written for this csolution, move it there, or merge it with the file of the same name already there; never overwrite that file; then cmsis_action refresh (or the command Update Debug Tasks and Launch Configurations) merges the drop-in, provided the target set names a debugger.",
           "traffic": [
             "api: getSolutionFile",
             "api: getActiveTarget"
