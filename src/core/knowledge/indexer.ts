@@ -331,7 +331,8 @@ function pyJson(value: unknown): string {
 function readUnit(file: string, folder: string, report: Report): Unit | undefined {
     let text: string;
     try {
-        text = new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(file)).replace(/^﻿/, '');
+        // Line ends as Python's universal newlines read them: \r\n and a lone \r become \n.
+        text = new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(file)).replace(/^﻿/, '').replace(/\r\n?/g, '\n');
     } catch (caught) {
         report.error(`not UTF-8 text: ${caught instanceof Error ? caught.message : String(caught)}`, file);
         return undefined;

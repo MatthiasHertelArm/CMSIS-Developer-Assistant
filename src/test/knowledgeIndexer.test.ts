@@ -283,6 +283,29 @@ suite('Workspace knowledge indexer', () => {
         assert.ok(lines.includes(".cmsis/kb/concept-none.md:1: error: no frontmatter: a unit starts with a line '---', its YAML fields, and another '---'"), lines.join('\n'));
     });
 
+    test('CRLF line ends give the same rows as LF, as Python reads the file, and the same lines in a finding', () => {
+        const text = unit('concept-ends', '', '## Text\n\nFirst line.\nSecond line.\n\n## More\n\nThird line.');
+        const crlf = fs.mkdtempSync(path.join(os.tmpdir(), 'cda-ws-crlf-'));
+        try {
+            writeUnit(dir, 'concept-ends.md', text);
+            writeUnit(crlf, 'concept-ends.md', text.replace(/\n/g, '\r\n'));
+            const lf = buildWorkspaceIndex(dir, { builderVersion: '0' });
+            const other = buildWorkspaceIndex(crlf, { builderVersion: '0' });
+            const body = (file: string): Array<Record<string, unknown>> => [
+                ...rows(file, "SELECT body FROM nodes WHERE id = 'concept-ends'"),
+                ...rows(file, "SELECT title, summary, body FROM nodes_fts WHERE id = 'concept-ends'"),
+            ];
+            assert.deepStrictEqual(body(other.out), body(lf.out));
+            assert.ok(!body(other.out).some((row) => Object.values(row).some((value) => String(value).includes('\r'))));
+
+            writeUnit(crlf, 'proc-bad.md', unit('proc-bad', 'runs: [csolution]\n').replace(/\n/g, '\r\n'));
+            const lines = buildWorkspaceIndex(crlf, { builderVersion: '0', write: false }).diagnostics.map((item) => diagnosticLine(crlf, item));
+            assert.ok(lines.some((line) => line.startsWith(".cmsis/kb/proc-bad.md:8: error: runs 'csolution'")), lines.join('\n'));
+        } finally {
+            fs.rmSync(crlf, { recursive: true, force: true });
+        }
+    });
+
     test('an Agent Skill among the units: one error for the file, not one for each field it lacks (#163)', () => {
         writeUnit(dir, 'sds/SKILL.md', '---\nname: sds\ndescription: Record sensor data with SDS.\n---\n\n# SDS\n\nText.\n');
         // A unit may carry the two fields of a skill beside its own.
