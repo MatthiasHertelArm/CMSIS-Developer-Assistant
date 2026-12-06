@@ -150,6 +150,16 @@ suite('Source browsing: the handler', () => {
         assert.match(text, /id {9}LED_COUNT@src\/led\.h:4:9\n {2}available {2}definition, references \(3 in 3 files\)$/);
     });
 
+    test('a lost connection while a name is looked for at its uses is no absence of the name', async () => {
+        server.onRequest = (method) => {
+            if (method === 'textDocument/hover') {
+                throw new Error('Connection got disposed.');
+            }
+        };
+        const failed = await find({ name: 'LED_COUNT' }).then((text) => `answered: ${text}`, (caught: unknown) => (caught instanceof Error ? caught.message : String(caught)));
+        assert.strictEqual(failed, 'Connection got disposed.');
+    });
+
     test('a name nobody has is answered with the nearest names and the other ways to ask', async () => {
         const text = await find({ name: 'led' });
         assert.match(text, /No symbol named 'led' in the index of Demo\.Debug\+Sim, and no use of it in its translation units\./);

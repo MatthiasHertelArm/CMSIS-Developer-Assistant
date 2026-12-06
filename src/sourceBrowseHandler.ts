@@ -460,8 +460,17 @@ export class SourceBrowseHandler {
         }
         // A macro, a local, or a symbol the index does not have: any place that uses the name leads to it.
         // For a qualified name the place has to be the symbol of that scope, where clangd names one.
+        const client = this.currentClient();
         for (const site of await searchUseSites(lookup, session.units, name)) {
-            const symbol = await describeAt(lookup, site).catch(() => undefined);
+            // Only clangd's own refusal at that place means nothing is there; a lost connection, a restart
+            // and a timeout go to run(), which asks the new client once or answers as for any call.
+            const symbol = await describeAt(lookup, site).catch((caught: unknown) => {
+                const restarted = client !== undefined && (!isRunning(client) || this.currentClient() !== client);
+                if (caught instanceof LspError && !restarted) {
+                    return undefined;
+                }
+                throw caught;
+            });
             if (symbol !== undefined && isSymbolNamed(symbol, name)) {
                 symbol.foundBy = `from its use at ${displayPath(site.file, roots)}:${site.position.line + 1} (not in the index by name)`;
                 return symbol;
