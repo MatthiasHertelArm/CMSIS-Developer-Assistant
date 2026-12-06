@@ -541,7 +541,8 @@ function lint(unit: Unit, report: Report): boolean {
             report.error("'symptom_regex' is not a text", file, lineOf(unit, 'symptom_regex'));
         } else if (compileSymptomPattern(pattern) === undefined) {
             report.error('symptom_regex is outside what the reader matches (plain characters, classes, groups, '
-                + 'alternatives, ? * + and bounded {n,m}, ^ $ \\b; no back-references, look-arounds or inline flags)',
+                + 'alternatives, ^ $ \\b, and ? * + and bounded {n,m} after a character or a class, never after a group; '
+                + 'no back-references, look-arounds or inline flags)',
                 file, lineOf(unit, 'symptom_regex'));
         }
     }
