@@ -121,10 +121,21 @@ function hitLines(hit: SearchHit, position: number): string[] {
     return [`${position}. ${hit.id} · ${marks.join(' · ')}`, `   ${hit.title}`, ...(hit.summary && hit.summary !== hit.title ? [`   ${hit.summary}`] : [])];
 }
 
+/**
+ * A quote over {@link QUOTE_CHARS} UTF-16 units cut to that many and "…"; a
+ * character of two units that the cut would split goes whole.
+ */
+function cutQuote(text: string): string {
+    if (text.length <= QUOTE_CHARS) {
+        return text;
+    }
+    const last = text.charCodeAt(QUOTE_CHARS - 1);
+    return `${text.slice(0, last >= 0xd800 && last <= 0xdbff ? QUOTE_CHARS - 1 : QUOTE_CHARS)}…`;
+}
+
 /** A quote on one line and of a bounded length: a place in a text can run over several lines. */
 function quoteLine(where: string, quote: string): string {
-    const flat = quote.replace(/\s+/g, ' ').trim();
-    return `\n      ${where}: "${flat.length > QUOTE_CHARS ? `${flat.slice(0, QUOTE_CHARS)}…` : flat}"`;
+    return `\n      ${where}: "${cutQuote(quote.replace(/\s+/g, ' ').trim())}"`;
 }
 
 /**
@@ -137,7 +148,7 @@ function neighbourData(neighbour: Neighbour): Neighbour {
         return neighbour;
     }
     const clipped = Object.fromEntries(Object.entries(quote).map(([where, text]) =>
-        [where, typeof text === 'string' && text.length > QUOTE_CHARS ? `${text.slice(0, QUOTE_CHARS)}…` : text]));
+        [where, typeof text === 'string' ? cutQuote(text) : text]));
     return { ...neighbour, quote: clipped };
 }
 

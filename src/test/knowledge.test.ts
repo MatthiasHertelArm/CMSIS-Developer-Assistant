@@ -1457,6 +1457,30 @@ suite('knowledge tools', () => {
             }
         });
 
+        test('knowledge_expand never cuts a quote inside a character of two UTF-16 units, in its data and in its text', async () => {
+            const file = path.join(dir, 'read-links-astral.db');
+            const bulb = '\u{1F4A1}';
+            const quoteA = ` ${'a'.repeat(298)}${bulb}`; // 301 UTF-16 units; unit 300 is the second half of the bulb
+            const quoteB = `${'b'.repeat(299)}${bulb} more text`; // the cut at 300 falls inside the bulb in both renderings
+            writeEdgeIndex(file, [['as-hub', 'concept'], ['as-a', 'concept'], ['as-b', 'concept']], [],
+                [['as-hub', 'about', 'as-a', { quote: quoteA, other: 'x' }], ['as-hub', 'about', 'as-b', { quote: quoteB, other: 'y' }]]);
+            const handler = handlerOn(file);
+            try {
+                const reply = await handler.handleKnowledgeExpand({ id: 'as-hub', relation: 'about' });
+                assert.ok(isToolReply(reply));
+                const quotes = Object.fromEntries((reply.data?.neighbours as { id: string; quote?: { here?: string } }[])
+                    .map((neighbour) => [neighbour.id, neighbour.quote?.here]));
+                assert.strictEqual(quotes['as-a'], ` ${'a'.repeat(298)}…`);
+                assert.strictEqual(quotes['as-b'], `${'b'.repeat(299)}…`);
+                // The text: quote A fits once trimmed and stays whole; quote B loses the whole bulb, not half of it.
+                assert.ok(textOf(reply).includes(`\n      this text: "${'a'.repeat(298)}${bulb}"\n`), textOf(reply));
+                assert.ok(textOf(reply).includes(`\n      this text: "${'b'.repeat(299)}…"\n`), textOf(reply));
+                assert.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/.test(JSON.stringify(reply.data) + textOf(reply)), 'a lone high surrogate');
+            } finally {
+                handler.dispose();
+            }
+        });
+
         test('knowledge_get says that a unit has read links, with the counts that knowledge_expand lists', async () => {
             const handler = handlerOn(readFile);
             try {
