@@ -41,7 +41,7 @@ import type { DocumentService } from './docService/contract';
 import { EmulatedDocumentService } from './docService/emulator';
 import { withTimeout } from './utils/timeout';
 import { toolchainPackRoot } from './utils/toolchainPackRoot';
-import { activeCbuildRunFile, activeHardwareNames, activePackFolders, solutionGetter } from './utils/solutionQueries';
+import { activeCbuildRunFile, activeHardwareNames, activePackFolders, activeSolutionAnswer, solutionGetter } from './utils/solutionQueries';
 import { PackDocsHandler } from './packDocsHandler';
 import { BuildInfoHandler } from './buildInfoHandler';
 import { projectFacts } from './core/knowledge/projectFacts';
@@ -211,6 +211,7 @@ export function makePackDocsHost(context: vscode.ExtensionContext): PackDocsHost
         findCbuildRunFiles: () => findFiles('**/*.cbuild-run.yml', 50),
         activeContext,
         activeCbuildRunFile: () => activeCbuildRunFile(),
+        activeSolution: () => activeSolutionAnswer(),
         activePackFolders: () => activePackFolders(),
         solutionHardware: () => activeHardwareNames(),
     };

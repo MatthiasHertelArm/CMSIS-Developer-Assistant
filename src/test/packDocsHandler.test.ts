@@ -28,7 +28,7 @@ import * as path from 'path';
 import { PackDocsHost, PackDocsLog, defaultSettings } from '../core/packDocs/host';
 import { PdfExtractor, PdftotextExtractor } from '../core/packDocs/pdfExtract';
 import type { DocRef } from '../core/packDocs/pdscBooks';
-import { collectTargetDocs, resolveSvd, resolveTarget } from '../core/packDocs/targetDocs';
+import { collectTargetDocs, projectSolution, resolveSvd, resolveTarget } from '../core/packDocs/targetDocs';
 import { textOf } from '../core/toolResult';
 import { PackDocsHandler } from '../packDocsHandler';
 import { SAMPLE_CBUILD_RUN } from './cbuildRun.test';
@@ -802,6 +802,75 @@ suite('PackDocsHandler for the panel, the Target Documents view and the commands
         assert.ok(!fs.existsSync(own), 'nothing in the extension\'s own store');
         assert.ok((await indexing.indexTarget({})).endsWith(`\nIndexed 0, already cached ${kept.length}, failed 0 of ${kept.length} documents.`));
         indexing.dispose();
+    });
+
+    test('a csolution of another checkout that the cbuild-run names is the project\'s only when CMSIS Solution has it active', async function () {
+        if (process.platform === 'win32') { this.skip(); }
+        // The workspace's own csolution, and one in another checkout that the cbuild-run names by an absolute path.
+        const inside = path.join(world.workspace, 'Blinky.csolution.yml');
+        const otherDir = path.join(world.root, 'other-checkout');
+        const outside = path.join(otherDir, 'Blinky.csolution.yml');
+        fs.mkdirSync(otherDir, { recursive: true });
+        fs.writeFileSync(inside, 'solution:\n');
+        fs.writeFileSync(outside, 'solution:\n');
+        const linked = path.join(world.root, 'linked-checkout');
+        fs.symlinkSync(otherDir, linked);
+        const runs: string[] = [];
+        const runOf = (solution: string): string => {
+            const file = path.join(world.workspace, 'out', `run-${Math.random().toString(16).slice(2, 8)}.cbuild-run.yml`);
+            fs.writeFileSync(file, SAMPLE_CBUILD_RUN.replace(/^  solution: .*$/m, `  solution: ${solution}`));
+            runs.push(file);
+            return file;
+        };
+        let asked = 0;
+        const hostWith = (answer: () => Promise<{ active: boolean; file?: string } | undefined>) => ({
+            ...world.host, activeSolution: () => { asked++; return answer(); },
+        });
+        const res = (solution: string) => ({ cbuildRunFile: runOf(solution) }) as unknown as Parameters<typeof projectSolution>[1];
+        const never = () => new Promise<undefined>(() => undefined);
+
+        // Inside a workspace folder: counts, and CMSIS Solution is not asked.
+        assert.strictEqual(await projectSolution(hostWith(never), res('../Blinky.csolution.yml')), inside);
+        // A link inside the workspace to another folder counts as inside, as the cbuild-run spells it.
+        fs.symlinkSync(otherDir, path.join(world.workspace, 'checkout-link'));
+        assert.strictEqual(await projectSolution(hostWith(never), res(path.join(world.workspace, 'checkout-link', 'Blinky.csolution.yml'))),
+            path.join(world.workspace, 'checkout-link', 'Blinky.csolution.yml'));
+        assert.strictEqual(asked, 0, 'no question on the common path');
+        // Outside: CMSIS Solution decides; its active csolution counts, also spelt through a link.
+        assert.strictEqual(await projectSolution(hostWith(async () => ({ active: true, file: path.join(linked, 'Blinky.csolution.yml') })), res(outside)), outside);
+        assert.strictEqual(await projectSolution(hostWith(async () => ({ active: true, file: inside })), res(outside)), undefined, 'another csolution is active');
+        assert.strictEqual(await projectSolution(hostWith(async () => ({ active: false })), res(outside)), undefined, 'none is active');
+        // No answer: as before.
+        assert.strictEqual(await projectSolution(hostWith(async () => undefined), res(outside)), outside);
+        assert.strictEqual(await projectSolution(hostWith(async () => { throw new Error('no API'); }), res(outside)), outside);
+        assert.strictEqual(await projectSolution(hostWith(never), res(outside), 50), outside, 'an answer that does not come in time');
+        assert.strictEqual(await projectSolution({ ...world.host }, res(outside)), outside, 'a host that cannot ask');
+        // A csolution that does not exist, or a cbuild-run without one: as before.
+        assert.strictEqual(await projectSolution(hostWith(async () => ({ active: false })), res(path.join(otherDir, 'Gone.csolution.yml'))), path.join(otherDir, 'Gone.csolution.yml'));
+
+        // Through the handler: the view's context has no csolution for the other checkout, and the API's active one keeps it.
+        const run = runOf(outside);
+        const viewOf = async (answer: () => Promise<{ active: boolean; file?: string } | undefined>) =>
+            (await new PackDocsHandler({ ...hostWith(answer), findCbuildRunFiles: async () => [run] }, options(world)).serviceContext())?.solution;
+        assert.strictEqual(await viewOf(async () => ({ active: true, file: inside })), undefined);
+        assert.strictEqual(await viewOf(async () => ({ active: true, file: outside })), outside);
+        assert.strictEqual(await viewOf(async () => undefined), outside);
+
+        // One question per call, within the call's limit: a list_target_docs of 1 s answers although CMSIS Solution does not.
+        asked = 0;
+        const slow = new PackDocsHandler({ ...hostWith(never), findCbuildRunFiles: async () => [run] }, options(world));
+        const t0 = Date.now();
+        assert.match(textOf(await slow.handleListTargetDocs({ timeoutMs: 1_000 })), /Target:/);
+        assert.ok(Date.now() - t0 < 1_000, `${Date.now() - t0} ms`);
+        assert.strictEqual(asked, 1);
+        asked = 0;
+        await new PackDocsHandler({ ...hostWith(async () => ({ active: true, file: inside })), findCbuildRunFiles: async () => [run] }, options(world)).serviceContext();
+        assert.strictEqual(asked, 1, 'the view\'s context asks once');
+        // A csolution file outside that is a link to the workspace's: the workspace's spelling, whose folder holds the inventory.
+        const linkedFile = path.join(otherDir, 'App.csolution.yml');
+        fs.symlinkSync(inside, linkedFile);
+        assert.strictEqual(await projectSolution(hostWith(async () => ({ active: false })), res(linkedFile)), fs.realpathSync.native(inside));
+        for (const made of [...runs, linkedFile, linked, path.join(world.workspace, 'checkout-link'), otherDir, inside]) { fs.rmSync(made, { recursive: true, force: true }); }
     });
 
     test('the view gets the document service with the target\'s parents, most specific first, and where the documents are kept', async () => {

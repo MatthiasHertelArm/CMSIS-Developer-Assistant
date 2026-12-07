@@ -227,7 +227,12 @@ part of it: they stay in this extension.
   user by default; the project scope is an explicit choice, and so is its
   removal: `removeDocument` with the csolution takes the project's entry
   and this machine's copy and state of it, never an entry the user has
-  under the same name.
+  under the same name. The csolution is the one the target's cbuild-run
+  names, when it lies inside a workspace folder or CMSIS Solution has it
+  active (`projectSolution` in `targetDocs.ts`); one of another checkout
+  has no project documents for the target. Where that cannot be told, the
+  cbuild-run's csolution counts as before: on Windows, when the csolution
+  file is not there, and when CMSIS Solution gives no answer in time.
 - **Parents** match as CMSIS Solution keys them: a device or board without
   a vendor on one side matches by name, a board without a revision likewise
   (`sameParent`). `addDocument` is an upsert.

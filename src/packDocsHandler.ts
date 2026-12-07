@@ -39,7 +39,7 @@ import {
 import type { ToolText } from './core/toolResult';
 import { documentFailureText, serviceParentOf } from './core/packDocs/documentApi';
 import { serviceDocRef, targetParents } from './core/packDocs/serviceDocs';
-import { targetCores, targetSolution } from './core/packDocs/targetDocs';
+import { projectSolution, targetCores } from './core/packDocs/targetDocs';
 import { migrateLegacyDocuments } from './core/packDocs/legacyMigration';
 import { DocParent, DocumentError, DocumentFailure, DocumentInfo, DocumentService } from './docService/contract';
 import type { FetchRecord } from './core/packDocs/pageStore';
@@ -193,6 +193,8 @@ export class PackDocsHandler {
     private readonly inventoryWrites = new Map<string, string>();
     /** The device and board of the last resolved target, as inventory keys. */
     private lastTarget: { device?: string; board?: string; solution?: string; filedDevice?: string } = {};
+    /** The csolution each resolution counted as the project's (`projectSolution`), so that one call asks CMSIS Solution once. */
+    private readonly projectSolutions = new WeakMap<TargetResolution, string | undefined>();
     /** This window's move of what the retired document path left into the service; shared by concurrent calls. */
     private migration: Promise<unknown> | undefined;
     private callCounter = 0;
@@ -896,7 +898,10 @@ export class PackDocsHandler {
             const key = (q: { vendor?: string; name: string; revision?: string } | undefined): string | undefined =>
                 q ? `${q.vendor ? `${q.vendor}::` : ''}${q.name}${q.revision ? `:${q.revision}` : ''}` : undefined;
             const names = { device: resolved.solutionNames?.device ?? resolved.device, board: resolved.solutionNames?.board ?? resolved.board };
-            const solution = targetSolution(resolved);
+            // CMSIS Solution is asked at most once per resolution, within a quarter of the call's time limit; the answer is kept for it.
+            const budget = (args as { timeoutMs?: number }).timeoutMs ?? this.options.timeoutMs;
+            const solution = await projectSolution(this.host, resolved, Math.max(0, Math.min(3_000, Math.floor(budget / 4))));
+            this.projectSolutions.set(resolved, solution);
             // CMSIS Solution files a device's documents under `Vendor::Name` (a board's under the API's name as it comes), and its
             // API may name the device without the vendor of the cbuild-run: a new document takes that vendor (`fileParent`).
             const run = resolved.device?.vendor || !resolved.cbuildRunFile ? resolved.device : this.runDevice(resolved.cbuildRunFile);
@@ -922,7 +927,7 @@ export class PackDocsHandler {
         const names = { device: target.solutionNames?.device ?? target.device, board: target.solutionNames?.board ?? target.board };
         const parents = targetParents({ ...names, devicePack: target.devicePack, boardPack: target.boardPack, cores: targetCores(this.host, target) });
         // This call's target: a listing of another one may have replaced the remembered target while resolve() waited.
-        const solution = targetSolution(target);
+        const solution = this.projectSolutions.has(target) ? this.projectSolutions.get(target) : await projectSolution(this.host, target);
         return { ...chosen, parents, ...(solution ? { solution } : {}) };
     }
 
