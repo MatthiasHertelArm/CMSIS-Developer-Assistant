@@ -470,6 +470,50 @@ suite('the emulator in CMSIS Solution\'s folder: docs.yml shared, docs.xtra.yml 
         assert.deepStrictEqual(read().docs.devices[0].docs!.map((doc) => doc.title), ['STM32U5 reference manual', 'Errata']);
     });
 
+    test('a copy\'s folder that a link in docs/ leads out to is not removed with the document: the copy goes, the user\'s files stay', async function () {
+        if (process.platform === 'win32' || process.getuid?.() === 0) {
+            this.skip(); // links need rights on Windows; root is not the user
+        }
+        const addRow = (name: string, copy: string): void => {
+            const changed = read();
+            changed.docs.devices[0].docs!.push({ name, title: path.basename(copy), path: copy, mode: 'user' });
+            fs.writeFileSync(inventory, dump(changed));
+        };
+        // The user moved a device's folder to another disk and left a link in its place.
+        const moved = path.join(`${root}-files`, 'moved');
+        fs.mkdirSync(path.join(moved, 'bmi270'), { recursive: true });
+        fs.writeFileSync(path.join(moved, 'bmi270', 'bmi270.pdf'), PDF);
+        fs.writeFileSync(path.join(moved, 'bmi270', 'keep-me.txt'), 'mine');
+        fs.mkdirSync(path.join(root, 'docs', 'STMicroelectronics'), { recursive: true });
+        fs.symlinkSync(moved, path.join(root, 'docs', 'STMicroelectronics', 'STM32U585AIIx'));
+        addRow('/home/me/Downloads/bmi270.pdf', path.join(root, 'docs', 'STMicroelectronics', 'STM32U585AIIx', 'bmi270', 'bmi270.pdf'));
+        assert.ok(await service.removeDocument(DEVICE, '/home/me/Downloads/bmi270.pdf'));
+        assert.ok(!(await service.getDocuments(DEVICE)).some((doc) => doc.name === '/home/me/Downloads/bmi270.pdf'), 'the row goes');
+        assert.ok(!fs.existsSync(path.join(moved, 'bmi270', 'bmi270.pdf')), 'the copy goes');
+        assert.ok(fs.existsSync(path.join(moved, 'bmi270', 'keep-me.txt')), 'the other file in that folder stays');
+        // A link that leads to another place in docs/ is the store: the folder goes, as before.
+        fs.mkdirSync(path.join(root, 'docs', 'real', 'lis2', 'nested'), { recursive: true });
+        fs.writeFileSync(path.join(root, 'docs', 'real', 'lis2', 'lis2.pdf'), PDF);
+        fs.symlinkSync(path.join(root, 'docs', 'real'), path.join(root, 'docs', 'inner'));
+        addRow('/home/me/Downloads/lis2.pdf', path.join(root, 'docs', 'inner', 'lis2', 'lis2.pdf'));
+        assert.ok(await service.removeDocument(DEVICE, '/home/me/Downloads/lis2.pdf'));
+        assert.ok(!fs.existsSync(path.join(root, 'docs', 'real', 'lis2')), 'a folder inside the store goes');
+        // The store reached through a linked home folder: the folder goes, as before.
+        const linked = path.join(`${root}-files`, 'linked-home');
+        fs.symlinkSync(root, linked);
+        const through = new EmulatedDocumentService({ root: linked, engine: fakeEngine([]) });
+        try {
+            fs.rmSync(path.join(root, 'docs', 'STMicroelectronics', 'STM32U585AIIx'));
+            fs.mkdirSync(path.join(root, 'docs', 'STMicroelectronics', 'STM32U585AIIx', 'icm'), { recursive: true });
+            fs.writeFileSync(path.join(root, 'docs', 'STMicroelectronics', 'STM32U585AIIx', 'icm', 'icm.pdf'), PDF);
+            addRow('/home/me/Downloads/icm.pdf', path.join(linked, 'docs', 'STMicroelectronics', 'STM32U585AIIx', 'icm', 'icm.pdf'));
+            assert.ok(await through.removeDocument(DEVICE, '/home/me/Downloads/icm.pdf'));
+            assert.ok(!fs.existsSync(path.join(root, 'docs', 'STMicroelectronics', 'STM32U585AIIx', 'icm')), 'the folder goes through the linked home');
+        } finally {
+            through.dispose();
+        }
+    });
+
     test('a download whose file another window moved to the copy\'s name first still resolves, without an error on the document', async () => {
         const arm = 'https://developer.arm.com/documentation/ddi0553/latest';
         const racing = new EmulatedDocumentService({ root, engine: {
@@ -533,6 +577,64 @@ suite('the emulator in CMSIS Solution\'s folder: docs.yml shared, docs.xtra.yml 
         assert.match(path.relative(path.join(root, 'docs'), two.path!).split(path.sep).join('/'), /^STMicroelectronics\/STM32U585AIIx\/datasheet-[0-9a-f]{8}\/datasheet\.pdf$/);
         assert.ok(fs.existsSync(one.path!) && fs.existsSync(two.path!));
         assert.strictEqual((await service.downloadDocument(DEVICE, second)).path, two.path, 'a second download goes into the same folder');
+    });
+
+    test('Remove never follows a copy folder that is itself a link into the user\'s own file: the link goes, the original stays', async function () {
+        if (process.platform === 'win32' || process.getuid?.() === 0) {
+            this.skip(); // links need rights on Windows; root is not the user
+        }
+        // The device folder lies on another disk, and its document folder there is a link to the folder of the user's original.
+        const device = path.join(`${root}-files`, 'device');
+        const originals = path.join(`${root}-files`, 'originals');
+        fs.mkdirSync(device, { recursive: true });
+        fs.mkdirSync(originals, { recursive: true });
+        fs.writeFileSync(path.join(originals, 'manual.pdf'), PDF);
+        fs.symlinkSync(originals, path.join(device, 'manual'));
+        fs.mkdirSync(path.join(root, 'docs', 'STMicroelectronics'), { recursive: true });
+        fs.symlinkSync(device, path.join(root, 'docs', 'STMicroelectronics', 'STM32U585AIIx'));
+        const added = await service.addDocument(DEVICE, path.join(originals, 'manual.pdf'));
+        assert.strictEqual(fs.realpathSync(added.path!), fs.realpathSync(path.join(originals, 'manual.pdf')), 'no copy was made: it is the original');
+        assert.ok(await service.removeDocument(DEVICE, added.name));
+        assert.ok(fs.existsSync(path.join(originals, 'manual.pdf')), 'the user\'s original stays');
+        assert.ok(!fs.existsSync(path.join(device, 'manual')), 'the folder link goes, as before');
+    });
+
+    test('a copy folder reached through another name of the store is the store\'s: Remove takes the folder with its index', async function () {
+        const alias = `/System/Volumes/Data${fs.realpathSync(root)}`;
+        if (process.platform !== 'darwin' || process.getuid?.() === 0 || !fs.existsSync(alias)) {
+            this.skip(); // a second name of the same folder without root rights: the firmlinked data volume of macOS
+        }
+        const real = path.join(root, 'docs', 'real', 'manual');
+        fs.mkdirSync(real, { recursive: true });
+        fs.writeFileSync(path.join(real, 'manual.pdf'), PDF);
+        fs.writeFileSync(path.join(real, 'manual.pdf.idx.json'), '{}');
+        fs.mkdirSync(path.join(root, 'docs', 'STMicroelectronics'), { recursive: true });
+        fs.symlinkSync(path.join(alias, 'docs', 'real'), path.join(root, 'docs', 'STMicroelectronics', 'STM32U585AIIx'));
+        const changed = read();
+        changed.docs.devices[0].docs!.push({ name: '/home/me/Downloads/manual.pdf', title: 'manual.pdf', mode: 'user',
+            path: path.join(root, 'docs', 'STMicroelectronics', 'STM32U585AIIx', 'manual', 'manual.pdf') });
+        fs.writeFileSync(inventory, dump(changed));
+        assert.ok(await service.removeDocument(DEVICE, '/home/me/Downloads/manual.pdf'));
+        assert.ok(!fs.existsSync(real), 'the folder goes with the index beside the copy, as before');
+    });
+
+    test('a project Remove keeps other files in a project copy folder that a link in docs/ leads out to', async function () {
+        if (process.platform === 'win32' || process.getuid?.() === 0) {
+            this.skip(); // links need rights on Windows; root is not the user
+        }
+        const solution = path.join(`${root}-files`, 'project', 'Blinky.csolution.yml');
+        fs.mkdirSync(path.dirname(solution), { recursive: true });
+        fs.writeFileSync(solution, 'solution:\n');
+        const elsewhere = path.join(`${root}-files`, 'elsewhere');
+        fs.mkdirSync(elsewhere, { recursive: true });
+        fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
+        fs.symlinkSync(elsewhere, path.join(root, 'docs', 'projects'));
+        await service.addDocument(DEVICE, RM, { scope: 'project', solution });
+        const copy = (await service.importDocument(DEVICE, RM, local('rm0456-rev6.pdf'), solution)).path!;
+        assert.ok(fs.realpathSync(copy).startsWith(`${fs.realpathSync(elsewhere)}${path.sep}`), copy);
+        fs.writeFileSync(path.join(path.dirname(copy), 'keep-me.txt'), 'mine');
+        assert.ok(await service.removeDocument(DEVICE, RM, solution));
+        assert.deepStrictEqual(fs.readdirSync(path.dirname(copy)), ['keep-me.txt'], 'the copy goes, the other file stays');
     });
 
     test('CMSIS Solution writes docs.yml between the read and the write: the change is applied to what it wrote', async () => {

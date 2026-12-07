@@ -409,6 +409,64 @@ export class EmulatedDocumentService implements DocumentService {
         return relative.length > 0 && !relative.startsWith('..') && !path.isAbsolute(relative);
     }
 
+    /** Whether the folder that holds `target` lies in the folder of the copies, links resolved on both sides; always on Windows. */
+    private inStore(target: string): boolean {
+        if (process.platform === 'win32') {
+            return true;
+        }
+        const store = realPath(this.copiesDir);
+        let dir = realPath(path.dirname(target));
+        const relative = path.relative(store, dir);
+        if (relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))) {
+            return true;
+        }
+        // Another name of the store (a bind mount, a firmlink): the same folder by device and inode, somewhere above.
+        let id: fs.Stats;
+        try {
+            id = fs.statSync(store);
+        } catch {
+            return false;
+        }
+        for (;;) {
+            try {
+                const st = fs.statSync(dir);
+                if (st.dev === id.dev && st.ino === id.ino) {
+                    return true;
+                }
+            } catch {
+                // Not there: look further up.
+            }
+            const up = path.dirname(dir);
+            if (up === dir) {
+                return false;
+            }
+            dir = up;
+        }
+    }
+
+    /**
+     * Whether Remove may delete `own`, the copy folder of the row whose copy is
+     * `file`, as a whole: the folder the row's path names as the file system
+     * resolves it (a `..` after a link is not folded away by name), and either
+     * itself a link (only the link goes) or in the store. Always on Windows.
+     */
+    private removableFolder(own: string, file: string): boolean {
+        if (process.platform === 'win32') {
+            return true;
+        }
+        if (realPath(path.dirname(file)) !== realPath(own)) {
+            return false;
+        }
+        try {
+            if (fs.lstatSync(own).isSymbolicLink()) {
+                return true;
+            }
+        } catch {
+            // Not there: as for a folder.
+        }
+        return this.inStore(own);
+    }
+
     // ── reading and writing ──
 
     private readText(file: string): string | undefined {
@@ -1289,13 +1347,17 @@ export class EmulatedDocumentService implements DocumentService {
         const forProject = solution !== undefined;
         // What to delete once the inventory is written: a folder that held only this copy, else the copy alone.
         const copies = new Map<string, boolean>();
+        // This machine's copy of the project's document, which the state names.
+        let projectCopy: string | undefined;
         const dropped = await this.changeUser((user) => {
             const project = solution ? projectInventoryFile(solution) : undefined;
             const before = user.docs.length + user.orphans.length + user.projectState.length;
             if (!forProject) {
                 for (const entry of user.docs.filter((e) => same(e, parent, name))) {
                     if (entry.path !== undefined && this.managed(entry.path)) {
-                        const folder = this.ownFolder(user, entry.name, entry.path);
+                        // A folder that a link leads out of the store to holds more than the copy: only the copy goes.
+                        const own = this.ownFolder(user, entry.name, entry.path);
+                        const folder = own !== undefined && this.removableFolder(own, entry.path) ? own : undefined;
                         copies.set(folder ?? entry.path, folder !== undefined);
                     }
                     this.withdraw(user.main, entry);
@@ -1303,6 +1365,7 @@ export class EmulatedDocumentService implements DocumentService {
                 user.docs = user.docs.filter((e) => !same(e, parent, name));
                 user.orphans = user.orphans.filter((e) => !same(e, parent, name));
             }
+            projectCopy = user.projectState.find((s) => s.project === project && same(s, parent, name))?.path;
             user.projectState = user.projectState.filter((s) => !(s.project === project && same(s, parent, name)));
             return user.docs.length + user.orphans.length + user.projectState.length !== before;
         });
@@ -1312,7 +1375,19 @@ export class EmulatedDocumentService implements DocumentService {
             fs.rmSync(target, { recursive: folder, force: true });
         }
         if (solution !== undefined) {
-            fs.rmSync(this.projectCopyDir(parent, name, projectInventoryFile(solution)), { recursive: true, force: true });
+            // The project's copy folder is the service's; one that a link leads out of the store to may hold more: only the copy goes.
+            const dir = this.projectCopyDir(parent, name, projectInventoryFile(solution));
+            let link = false;
+            try {
+                link = fs.lstatSync(dir).isSymbolicLink();
+            } catch {
+                // Not there.
+            }
+            if (link || this.inStore(dir)) {
+                fs.rmSync(dir, { recursive: true, force: true });
+            } else if (projectCopy !== undefined && path.dirname(path.resolve(projectCopy)) === path.resolve(dir)) {
+                fs.rmSync(projectCopy, { force: true });
+            }
         }
         return removed;
     }
