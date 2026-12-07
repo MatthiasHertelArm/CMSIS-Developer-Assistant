@@ -216,7 +216,8 @@ suite('CMSIS Solution document inventory through the documentation tools (2.9.2)
         fs.writeFileSync(probe, 'x');
         const plain = fs.statSync(probe).mode & 0o777;
         fs.rmSync(probe);
-        for (const [mode, kept] of [[0o600, 0o600], [0o444, 0o444], [0o666, plain]]) {
+        // The old mode, never more than a plain write gives under this process's umask (0444 is 0400 under 077).
+        for (const [mode, kept] of [0o600, 0o444, 0o666].map((bits) => [bits, bits & plain])) {
             fs.rmSync(inventoryFile);
             fs.writeFileSync(inventoryFile, original);
             fs.chmodSync(inventoryFile, mode);
