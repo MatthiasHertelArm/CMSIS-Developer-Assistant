@@ -20,6 +20,7 @@
 // setting), with every other byte kept; and the proposed document API (stage 3), scripted, since
 // no CMSIS Solution ships it.
 
+import * as vscode from 'vscode';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -27,7 +28,9 @@ import { load } from 'js-yaml';
 import { defaultSettings, PackDocsHost } from '../core/packDocs/host';
 import { requestErrorText, setInventoryError, withInventoryError } from '../core/packDocs/inventoryWriter';
 import { textOf } from '../core/toolResult';
+import type { PackDocsHandlers } from '../packDocsDispatch';
 import { PackDocsHandler } from '../packDocsHandler';
+import { addDocument } from '../targetDocsView';
 import { buildWorld, FakeExtractor, serviceWith, World } from './packDocsHandler.test';
 import { fakeFetch, pdf } from './webFetch.test';
 
@@ -63,6 +66,35 @@ function inventoryText(userCopy: string, armCopy: string): string {
         '          title: Same URL, other device',
         '',
     ].join('\n');
+}
+
+/** Runs `run` with the pickers of Add Document answered: the file, the parent by label, "For me", the title, the category. */
+async function withPickers(answers: { file: string; parent: string; title: string; category: string; whilePicking?: () => Promise<void> }, run: () => Promise<void>): Promise<void> {
+    const win = vscode.window as unknown as Record<string, unknown>;
+    const saved = ['showQuickPick', 'showOpenDialog', 'showInputBox', 'showInformationMessage', 'showWarningMessage', 'showErrorMessage'].map((name) => [name, win[name]] as const);
+    const errors: string[] = [];
+    win.showOpenDialog = async () => [vscode.Uri.file(answers.file)];
+    win.showInputBox = async () => answers.title;
+    win.showInformationMessage = async () => undefined;
+    win.showWarningMessage = async (text: string) => { errors.push(text); return undefined; };
+    win.showErrorMessage = async (text: string) => { errors.push(text); return undefined; };
+    win.showQuickPick = async (items: (vscode.QuickPickItem | string)[], options?: vscode.QuickPickOptions) => {
+        const labelOf = (item: vscode.QuickPickItem | string): string => (typeof item === 'string' ? item : item.label);
+        if (options?.title === 'Add a document to the target') { return items.find((item) => labelOf(item).includes('A file')); }
+        if (options?.title === 'Which targets should see it?') {
+            await answers.whilePicking?.();
+            return items.find((item) => labelOf(item) === answers.parent);
+        }
+        if (options?.title === 'Who should see it?') { return items.find((item) => labelOf(item) === 'For me'); }
+        if (options?.title === 'Category') { return answers.category; }
+        throw new Error(`An unexpected picker: ${options?.title}`);
+    };
+    try {
+        await run();
+    } finally {
+        for (const [name, value] of saved) { win[name] = value; }
+    }
+    assert.deepStrictEqual(errors, []);
 }
 
 suite('CMSIS Solution document inventory through the documentation tools (2.9.2)', () => {
@@ -356,6 +388,53 @@ suite('CMSIS Solution document inventory through the documentation tools (2.9.2)
             const { docsFile } = await filing([], [], named);
             assert.deepStrictEqual(holders(docsFile, 'devices', NEW).map((h) => h.key), [named.device ?? VENDORED], JSON.stringify(named));
         }
+    });
+
+    test('Add Document of the view files a user\'s device document as fetch_doc does: under the item with the vendor', async () => {
+        const run = (await world.host.findCbuildRunFiles())[0];
+        const { fn } = fakeFetch({});
+        const chosen = serviceWith(world, fn).documentService!()!;
+        const docsFile = (chosen.service as unknown as { inventoryFile: string }).inventoryFile;
+        const known = 'https://vendor.example/known.pdf';
+        fs.writeFileSync(docsFile, ['docs:', '  devices:', '    - device: STM32F756ZGTx', '      docs:', `        - name: ${known}`, '          mode: user', ''].join('\n'));
+        let hardware = { device: 'STM32F756ZGTx', board: 'NUCLEO-F756ZG:Rev.B' };
+        const handler = new PackDocsHandler(host({ fetchFn: fn, inventoryFile: docsFile, documentService: () => chosen, activeCbuildRunFile: async () => run,
+            solutionHardware: async () => hardware }), { timeoutMs: 30_000, workspaceRoot: () => world.workspace, extractor: new FakeExtractor(['x']) });
+        const context = await handler.serviceContext();
+        assert.ok(context);
+        // The picker offers the parents as before.
+        assert.deepStrictEqual(context.parents.slice(0, 2), [{ device: 'STM32F756ZGTx' }, { board: 'NUCLEO-F756ZG:Rev.B' }]);
+        const file = path.join(world.root, 'Sensor-Note.pdf');
+        fs.copyFileSync(userCopy, file);
+        const VENDORED = { device: 'STMicroelectronics::STM32F756ZGTx' };
+        assert.deepStrictEqual(handler.filingParent({ device: 'STM32F756ZGTx' }, file), VENDORED, 'a file');
+        assert.deepStrictEqual(handler.filingParent({ device: 'STM32F756ZGTx' }, 'https://vendor.example/new.pdf'), VENDORED, 'a URL');
+        // As before: a name the inventory holds, a board, another parent, another device.
+        assert.deepStrictEqual(handler.filingParent({ device: 'STM32F756ZGTx' }, known), { device: 'STM32F756ZGTx' });
+        assert.deepStrictEqual(handler.filingParent({ board: 'NUCLEO-F756ZG:Rev.B' }, file), { board: 'NUCLEO-F756ZG:Rev.B' });
+        assert.deepStrictEqual(handler.filingParent({ core: 'Cortex-M7' }, file), { core: 'Cortex-M7' });
+        assert.deepStrictEqual(handler.filingParent({ device: 'STM32F756NGHx' }, file), { device: 'STM32F756NGHx' });
+        // The view's own flow, with the pickers answered; a listing of another device while the picker is open does not
+        // change where it files (the keys come with the picker's context).
+        let between: string | undefined;
+        await withPickers({ file, parent: 'Device STM32F756ZGTx', title: 'Sensor note', category: 'manual',
+            whilePicking: async () => {
+                hardware = { device: 'STM32F756NGHx', board: 'NUCLEO-F756ZG:Rev.B' };
+                await handler.inspectTarget({});
+                hardware = { device: 'STM32F756ZGTx', board: 'NUCLEO-F756ZG:Rev.B' };
+                between = (handler as unknown as { lastTarget: { filedDevice?: string } }).lastTarget.filedDevice ?? 'none';
+            } }, () => addDocument({ docs: handler } as unknown as PackDocsHandlers));
+        assert.strictEqual(between, 'none', 'the listing in between replaced the remembered target');
+        const copies = (chosen.service as unknown as { copiesDir: string }).copiesDir;
+        assert.ok(fs.existsSync(path.join(copies, 'STMicroelectronics', 'STM32F756ZGTx', 'Sensor-Note')), 'the copy under the vendored item');
+        assert.ok(!fs.existsSync(path.join(copies, 'STM32F756ZGTx', 'Sensor-Note')), 'no copy under the API key');
+        const items = (load(fs.readFileSync(docsFile, 'utf-8')) as { docs: { devices: { device: string; docs: { name: string }[] }[] } }).docs.devices;
+        assert.deepStrictEqual(items.map((owner) => [owner.device, owner.docs.map((doc) => doc.name)]),
+            [['STM32F756ZGTx', [known]], ['STMicroelectronics::STM32F756ZGTx', [file]]]);
+        // Without the vendor gap (the API names the vendor) the parent stays.
+        const plain = new PackDocsHandler(host({ fetchFn: fn, inventoryFile: docsFile, documentService: () => chosen }), { timeoutMs: 30_000, workspaceRoot: () => world.workspace, extractor: new FakeExtractor(['x']) });
+        const plainContext = await plain.serviceContext();
+        assert.deepStrictEqual(plain.filingParent(plainContext!.parents[0], file), plainContext!.parents[0]);
     });
 
     test('the edit itself: a quoted title is found by value; a missing entry or a multi-line error is refused; onlyIf guards the clearing', () => {

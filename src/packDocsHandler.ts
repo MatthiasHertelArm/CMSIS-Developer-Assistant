@@ -195,6 +195,8 @@ export class PackDocsHandler {
     private lastTarget: { device?: string; board?: string; solution?: string; filedDevice?: string } = {};
     /** The csolution each resolution counted as the project's (`projectSolution`), so that one call asks CMSIS Solution once. */
     private readonly projectSolutions = new WeakMap<TargetResolution, string | undefined>();
+    /** Per resolution, the device keys `filingParent` files by: the API's and, where it lacks the vendor, the vendored one. */
+    private readonly filings = new WeakMap<TargetResolution, { device?: string; filedDevice?: string }>();
     /** This window's move of what the retired document path left into the service; shared by concurrent calls. */
     private migration: Promise<unknown> | undefined;
     private callCounter = 0;
@@ -909,6 +911,7 @@ export class PackDocsHandler {
             const filedDevice = api && !api.vendor && run?.vendor && api.name.toLowerCase() === run.name.toLowerCase() && !api.revision && !run.revision
                 ? key({ ...api, vendor: run.vendor }) : undefined;
             this.lastTarget = { device: key(names.device), board: key(names.board), ...(solution ? { solution } : {}), ...(filedDevice ? { filedDevice } : {}) };
+            this.filings.set(resolved, { device: this.lastTarget.device, ...(filedDevice ? { filedDevice } : {}) });
             await this.attachServiceDocs(resolved, names, solution, log);
         }
         return resolved;
@@ -919,7 +922,7 @@ export class PackDocsHandler {
      * and csolution, for the Target Documents view and the commands; undefined
      * when the service is off or no target resolves.
      */
-    public async serviceContext(): Promise<{ service: DocumentService; view: string; parents: DocParent[]; solution?: string } | undefined> {
+    public async serviceContext(): Promise<{ service: DocumentService; view: string; parents: DocParent[]; solution?: string; filing: { device?: string; filedDevice?: string } } | undefined> {
         const chosen = this.host.documentService?.();
         if (!chosen) { return undefined; }
         const target = await this.resolve({}, this.host.log);
@@ -928,7 +931,8 @@ export class PackDocsHandler {
         const parents = targetParents({ ...names, devicePack: target.devicePack, boardPack: target.boardPack, cores: targetCores(this.host, target) });
         // This call's target: a listing of another one may have replaced the remembered target while resolve() waited.
         const solution = this.projectSolutions.has(target) ? this.projectSolutions.get(target) : await projectSolution(this.host, target);
-        return { ...chosen, parents, ...(solution ? { solution } : {}) };
+        // The filing keys of this call's target too, so a listing while the picker is open does not change where it files.
+        return { ...chosen, parents, ...(solution ? { solution } : {}), filing: this.filings.get(target) ?? {} };
     }
 
     /**
@@ -1006,15 +1010,22 @@ export class PackDocsHandler {
         return this.lastTarget.device ? { device: this.lastTarget.device } : this.lastTarget.board ? { board: this.lastTarget.board } : undefined;
     }
 
-    /**
-     * The parent a new document of the target is filed under: `targetParent`, with the device's key taking the cbuild-run's
-     * vendor where the API named the device without it, as CMSIS Solution's view looks it up, when `vendoredSafely` allows it.
-     */
+    /** The parent a new document of the target is filed under: `targetParent`, as `filingParent` files it. */
     private fileParent(doc: DocRef): DocParent | undefined {
         const parent = this.targetParent(doc);
-        const filed = this.lastTarget.filedDevice;
-        if (!parent || !('device' in parent) || !filed || !doc.url) { return parent; }
-        return this.vendoredSafely(filed, doc.url) ? { device: filed } : parent;
+        return parent && doc.url ? this.filingParent(parent, doc.url) : parent;
+    }
+
+    /**
+     * The parent under which a new user document `name` (a URL or a file) of a resolved target is filed, for `parent` as
+     * the listing names it: the device's key takes the cbuild-run's vendor where the API named the device without it, as
+     * CMSIS Solution's view looks it up, when `vendoredSafely` allows it; otherwise `parent`, as before. `target` holds the
+     * keys of the resolution the parent came from (`serviceContext().filing`), by default the last one.
+     */
+    public filingParent(parent: DocParent, name: string, target: { device?: string; filedDevice?: string } = this.lastTarget): DocParent {
+        const filed = target.filedDevice;
+        if (!filed || !('device' in parent) || parent.device !== target.device) { return parent; }
+        return this.vendoredSafely(filed, name) ? { device: filed } : parent;
     }
 
     /**

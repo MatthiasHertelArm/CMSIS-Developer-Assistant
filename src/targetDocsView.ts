@@ -374,7 +374,9 @@ export async function addDocument(handlers: PackDocsHandlers): Promise<void> {
     const category = await vscode.window.showQuickPick(['manual', 'overview', 'schematic', 'setup', 'other'], { title: 'Category' });
     if (!category) { return; }
     try {
-        const info = await context.service.addDocument(parent.parent, source, { title: title.trim() || undefined, category, scope, ...(scope === 'project' ? { solution: context.solution } : {}) });
+        // A user's document of the device goes under the item CMSIS Solution's view looks the device up by, as fetch_doc files it.
+        const filed = scope === 'user' ? handlers.docs.filingParent(parent.parent, what.file ? path.resolve(source) : source, context.filing) : parent.parent;
+        const info = await context.service.addDocument(filed, source, { title: title.trim() || undefined, category, scope, ...(scope === 'project' ? { solution: context.solution } : {}) });
         const listed = (await handlers.docs.inspectTarget({})).docs.find((doc) => doc.service?.name === info.name && parentKey(doc.service.parent) === parentKey(info.parent));
         if (listed && listed.path && !listed.unsupported) {
             const loaded = await handlers.docs.indexDocument(listed);
