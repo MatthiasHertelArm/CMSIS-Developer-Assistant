@@ -592,10 +592,20 @@ function writeResultLog(place: ResultPlace, taskName: string, exitCode: number, 
         fs.mkdirSync(path.dirname(file), { recursive: true });
         // A link at the log's path is removed, not written through: it could name a file outside the solution.
         // Windows writes as before.
+        // The new file is no more readable than the file the link named: its group and other bits, never more than
+        // a plain write gives (the umask still applies); a link that does not resolve gives a plain write's mode.
+        let mode: number | undefined;
         if (process.platform !== 'win32' && fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) {
+            let named: fs.Stats | undefined;
+            try {
+                named = fs.statSync(file);
+            } catch {
+                named = undefined; // dangling, or not reachable: a plain write's mode
+            }
+            mode = named?.isFile() ? (named.mode & 0o066) | 0o600 : undefined;
             fs.unlinkSync(file);
         }
-        fs.writeFileSync(file, `${resultLogHeader(taskName, exitCode)}${text}`);
+        fs.writeFileSync(file, `${resultLogHeader(taskName, exitCode)}${text}`, mode === undefined ? undefined : { mode });
         return file;
     } catch (caught) {
         logger.warn(`Build result: the captured output could not be written to ${file}`, caught);

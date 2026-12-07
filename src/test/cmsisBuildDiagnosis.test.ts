@@ -1246,6 +1246,33 @@ suite('build diagnosis (#15)', () => {
             }
         });
 
+        test('a log that replaces a link to an owner-only file is owner-only too', async function () {
+            if (process.platform === 'win32' || process.getuid?.() === 0) {
+                this.skip(); // links need privileges on Windows
+            }
+            const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'cda-diagnosis-private-'));
+            try {
+                const kept = path.join(outside, 'owner-only.log');
+                fs.writeFileSync(kept, 'private\n', { mode: 0o600 });
+                fs.chmodSync(kept, 0o600);
+                const w = make();
+                const capture = capturing(w);
+                const logFile = logOfTarget(w, 'MPS3');
+                fs.mkdirSync(path.dirname(logFile), { recursive: true });
+                fs.symlinkSync(kept, logFile);
+                const job = captured(w, capture, 0, { exitCode: 0, output: output('rebuild-ok') });
+                const done = await diagnosed(w, job.id);
+                assert.strictEqual(done.diagnosis?.logFile, logFile);
+                assert.ok(fs.lstatSync(logFile).isFile(), 'the log is a regular file');
+                assert.strictEqual((fs.statSync(logFile).mode & 0o777).toString(8), '600');
+                assert.strictEqual(fs.readFileSync(kept, 'utf8'), 'private\n');
+                w.dispose();
+                current = undefined;
+            } finally {
+                fs.rmSync(outside, { recursive: true, force: true });
+            }
+        });
+
         test('a build without a warning says only whose exit code it is', async () => {
             const w = make();
             const capture = capturing(w);
