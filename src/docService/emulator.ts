@@ -115,6 +115,13 @@ export interface EmulatorOptions {
     /** Watch the inventories for changes by others (off in tests). */
     watch?: boolean;
     now?: () => Date;
+    /**
+     * Whether an open request is also shown as the document's `error` in
+     * `docs.yml` (the setting `packDocs.inventoryRequests`); asked at every
+     * write. Without it: shown, as before. The request itself is always kept
+     * in `docs.xtra.yml`.
+     */
+    mirrorRequests?: () => boolean;
 }
 
 /** One entry as stored. */
@@ -391,6 +398,8 @@ export class EmulatedDocumentService implements DocumentService {
     private readonly watchers = new Map<string, fs.FSWatcher>();
     /** Where each document read from `docs.yml` lies in it. */
     private readonly places = new WeakMap<Entry, MainPlace>();
+    /** The entries whose request this window sets in the write under way: the mirror setting decides only for them. */
+    private readonly requestedHere = new WeakSet<Entry>();
     /** Where each document read from a project's `docs.yml` lies in it. */
     private readonly projectPlaces = new WeakMap<Entry, ProjectPlace>();
     private changeTimer: NodeJS.Timeout | undefined;
@@ -848,11 +857,20 @@ export class EmulatedDocumentService implements DocumentService {
             }
         }
         // An open request, as the one line CMSIS Solution shows on the document. A failure nobody has to act on (a cancel,
-        // a limit, an HTML-only document) is no badge in its view: it stays in the state file.
-        const line = (entry.requested?.reason ?? '').replace(/\s+/g, ' ').trim();
+        // a limit, an HTML-only document) is no badge in its view: it stays in the state file. The mirror setting is this
+        // window's: it decides for a request this window makes; any other request keeps what was decided for it (shown or not),
+        // so windows with different settings leave each other's lines alone. A line shown earlier goes when the request ends.
+        const ask = this.options.mirrorRequests;
+        const mirror = ask === undefined ? true : this.requestedHere.has(entry) ? ask() : entry.shown !== undefined;
+        const line = mirror ? (entry.requested?.reason ?? '').replace(/\s+/g, ' ').trim() : '';
         if (line.length > 0) {
-            if (raw.error !== line) { raw.error = line; }
-            entry.shown = line;
+            // The line is the service's only when it writes it, or wrote the one there before; a line of the same text the user typed stays theirs.
+            if (raw.error !== line) {
+                raw.error = line;
+                entry.shown = line;
+            } else if (entry.shown !== undefined) {
+                entry.shown = line;
+            }
         } else if (entry.shown !== undefined) {
             if (raw.error === entry.shown) { delete raw.error; }
             delete entry.shown;
@@ -1420,6 +1438,7 @@ export class EmulatedDocumentService implements DocumentService {
             await this.addDocument(parent, name, { ...(request.title ? { title: request.title } : {}) });
         }
         await this.update(parent, name, solution, (entry) => {
+            this.requestedHere.add(entry);
             entry.requested = { by: request.by, reason: request.reason, at: this.now().toISOString() };
             if (request.error) { entry.error = request.error; }
         });

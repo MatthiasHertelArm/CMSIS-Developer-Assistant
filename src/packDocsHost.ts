@@ -233,6 +233,8 @@ export function emulatedDocumentService(context: vscode.ExtensionContext): Emula
         const service = new EmulatedDocumentService({
             root: path.join(os.homedir(), '.cmsis'),
             watch: true,
+            // The agent's request becomes the document's error in docs.yml only with the setting on; read at every write.
+            mirrorRequests: () => readPackDocsSettings().inventoryRequests === true,
             engine: documentEngine({
                 fetchFn: (url, init) => fetch(url, init),
                 userAgent: `cmsis-developer-assistant/${SERVER_VERSION}`,

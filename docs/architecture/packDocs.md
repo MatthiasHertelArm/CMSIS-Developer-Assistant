@@ -118,8 +118,9 @@ the parsed values of its parent key and `name`, the edited text must parse
 to the old data with that one field changed, the file is compared again
 right before a temporary file is renamed over it. The view redraws on its
 next own write (no watcher yet, gap G1a). With the emulator the document
-service writes the same line into `error` itself (below), whatever the
-setting says, so the setting adds nothing there.
+service writes the same line into `error` itself (below), and only with
+the setting on; the request itself is always recorded in `docs.xtra.yml`
+for **Target Documents**.
 
 ### The document service (`src/docService/`)
 
@@ -165,8 +166,11 @@ part of it: they stay in this extension.
   beside it:
   - `docs.yml`, in CMSIS Solution's layout. The emulator writes only the
     fields CMSIS Solution knows (`name`, `title`, `category`, `path`,
-    `mode: user`, and `error` as one line while the agent's request is
-    open, which the CMSIS view shows as its badge) and keeps everything
+    `mode: user`, and, with `packDocs.inventoryRequests` on, `error` as
+    one line while the agent's request is open, which the CMSIS view
+    shows as its badge; the setting of the window that makes the request
+    decides, so windows with different settings leave each other's lines
+    alone; the request itself is always kept in `docs.xtra.yml`) and keeps everything
     else as read (every scalar as text). A document it adds is a user
     document, because CMSIS Solution drops every other entry of a device or
     board when it renews them for a new pack version; a pack's book it

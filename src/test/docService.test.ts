@@ -424,6 +424,84 @@ suite('the emulator in CMSIS Solution\'s folder: docs.yml shared, docs.xtra.yml 
         assert.deepStrictEqual(await service.getRequests(), []);
     });
 
+    test('with packDocs.inventoryRequests off a request stays beside docs.yml: no error line, still listed and asked for; on, the line as before', async () => {
+        let mirror = false;
+        const quiet = new EmulatedDocumentService({ root, engine: fakeEngine([]), watch: false, mirrorRequests: () => mirror });
+        try {
+            const board = (): Record<string, unknown> => read().docs.boards[0].docs![0];
+            const reason = 'Requested by the agent: J3 pinout';
+            await quiet.addDocument(BOARD, WALL, { title: 'Schematic' });
+            await quiet.requestDocument(BOARD, WALL, { by: 'agent', reason });
+            assert.strictEqual(board().error, undefined, 'off: docs.yml gets no error line');
+            assert.strictEqual((await quiet.getDocuments(BOARD))[0].requested?.reason, reason, 'the request is kept in docs.xtra.yml');
+            assert.deepStrictEqual((await quiet.getRequests()).map((doc) => doc.name), [WALL]);
+            mirror = true;
+            await quiet.addDocument(BOARD, WALL, { category: 'schematic' });
+            assert.strictEqual(board().error, undefined, 'the setting decides when a request is made, not at every write');
+            await quiet.requestDocument(BOARD, WALL, { by: 'agent', reason });
+            assert.strictEqual(board().error, reason, 'on: a request shows its line, as before');
+            mirror = false;
+            await quiet.addDocument(BOARD, WALL, { category: 'layout' });
+            assert.strictEqual(board().error, reason, 'off: a line shown before stays while its request is open');
+            await quiet.requestDocument(BOARD, WALL, { by: 'agent', reason });
+            assert.strictEqual(board().error, undefined, 'off: a request made again takes the line the service wrote off');
+            assert.deepStrictEqual((await quiet.getRequests()).map((doc) => doc.name), [WALL]);
+            // An error CMSIS Solution wrote itself is not the service's: it stays.
+            const changed = read();
+            changed.docs.boards[0].docs![0].error = 'Download failed';
+            fs.writeFileSync(inventory, dump(changed));
+            await quiet.addDocument(BOARD, WALL, { category: 'schematic' });
+            assert.strictEqual(board().error, 'Download failed');
+        } finally {
+            quiet.dispose();
+        }
+    });
+
+    test('two windows with different mirror settings: each decides only for the requests it makes', async () => {
+        const OTHER = 'https://www.vendor.com/protected/layout.pdf';
+        const shown = new EmulatedDocumentService({ root, engine: fakeEngine([]), watch: false, mirrorRequests: () => true });
+        const quiet = new EmulatedDocumentService({ root, engine: fakeEngine([]), watch: false, mirrorRequests: () => false });
+        try {
+            const error = (name: string): unknown => read().docs.boards[0].docs!.find((doc) => doc.name === name)?.error;
+            await shown.addDocument(BOARD, WALL, { title: 'Schematic' });
+            await shown.addDocument(BOARD, OTHER, { title: 'Layout' });
+            await shown.requestDocument(BOARD, WALL, { by: 'agent', reason: 'Requested by the agent: J3 pinout' });
+            await quiet.requestDocument(BOARD, OTHER, { by: 'agent', reason: 'Requested by the agent: layout' });
+            assert.deepStrictEqual([error(WALL), error(OTHER)], ['Requested by the agent: J3 pinout', undefined]);
+            await quiet.addDocument(BOARD, 'https://example.com/third.pdf', { title: 'Third' });
+            assert.strictEqual(error(WALL), 'Requested by the agent: J3 pinout', 'the quiet window keeps the other window\'s line');
+            await shown.addDocument(BOARD, 'https://example.com/fourth.pdf', { title: 'Fourth' });
+            assert.strictEqual(error(OTHER), undefined, 'the showing window does not publish the quiet window\'s request');
+            await quiet.requestDocument(BOARD, WALL, { by: 'agent', reason: 'Requested by the agent: J3 pinout' });
+            assert.strictEqual(error(WALL), undefined, 'a request made again with the mirror off takes the line off');
+            await shown.clearRequest(BOARD, OTHER);
+            assert.deepStrictEqual((await quiet.getRequests()).map((doc) => doc.name), [WALL]);
+        } finally {
+            shown.dispose();
+            quiet.dispose();
+        }
+    });
+
+    test('an error line the user typed with the request\'s own text is not taken for the service\'s: switching the mirror off keeps it', async () => {
+        let mirror = true;
+        const quiet = new EmulatedDocumentService({ root, engine: fakeEngine([]), watch: false, mirrorRequests: () => mirror });
+        try {
+            const board = (): Record<string, unknown> => read().docs.boards[0].docs![0];
+            const reason = 'Requested by the agent: J3 pinout';
+            await quiet.addDocument(BOARD, WALL, { title: 'Schematic' });
+            const typed = read();
+            typed.docs.boards[0].docs![0].error = reason;
+            fs.writeFileSync(inventory, dump(typed));
+            await quiet.requestDocument(BOARD, WALL, { by: 'agent', reason });
+            assert.strictEqual(board().error, reason);
+            mirror = false;
+            await quiet.addDocument(BOARD, WALL, { category: 'layout' });
+            assert.strictEqual(board().error, reason, 'the user\'s line stays');
+        } finally {
+            quiet.dispose();
+        }
+    });
+
     test('a lock another window holds is waited for: taken when it goes in time, else held after the wait', async function () {
         this.timeout(15_000);
         const lock = `${inventory}.lock`;
