@@ -281,6 +281,39 @@ suite('Source browsing: the compile database and its index', () => {
         assert.strictEqual(openDocumentIndex('/work/Main.c', ['/work/main.c'], new Map(), 'linux'), -1, 'where case counts, it counts');
     });
 
+    test('on macOS a document whose path differs only in case is the file\'s only when it is the same file', function () {
+        // Two files that a case-sensitive volume would name Foo.c and foo.c: their canonical paths, as the
+        // memory of the window has them, differ only in case. The temporary folder of this Mac is case-insensitive,
+        // so the two spellings are given through that memory, and the two files are distinct ones.
+        const one = path.join(folder, 'one.c');
+        const two = path.join(folder, 'two.c');
+        fs.writeFileSync(one, 'int one;\n');
+        fs.writeFileSync(two, 'int two;\n');
+        const known = new Map<string, string>([[one, path.join(folder, 'foo.c')], [two, path.join(folder, 'Foo.c')]]);
+        assert.strictEqual(openDocumentIndex(one, [two], known, 'darwin'), -1, 'another file is not taken for the one asked');
+        assert.strictEqual(openDocumentIndex(one, [two, one], new Map([...known]), 'darwin'), 1);
+        assert.strictEqual(openDocumentIndex('C:\\work\\Main.c', ['c:\\work\\main.c'], new Map(), 'win32'), 0, 'Windows as before');
+
+        // The same file asked under another case, where the volume ignores case: still its document.
+        const upper = path.join(folder, 'Main.c');
+        fs.writeFileSync(upper, '');
+        const lower = path.join(folder, 'main.c');
+        if (process.platform !== 'darwin' || !fs.existsSync(lower)) {
+            this.skip();
+        }
+        assert.strictEqual(openDocumentIndex(lower, [upper], new Map(), 'darwin'), 0);
+
+        // Two links to one folder, the file open through both: the first in the editor's order is taken, as before,
+        // also when the second spells the file's canonical path exactly.
+        const repo = path.join(folder, 'repo');
+        fs.mkdirSync(repo);
+        fs.writeFileSync(path.join(repo, 'Task.c'), '');
+        fs.symlinkSync(repo, path.join(folder, 'edit1'), 'dir');
+        fs.symlinkSync(repo, path.join(folder, 'edit2'), 'dir');
+        const aliases = [path.join(folder, 'edit1', 'task.c'), path.join(folder, 'edit2', 'Task.c')];
+        assert.strictEqual(openDocumentIndex(path.join(repo, 'Task.c'), aliases, new Map(), 'darwin'), 0, 'the editor\'s order decides');
+    });
+
     test('the first lines say what the index covers and where the paths start', () => {
         const coverage = { indexed: 12, total: 12, missing: [], stale: [] };
         assert.strictEqual(renderIndexState({ context: 'Blinky.Debug+MPS3', folder: path.join(SOLUTION, 'out'), coverage, server: 'Apple clangd version 21.0.0 (clang-2100)' }, ROOTS),

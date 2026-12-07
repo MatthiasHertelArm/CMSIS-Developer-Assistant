@@ -120,7 +120,9 @@ export function canonicalPath(file: string): string {
  * Which of the documents the editor has open is the one of `file`: the index
  * in `open` (their paths) of the document with that path, else of the first
  * whose canonical path is the file's, compared without regard to case where
- * the platform's file names have none. -1 when the editor has none.
+ * the platform's file names have none; on macOS, where a volume can be
+ * case-sensitive, a match in case only counts when it is the same file. -1
+ * when the editor has none.
  *
  * `known` keeps canonical paths between calls: one tool call asks for
  * hundreds of files, and each open document would be resolved every time.
@@ -142,5 +144,24 @@ export function openDocumentIndex(file: string, open: readonly string[], known: 
         return resolved;
     };
     const wanted = canonicalOf(file);
-    return open.findIndex((candidate) => samePath(canonicalOf(candidate), wanted, platform));
+    if (platform !== 'darwin') {
+        return open.findIndex((candidate) => samePath(canonicalOf(candidate), wanted, platform));
+    }
+    // macOS volumes can be case-sensitive: there Foo.c and foo.c are two files. A document whose path is the
+    // file's in another case only is taken when it is the same file; the editor's order decides as before.
+    return open.findIndex((candidate) => {
+        const canonical = canonicalOf(candidate);
+        return canonical === wanted || (samePath(canonical, wanted, platform) && mayBeSameFile(candidate, file));
+    });
+}
+
+/** False only when both paths name files and these are two different ones (device and inode). */
+function mayBeSameFile(a: string, b: string): boolean {
+    try {
+        const first = fs.statSync(a, { bigint: true });
+        const second = fs.statSync(b, { bigint: true });
+        return first.dev === second.dev && first.ino === second.ino;
+    } catch {
+        return true;
+    }
 }
