@@ -426,7 +426,10 @@ interface EntryMigration {
  * Bring one servers object up to date, in place. The pre-rename key moves to
  * ours (an entry already under ours wins). An entry on the SSE transport, on
  * another transport than `wanted`, or at another endpoint is replaced by a
- * copy of `wanted` that keeps only its `autoApprove` list. An entry that is
+ * copy of `wanted` that keeps only its `autoApprove` list; when the endpoint
+ * moved and nothing else happened (`movedOnly()`; no rename, no duplicate
+ * removed in the same pass), it also keeps a boolean `disabled` or `enabled`
+ * that `wanted` has a field for, so a server switched off stays off. An entry that is
  * current but lacks the `toolTimeoutMs` of `wanted` gets it, and keeps the
  * rest: without it, Kimi Code ends every call after 60 s. Other entries for
  * this server next to ours are removed (`dropDuplicates`). Recomputed from
@@ -462,6 +465,15 @@ export function migrateServers(servers: unknown, wanted: MCPServerConfig): Entry
         if (Array.isArray(present.autoApprove)) {
             fresh.autoApprove = present.autoApprove;
         }
+        // Moved only: the server the user switched off in the agent stays off.
+        if (!onSse && !otherTransport && !renamed && duplicates.length === 0 && movedOnly(table, present, wanted)) {
+            if (wanted.disabled !== undefined && typeof present.disabled === 'boolean') {
+                fresh.disabled = present.disabled;
+            }
+            if (wanted.enabled !== undefined && typeof present.enabled === 'boolean') {
+                fresh.enabled = present.enabled;
+            }
+        }
         table[SERVER_KEY] = fresh;
     }
     const noToolTimeout = !replace && wanted.toolTimeoutMs !== undefined && isJsonObject(present) && present.toolTimeoutMs === undefined;
@@ -474,6 +486,37 @@ export function migrateServers(servers: unknown, wanted: MCPServerConfig): Entry
         reported: onSse || otherTransport || renamed || noToolTimeout || deduplicated,
         duplicates,
     };
+}
+
+/**
+ * True when `present` differs from `wanted` in its endpoint only, so that its
+ * `disabled` or `enabled` may be kept: it names the transport of `wanted` in
+ * `type` (an entry without it may be SSE by an agent's default), carries no
+ * other `transportType` (Cline's older selector), is at a parseable URL that
+ * is not the retired `/sse` route, and no other entry of the table reaches
+ * this server at the same old port, so that one working entry stays.
+ */
+function movedOnly(table: Record<string, unknown>, present: MCPServerConfig, wanted: MCPServerConfig): boolean {
+    const own = present as Record<string, unknown>;
+    if (wanted.type !== undefined && present.type !== wanted.type) {
+        return false;
+    }
+    if (own.transportType !== undefined && own.transportType !== wanted.type) {
+        return false;
+    }
+    const url = entryUrl(own);
+    let route: string;
+    try {
+        route = new URL(url ?? '').pathname.replace(/\/+$/, '');
+    } catch {
+        return false;
+    }
+    if (route === '/sse') {
+        return false;
+    }
+    const oldPort = serverPortOf(url);
+    return oldPort === undefined || !Object.keys(table).some((key) => key !== SERVER_KEY
+        && isJsonObject(table[key]) && serverPortOf(entryUrl(table[key] as Record<string, unknown>)) === oldPort);
 }
 
 /** A JSON object, not an array or null. */

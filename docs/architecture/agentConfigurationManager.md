@@ -87,7 +87,12 @@ comments elsewhere stay.
 JSON files it moves an entry from the pre-2.1.0 key `cmsis-debugmcp` to
 `cmsis-developer-assistant` and replaces an entry that still uses SSE,
 another transport or another endpoint by the current shape, keeping its
-`autoApprove` list (`migrateServers()`). A Kimi Code entry that is current
+`autoApprove` list (`migrateServers()`). An entry replaced only because its
+endpoint moved, with the transport and route of the current shape, also keeps
+its `disabled` or `enabled` value, so a server the user switched off in the
+agent stays off; not when the same pass renames the pre-2.1.0 key or removes
+another entry for this server, or when another entry still reaches the old
+port. A Kimi Code entry that is current
 but has no `toolTimeoutMs` gets it and keeps everything else, so an entry
 written by hand stops failing at 60 s. Next to our entry, any other entry
 that reaches this server, a loopback URL on our port at `/mcp` or `/sse`
