@@ -417,7 +417,15 @@ export class PageStore {
             meta: path.join(place.dir, `${place.fileSlug}.meta.json`),
             index: path.join(place.dir, `${place.fileSlug}.idx.json`),
         };
-        return this.adoptLegacy(doc, legacy, placed) ? placed : legacy;
+        if (!this.adoptLegacy(doc, legacy, placed)) {
+            return legacy;
+        }
+        // An index the storage directory took because the place could not be written: while it is current and the
+        // place's is not, it is the one in use. Nothing at the place is removed or replaced for it.
+        if (legacy.meta !== placed.meta && fs.existsSync(legacy.meta) && !this.currentAt(doc, this.metaAt(placed), placed) && this.currentAt(doc, this.metaAt(legacy), legacy)) {
+            return legacy;
+        }
+        return placed;
     }
 
     /**
@@ -480,7 +488,11 @@ export class PageStore {
     }
 
     readMeta(doc: DocRef): StoreMeta | undefined {
-        const p = this.paths(doc);
+        return this.metaAt(this.paths(doc));
+    }
+
+    /** The store's metadata at `p`, when it is there and of a version the store reads. */
+    private metaAt(p: Paths): StoreMeta | undefined {
         try {
             const meta = JSON.parse(fs.readFileSync(p.meta, 'utf-8')) as StoreMeta;
             return meta.version === 1 || meta.version === 2 ? meta : undefined;
@@ -491,8 +503,12 @@ export class PageStore {
 
     /** Whether the cached extraction still matches the file on disk. */
     isCurrent(doc: DocRef, meta: StoreMeta | undefined = this.readMeta(doc)): boolean {
+        return this.currentAt(doc, meta, this.paths(doc));
+    }
+
+    /** Whether `meta`, with the pages and index at `p`, is an extraction of the file `doc` names as it is now. */
+    private currentAt(doc: DocRef, meta: StoreMeta | undefined, p: Paths): boolean {
         if (!meta || !doc.path) { return false; }
-        const p = this.paths(doc);
         if (!fs.existsSync(p.pages) || !fs.existsSync(p.index)) { return false; }
         try {
             const st = fs.statSync(doc.path);

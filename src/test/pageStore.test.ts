@@ -580,6 +580,106 @@ suite('pageStore', () => {
             assert.strictEqual(answer(await store.ensure(docFor(file), new FakeExtractor(['extracted again']))), 'alpha alpha=true bravo=false');
             assert.strictEqual(answer(store.load(docFor(file))), 'alpha alpha=true bravo=false');
         });
+
+        test('a changed file whose index in the root cannot be overwritten is extracted once, and every window reads the new text', async function () {
+            if (process.platform === 'win32' || process.getuid?.() === 0) {
+                this.skip();
+            }
+            const dir = fresh();
+            const docs = path.join(dir, 'cmsis', 'docs');
+            const window = (): PageStore => new PageStore(path.join(dir, 'store'), silentLog, docs);
+            const file = fixtureAt(path.join(dir, 'packs', 'Test_RM.pdf'));
+            const home = path.join(docs, 'Vendor', 'Device', 'Test_RM');
+            const earlier = window();
+            await earlier.ensure(bookOf(file), new FakeExtractor(['alpha']));
+            fs.chmodSync(path.join(home, 'Test_RM.pages.jsonl'), 0o444);
+            fs.appendFileSync(file, '\n% changed\n');
+
+            const fake = new FakeExtractor(['bravo']);
+            assert.strictEqual(answer(await window().ensure(bookOf(file), fake)), 'bravo alpha=false bravo=true');
+            assert.strictEqual(fake.calls, 1, 'the changed file is extracted once');
+            const again = new FakeExtractor(['extracted again']);
+            assert.strictEqual(answer(await window().ensure(bookOf(file), again)), 'bravo alpha=false bravo=true');
+            assert.strictEqual(answer(await earlier.ensure(bookOf(file), again)), 'bravo alpha=false bravo=true', 'also in the window that held the earlier text');
+            assert.strictEqual(again.calls, 0, 'and not extracted again');
+            assert.strictEqual(earlier.paths(bookOf(file)).dir, path.join(dir, 'store', 'v', 'p', '1.0.0'), 'from the storage directory');
+            assert.strictEqual(fs.statSync(path.join(home, 'Test_RM.pages.jsonl')).mode & 0o777, 0o444, 'the place stays as it was');
+
+            // Metadata of that name the store did not write stays where it is.
+            const other = path.join(docs, 'Vendor', 'Device', 'Other_RM');
+            fs.mkdirSync(other, { recursive: true });
+            fs.writeFileSync(path.join(other, 'Other_RM.meta.json'), '{"offset":1}');
+            fs.writeFileSync(path.join(other, 'Other_RM.pages.jsonl'), 'kept');
+            fs.chmodSync(path.join(other, 'Other_RM.pages.jsonl'), 0o444);
+            await window().ensure(bookOf(fixtureAt(path.join(dir, 'packs', 'Other_RM.pdf'))), new FakeExtractor(['other']));
+            assert.strictEqual(fs.readFileSync(path.join(other, 'Other_RM.meta.json'), 'utf8'), '{"offset":1}');
+        });
+
+        test('the index the storage directory took is used without removing or replacing anything at the place', async function () {
+            if (process.platform === 'win32' || process.getuid?.() === 0) {
+                this.skip();
+            }
+            const dir = fresh();
+            const docs = path.join(dir, 'cmsis', 'docs');
+            const window = (): PageStore => new PageStore(path.join(dir, 'store'), silentLog, docs);
+            /** Extractions and first page of three searches, each in a fresh window. */
+            const three = async (doc: () => DocRef, text: string): Promise<string[]> => {
+                const out: string[] = [];
+                for (let i = 0; i < 3; i++) {
+                    const fake = new FakeExtractor([text]);
+                    const got = await window().ensure(doc(), fake);
+                    out.push(`${fake.calls}:${got.pages()[0].text}`);
+                }
+                return out;
+            };
+            const copyIn = (name: string): DocRef => {
+                const file = fixtureAt(path.join(docs, 'Vendor', 'Device', name, `${name}.pdf`));
+                return { id: `user/Device/${name}`, title: name, scope: 'user', source: 'user', path: file, cached: false, indexed: false,
+                    service: { parent: { device: 'Vendor::Device' }, name: `${name}.pdf`, scope: 'user', copy: file, view: 'v' } };
+            };
+
+            // A metadata file of the user's that has the fields the store writes, beside a read-only pages file.
+            const manual = copyIn('Manual');
+            const theirs = path.join(path.dirname(manual.path!), 'Manual.meta.json');
+            const notes = '{"version":1,"docId":"manual","file":"Manual.pdf","notes":"reviewed"}';
+            fs.writeFileSync(theirs, notes);
+            fs.writeFileSync(path.join(path.dirname(manual.path!), 'Manual.pages.jsonl'), 'theirs');
+            fs.chmodSync(path.join(path.dirname(manual.path!), 'Manual.pages.jsonl'), 0o444);
+            assert.deepStrictEqual(await three(() => ({ ...manual }), 'manual'), ['1:manual', '0:manual', '0:manual']);
+            assert.strictEqual(fs.readFileSync(theirs, 'utf8'), notes, 'the user\'s file stays');
+
+            // A pages file kept from other users, and the PDF changed.
+            const secret = copyIn('Secret');
+            await window().ensure({ ...secret }, new FakeExtractor(['secret one']));
+            const pages = path.join(path.dirname(secret.path!), 'Secret.pages.jsonl');
+            fs.chmodSync(pages, 0o400);
+            fs.appendFileSync(secret.path!, '\n% changed\n');
+            assert.deepStrictEqual(await three(() => ({ ...secret }), 'secret two'), ['1:secret two', '0:secret two', '0:secret two']);
+            assert.strictEqual(fs.statSync(pages).mode & 0o777, 0o400, 'the protected file stays as it was');
+
+            // Truncated metadata at the place.
+            const cut = copyIn('Cut');
+            await window().ensure({ ...cut }, new FakeExtractor(['cut one']));
+            fs.chmodSync(path.join(path.dirname(cut.path!), 'Cut.pages.jsonl'), 0o444);
+            fs.writeFileSync(path.join(path.dirname(cut.path!), 'Cut.meta.json'), '{"version":2,');
+            fs.appendFileSync(cut.path!, '\n% changed\n');
+            assert.deepStrictEqual(await three(() => ({ ...cut }), 'cut two'), ['1:cut two', '0:cut two', '0:cut two']);
+
+            // The place's metadata names a book that is gone; two books of one name and one pack version, same size and time.
+            const old = fixtureAt(path.join(dir, 'old', 'Guide.pdf'));
+            await window().ensure(bookOf(old), new FakeExtractor(['old']));
+            fs.chmodSync(path.join(docs, 'Vendor', 'Device', 'Guide', 'Guide.pages.jsonl'), 0o444);
+            fs.rmSync(path.dirname(old), { recursive: true });
+            const a = fixtureAt(path.join(dir, 'pack', 'A', 'Guide.pdf'));
+            const b = fixtureAt(path.join(dir, 'pack', 'B', 'Guide.pdf'));
+            const { atime, mtime } = fs.statSync(a);
+            fs.utimesSync(b, atime, mtime);
+            const read: string[] = [];
+            for (const [file, text] of [[a, 'alpha'], [b, 'bravo'], [a, 'alpha'], [b, 'bravo']]) {
+                read.push((await window().ensure(bookOf(file), new FakeExtractor([text]))).pages()[0].text);
+            }
+            assert.deepStrictEqual(read, ['alpha', 'bravo', 'alpha', 'bravo'], 'each book its own text');
+        });
     });
 
     test('an index root that cannot be written leaves the index in the storage directory, where it stays in use', async () => {
