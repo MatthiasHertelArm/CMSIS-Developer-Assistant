@@ -2189,15 +2189,39 @@ suite('DebuggingHandler', () => {
         });
 
         test('diagnose_fault with timeoutMs keeps the fault registers when the call stack never comes', async () => {
+            // No wall time is involved: the host records the timers the handler arms, and when the call stack
+            // stalls, time passes to the first limit that is still armed. That must be the limit of the read,
+            // not the fence of the call.
+            const timers: Array<{ ms: number; fire: () => void; armed: boolean }> = [];
+            const host: Partial<HandlerHost> = {
+                now: () => 0,
+                startTimer: (ms, fire) => {
+                    const timer = { ms, fire, armed: true };
+                    timers.push(timer);
+                    return () => {
+                        timer.armed = false;
+                    };
+                },
+            };
             const x = new ScriptedExecutor();
             x.registers = { sp: '0x20001000', lr: '-7', pc: '0x08000100', msp: '0x20001000', psp: '0x0' };
             x.getCallStack = (threadId, levels, ms) => {
                 x.note('getCallStack', threadId, levels, ms);
+                setImmediate(() => {
+                    const due = timers.filter((timer) => timer.armed).sort((a, b) => a.ms - b.ms)[0];
+                    if (due) {
+                        due.armed = false;
+                        due.fire();
+                    }
+                });
                 return new Promise<never>(() => undefined);
             };
-            const reply = await textAnswer(handlerFor(x).handleDiagnoseFault({ timeoutMs: 2000 }));
+            const reply = await textAnswer(handlerFor(x, host).handleDiagnoseFault({ timeoutMs: 2000 }));
             assert.ok(reply.startsWith('=== Fault diagnosis ==='), reply);
             assert.ok(reply.includes('Skipped (timeout or read failure): call stack —'), reply);
+            // The fence is armed first, with the whole limit; the call stack gets it less the margin of a tenth.
+            assert.strictEqual(timers[0].ms, 2000);
+            assert.deepStrictEqual(x.argsOf('getCallStack'), [[undefined, 3, 1800]]);
         });
 
         test('a wedged probe is the answer of diagnose_fault, not a partial diagnosis (#3)', async () => {
