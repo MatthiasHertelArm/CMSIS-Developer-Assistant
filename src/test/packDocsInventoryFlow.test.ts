@@ -206,4 +206,30 @@ suite('CMSIS Solution document inventory through the documentation tools (2.9.2)
         assert.strictEqual(fs.readFileSync(inventoryFile, 'utf-8'), original);
         assert.deepStrictEqual(fs.readdirSync(path.dirname(inventoryFile)).filter((name) => name.endsWith('.tmp')), [], 'no temporary file left');
     });
+
+    test('a request keeps the inventory\'s narrower file mode, never makes it wider than a plain write, and gets past a stale temporary file', function () {
+        if (process.platform === 'win32' || process.getuid?.() === 0) {
+            this.skip();
+        }
+        const parent = { tag: 'device' as const, key: DEVICE };
+        const probe = path.join(path.dirname(inventoryFile), 'plain-write');
+        fs.writeFileSync(probe, 'x');
+        const plain = fs.statSync(probe).mode & 0o777;
+        fs.rmSync(probe);
+        for (const [mode, kept] of [[0o600, 0o600], [0o444, 0o444], [0o666, plain]]) {
+            fs.rmSync(inventoryFile);
+            fs.writeFileSync(inventoryFile, original);
+            fs.chmodSync(inventoryFile, mode);
+            assert.ok(setInventoryError(inventoryFile, parent, RM, 'mine').written, mode.toString(8));
+            assert.strictEqual((fs.statSync(inventoryFile).mode & 0o777).toString(8), kept.toString(8), `mode ${mode.toString(8)}`);
+            assert.ok(setInventoryError(inventoryFile, parent, RM, undefined, 'mine').written, mode.toString(8));
+            assert.strictEqual(fs.readFileSync(inventoryFile, 'utf-8'), original);
+            assert.strictEqual((fs.statSync(inventoryFile).mode & 0o777).toString(8), kept.toString(8), `mode ${mode.toString(8)} after the clearing`);
+        }
+        const stale = path.join(path.dirname(inventoryFile), `.docs.yml.cda-${process.pid}.tmp`);
+        fs.writeFileSync(stale, 'left by a crashed process');
+        assert.ok(setInventoryError(inventoryFile, parent, RM, 'mine').written, 'a stale temporary file of the same name is replaced');
+        assert.ok(fs.readFileSync(inventoryFile, 'utf-8').includes('error: "mine"'));
+        assert.deepStrictEqual(fs.readdirSync(path.dirname(inventoryFile)).filter((name) => name.endsWith('.tmp')), [], 'no temporary file left');
+    });
 });

@@ -260,7 +260,17 @@ export function setInventoryError(file: string, parent: InventoryParent, name: s
         if (fs.readFileSync(file, 'utf-8') !== text) {
             return { written: false, reason: 'the inventory changed meanwhile' };
         }
-        fs.writeFileSync(temporary, edit.text, 'utf-8');
+        if (process.platform === 'win32') {
+            fs.writeFileSync(temporary, edit.text, 'utf-8');
+        } else {
+            // The new file keeps the old one's permission bits, never more than a plain write gives (the umask
+            // still applies): a docs.yml the user narrowed to 0600 stays 0600. A file of another owner gets a plain write's.
+            const stat = fs.statSync(file);
+            const mode = stat.uid === process.getuid?.() ? stat.mode & 0o666 : 0o666;
+            // A temporary file of this name left by a crashed process with the same pid.
+            fs.rmSync(temporary, { force: true });
+            fs.writeFileSync(temporary, edit.text, { encoding: 'utf-8', flag: 'wx', mode });
+        }
         fs.renameSync(temporary, file);
         return { written: true };
     } catch (caught) {
