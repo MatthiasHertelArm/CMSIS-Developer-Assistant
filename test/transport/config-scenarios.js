@@ -796,6 +796,8 @@ const AGENT_FILES = {
     'cursor': 'home/.cursor/mcp.json',
     'codex': 'home/.codex/config.toml',
     'kimi-code': 'home/.kimi-code/mcp.json',
+    'kilo': 'home/.config/kilo/kilo.jsonc',
+    'gemini-cli': 'home/.gemini/settings.json',
     'claude-code': 'home/.claude.json',
     'claude-desktop': 'home/Library/Application Support/Claude/claude_desktop_config.json',
 };
@@ -1606,6 +1608,14 @@ function agentScenarios() {
                 'claude-desktop': json({ mcpServers: { [KEY]: { command: 'npx', args: ['-y', 'mcp-remote', 'http://localhost:9999/mcp'] } } }),
                 'antigravity': '{\n  // JSONC\n  "mcpServers": {"cmsis-debugmcp": {"url": "http://localhost:3001/sse"}}\n}\n',
                 'codex': 'model = "o3"\n\n[mcp_servers.cmsis-debugmcp]\nurl = "http://localhost:3001/sse"\nstartup_timeout_sec = 30\n\n[mcp_servers.cmsis-debugmcp.env]\nX = "1"\n\n[mcp_servers.other]\nurl = "http://other/mcp"\n',
+            }),
+            run: migrate(),
+        },
+        {
+            id: 'agents/migrate-jsonc-readers', about: 'the commented files of Kilo Code and Gemini CLI, the agents that read comments, are migrated and keep their comments',
+            seed: agentSeeds({
+                'kilo': '{\n  // mine\n  "mcp": {\n    "cmsis-developer-assistant": { "type": "remote", "url": "http://localhost:9999/mcp", "enabled": true, "oauth": false, "timeout": 630000 },\n  },\n}\n',
+                'gemini-cli': '{\n  // mine\n  "mcpServers": {\n    "cmsis-developer-assistant": { "httpUrl": "http://localhost:9999/mcp", "timeout": 630000 },\n  },\n}\n',
             }),
             run: migrate(),
         },

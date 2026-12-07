@@ -28,18 +28,21 @@ function isObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * The object in `text`: strict JSON, or JSON with comments and trailing
- * commas (`kilo.jsonc`, a commented Gemini CLI `settings.json`), which
- * `commented` marks. Undefined for anything else.
+ * The object in `text`: strict JSON, or, when `allowComments` (the default),
+ * JSON with comments and trailing commas (`kilo.jsonc`, a commented Gemini
+ * CLI `settings.json`), which `commented` marks. Without `allowComments`, a
+ * text whose only departure from JSON is trailing commas is taken as strict
+ * (not `commented`), so it is written back whole as strict JSON; one with a
+ * comment is undefined. Undefined for anything else.
  */
-export function parseJsonObject(text: string): { config: Record<string, unknown>; commented: boolean } | undefined {
+export function parseJsonObject(text: string, allowComments = true): { config: Record<string, unknown>; commented: boolean } | undefined {
     try {
         const strict: unknown = JSON.parse(text);
         return isObject(strict) ? { config: strict, commented: false } : undefined;
     } catch {
         const errors: ParseError[] = [];
-        const loose: unknown = parse(text, errors, { allowTrailingComma: true, disallowComments: false });
-        return errors.length === 0 && isObject(loose) ? { config: loose, commented: true } : undefined;
+        const loose: unknown = parse(text, errors, { allowTrailingComma: true, disallowComments: !allowComments });
+        return errors.length === 0 && isObject(loose) ? { config: loose, commented: allowComments } : undefined;
     }
 }
 
@@ -181,17 +184,19 @@ function editCommented(before: string, old: Record<string, unknown>, config: Rec
  * keys are preserved because the parsed object is written back whole; a file
  * with comments is edited at the keys that changed (`editCommented()`), so
  * its comments stay, and is written only when the edited text parses to the
- * intended object. An unparseable file is never overwritten.
+ * intended object. An unparseable file is never overwritten; with
+ * `allowComments` false, a file with comments counts as unparseable (for an
+ * agent that reads its file as strict JSON).
  */
 export async function rewriteJsonFile(
     file: string,
     mutate: (config: Record<string, unknown>) => boolean | Promise<boolean>,
-    options: { attempts?: number } = {},
+    options: { attempts?: number; allowComments?: boolean } = {},
 ): Promise<JsonRewriteOutcome> {
     const attempts = options.attempts ?? 3;
     for (let attempt = 0; attempt < attempts; attempt++) {
         const before = await fs.promises.readFile(file, 'utf8');
-        const parsed = parseJsonObject(before);
+        const parsed = parseJsonObject(before, options.allowComments ?? true);
         if (!parsed) { return 'unparseable'; }
         const { config, commented } = parsed;
         const old = commented ? structuredClone(config) : config;

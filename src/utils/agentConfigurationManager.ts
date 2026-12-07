@@ -96,8 +96,13 @@ export const LEGACY_SERVER_KEY = 'cmsis-debugmcp';
 /** Fields every supported agent has. `name` is the same as `id`. */
 export interface BaseAgentInfo { id: string; name: string; displayName: string; configPath: string; configFormat: 'json' | 'toml' }
 
-/** An agent whose servers are an object under `mcpServerFieldName` of a JSON file (Kilo Code's may hold comments). */
-export interface JsonAgentInfo extends BaseAgentInfo { configFormat: 'json'; mcpServerFieldName: string }
+/**
+ * An agent whose servers are an object under `mcpServerFieldName` of a JSON
+ * file. `readsComments`: the agent reads the file as JSON with comments
+ * (Kilo Code, Gemini CLI); every other agent's file is read and written only
+ * when it is strict JSON.
+ */
+export interface JsonAgentInfo extends BaseAgentInfo { configFormat: 'json'; mcpServerFieldName: string; readsComments?: boolean }
 
 /** Codex: one `[mcp_servers.<key>]` table per server in a TOML file. */
 export interface TomlAgentInfo extends BaseAgentInfo { configFormat: 'toml' }
@@ -220,8 +225,8 @@ function supportedAgents(): AgentInfo[] {
     const homeRoot = os.homedir();
     const appData = applicationDataDir(homeRoot);
     const vsCodeStorage = below(appData, 'Code/User/globalStorage');
-    const viaJson = (id: string, displayName: string, configPath: string, mcpServerFieldName = 'mcpServers'): JsonAgentInfo =>
-        ({ id, name: id, displayName, configPath, configFormat: 'json', mcpServerFieldName });
+    const viaJson = (id: string, displayName: string, configPath: string, mcpServerFieldName = 'mcpServers', readsComments = false): JsonAgentInfo =>
+        ({ id, name: id, displayName, configPath, configFormat: 'json', mcpServerFieldName, readsComments });
     const codex: TomlAgentInfo = {
         id: 'codex', name: 'codex', displayName: 'Codex', configFormat: 'toml',
         configPath: path.join(process.env.CODEX_HOME || below(homeRoot, '.codex'), 'config.toml'),
@@ -230,13 +235,13 @@ function supportedAgents(): AgentInfo[] {
         viaJson('roo', 'Roo Code', below(vsCodeStorage, 'rooveterinaryinc.roo-cline/settings/mcp_settings.json')),
         viaJson('antigravity', 'Antigravity', below(homeRoot, '.gemini/antigravity/mcp_config.json')),
         // `$GEMINI_CLI_HOME` stands for the home directory (https://geminicli.com/docs/reference/configuration).
-        viaJson('gemini-cli', 'Gemini CLI', below(process.env.GEMINI_CLI_HOME || homeRoot, '.gemini/settings.json')),
+        viaJson('gemini-cli', 'Gemini CLI', below(process.env.GEMINI_CLI_HOME || homeRoot, '.gemini/settings.json'), 'mcpServers', true),
         viaJson('cline', 'Cline', below(vsCodeStorage, 'saoudrizwan.claude-dev/settings/cline_mcp_settings.json')),
         viaJson('copilot-cli', 'GitHub Copilot CLI', path.join(process.env.COPILOT_HOME || below(homeRoot, '.copilot'), 'mcp-config.json')),
         viaJson('cursor', 'Cursor', below(homeRoot, '.cursor/mcp.json')),
         codex,
         viaJson('kimi-code', 'Kimi Code', path.join(process.env.KIMI_CODE_HOME || below(homeRoot, '.kimi-code'), 'mcp.json')),
-        viaJson('kilo', 'Kilo Code', kiloConfigPath(homeRoot), 'mcp'),
+        viaJson('kilo', 'Kilo Code', kiloConfigPath(homeRoot), 'mcp', true),
         viaJson('claude-code', 'Claude Code', path.join(homeRoot, '.claude.json')),
         viaJson('claude-desktop', 'Claude Desktop', below(appData, 'Claude/claude_desktop_config.json')),
     ];
@@ -395,13 +400,14 @@ function codexUrlIsSse(toml: string): boolean {
 /**
  * Whether an agent's configuration text registers this server under the
  * current key; the legacy key alone does not count. JSON is parsed
- * strictly, so comments or an empty file read as "no". Never throws.
+ * strictly, unless the agent reads comments (`readsComments`), so comments
+ * in another agent's file or an empty file read as "no". Never throws.
  */
 export function agentConfigHasServer(agent: AgentInfo, content: string): boolean {
     if (agent.configFormat !== 'json') {
         return content.split(LINE_BREAK).some((line) => SERVER_TABLE.test(line));
     }
-    const tree = parseJsonObject(content)?.config;
+    const tree = parseJsonObject(content, agent.readsComments === true)?.config;
     if (!tree) {
         return false;
     }
@@ -664,7 +670,7 @@ async function moveCursorEntry(cursor: JsonAgentInfo, oldPath: string, entry: MC
         const added = await rewriteJsonFile(cursor.configPath, (config) => {
             const present = config[field];
             return isJsonObject(present) && present[SERVER_KEY] ? false : placeEntry(config, field, entry);
-        });
+        }, { allowComments: cursor.readsComments === true });
         if (added === 'unparseable') {
             logger.warn(`Left the Cursor entry in ${oldPath}: ${cursor.configPath} is not a JSON object`);
             return false;
@@ -696,7 +702,7 @@ async function migrateJsonAgent(agent: JsonAgentInfo, wanted: MCPServerConfig): 
     const outcome = await rewriteJsonFile(agent.configPath, (tree) => {
         step = migrateServers(tree[agent.mcpServerFieldName], wanted);
         return step.changed;
-    });
+    }, { allowComments: agent.readsComments === true });
     const written = outcome === 'written';
     return { reported: written && step.reported, duplicates: written ? step.duplicates : [] };
 }
@@ -980,7 +986,7 @@ export class AgentConfigurationManager {
                     placeEntry(tree, field, entry);
                     duplicates = dropDuplicates(tree[field] as Record<string, unknown>, entry);
                     return true;
-                }) === 'unparseable') {
+                }, { allowComments: agent.readsComments === true }) === 'unparseable') {
                     logger.warn(`Left ${file} alone: it is not a JSON object`);
                     void notifyError(
                         `Cannot configure ${agent.displayName}: ${file} exists but is not valid JSON. Please fix or remove the file and try again.`);

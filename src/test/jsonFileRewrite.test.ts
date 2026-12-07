@@ -175,6 +175,29 @@ suite('jsonFileRewrite', () => {
         assert.strictEqual(fs.readFileSync(file, 'utf8'), JSON.stringify({ mcp: { a: { url: 'x' }, b: { url: 'y' } }, z: 1 }, null, 2));
     });
 
+    test('without comments allowed, a commented file is not touched and a strict one is written as before (m08-7)', async () => {
+        const commented = '// note\n{ "mcpServers": {} }\n';
+        fs.writeFileSync(file, commented);
+        const mutate = (config: Record<string, unknown>): boolean => {
+            (config.mcpServers as Record<string, unknown>).mine = { url: 'y' };
+            return true;
+        };
+        assert.strictEqual(parseJsonObject(commented, false), undefined);
+        assert.strictEqual(await rewriteJsonFile(file, mutate, { allowComments: false }), 'unparseable');
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), commented);
+        fs.writeFileSync(file, '{ "mcpServers": {} }');
+        assert.strictEqual(await rewriteJsonFile(file, mutate, { allowComments: false }), 'written');
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), JSON.stringify({ mcpServers: { mine: { url: 'y' } } }, null, 2));
+        fs.writeFileSync(file, commented);
+        assert.strictEqual(await rewriteJsonFile(file, mutate), 'written', 'allowed when not said otherwise, as before');
+        // Trailing commas only: written back whole as strict JSON, which a strict reader takes.
+        fs.writeFileSync(file, '{"mcpServers":{"other":{"command":"node"},}}');
+        assert.strictEqual(await rewriteJsonFile(file, mutate, { allowComments: false }), 'written');
+        assert.strictEqual(fs.readFileSync(file, 'utf8'), JSON.stringify({ mcpServers: { other: { command: 'node' }, mine: { url: 'y' } } }, null, 2));
+        assert.strictEqual(parseJsonObject('{"a":1,}', false)?.commented, false);
+        assert.strictEqual(parseJsonObject('{"a":1 /* c */}', false), undefined);
+    });
+
     test('a file that is neither JSON nor JSON with comments is not touched', async () => {
         fs.writeFileSync(file, '{ "a": ');
         assert.strictEqual(await rewriteJsonFile(file, () => true), 'unparseable');

@@ -18,7 +18,8 @@
 // serverPort): the endpoint is compared whichever documented field holds it.
 
 import * as assert from 'assert';
-import { LEGACY_SERVER_KEY, MCPServerConfig, migrateServers, SERVER_KEY } from '../utils/agentConfigurationManager';
+import { agentConfigHasServer, LEGACY_SERVER_KEY, MCPServerConfig, migrateServers, SERVER_KEY } from '../utils/agentConfigurationManager';
+import type { JsonAgentInfo } from '../utils/agentConfigurationManager';
 
 const OLD = 'http://localhost:3001/mcp';
 const NEW = 'http://localhost:4555/mcp';
@@ -184,5 +185,16 @@ suite('agent configuration: a server switched off in the agent stays off when on
             assert.strictEqual(migrateServers(servers, wanted).changed, false, JSON.stringify(present));
             assert.deepStrictEqual(servers[SERVER_KEY], present);
         }
+    });
+});
+
+suite('agent configuration: comments only where the agent reads them (m08-7)', () => {
+    const strictAgent: JsonAgentInfo = { id: 'cline', name: 'cline', displayName: 'Cline', configPath: '/nonexistent/c.json', configFormat: 'json', mcpServerFieldName: 'mcpServers' };
+    const commentAgent: JsonAgentInfo = { ...strictAgent, id: 'kilo', name: 'kilo', mcpServerFieldName: 'mcp', readsComments: true };
+
+    test('a commented file registers the server only for an agent that reads comments', () => {
+        assert.strictEqual(agentConfigHasServer(strictAgent, `{ "mcpServers": { "${SERVER_KEY}": {} }, // c\n}`), false);
+        assert.strictEqual(agentConfigHasServer(commentAgent, `{ "mcp": { "${SERVER_KEY}": {} }, // c\n}`), true);
+        assert.strictEqual(agentConfigHasServer(strictAgent, `{ "mcpServers": { "${SERVER_KEY}": {} } }`), true);
     });
 });
