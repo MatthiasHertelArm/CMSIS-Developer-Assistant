@@ -25,6 +25,7 @@ import { DebugState, formatBreakpointModifiers, StackFrame } from '../debugState
 import type { AdoptedBreakpoint, BreakpointBinding, DebugPortProbe, GdbLogpoint, GdbReply, IDebuggingExecutor, StartFocus } from '../debuggingExecutor';
 import { DebuggingHandler, probeSchedule } from '../debuggingHandler';
 import { PickerCancelled, type IDebugConfigurationManager } from '../utils/debugConfigurationManager';
+import { logger } from '../utils/logger';
 import { REDACTION_NOTICE } from '../utils/secretRedaction';
 import { FRAME_FOCUS_WAIT_MS, type StopWaitResult } from '../utils/sessionStateTracker';
 import { HardwareTimeoutError } from '../utils/timeout';
@@ -3161,6 +3162,75 @@ suite('DebuggingHandler', () => {
                 assert.match(textOf(await open(handler, path.join(viaSix, 'board', 'B1', 'Demo.csolution.yml'))), NAMED);
                 assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(six.repo, 'config', 'vscode', 'cmsis.json'), 'utf8')),
                     { activeSolution: '../board/B1/Demo.csolution.yml' });
+            });
+
+            test('a link into a project folder whose name starts with two dots is written; a link that does not resolve is logged as such', async function () {
+                if (process.platform === 'win32' || process.getuid?.() === 0) {
+                    this.skip(); // links need privileges on Windows
+                }
+                const x = new ScriptedExecutor();
+                x.session = false;
+                const elsewhere = path.join(scratch, 'Elsewhere');
+                fs.mkdirSync(elsewhere);
+                const handler = handlerFor(x, { workspaceFolders: () => [asFolder(elsewhere)], openFolder: async () => undefined });
+                const repoWith = (name: string, link: (repo: string) => void): { repo: string; solution: string } => {
+                    const repo = path.join(scratch, name);
+                    const board = path.join(repo, 'board', 'B1');
+                    fs.mkdirSync(board, { recursive: true });
+                    fs.writeFileSync(path.join(repo, '.git'), 'gitdir: elsewhere\n');
+                    const solution = path.join(board, 'Demo.csolution.yml');
+                    fs.writeFileSync(solution, 'solution:\n');
+                    link(repo);
+                    return { repo, solution };
+                };
+                const NAMED = /is the project root that holds it; \.vscode\/cmsis\.json there names it as the active solution\./;
+                const NOT_NAMED = /is the project root that holds it; the solution could not be named in its \.vscode\/cmsis\.json, so once the window is there, /;
+                const selection = { activeSolution: '../board/B1/Demo.csolution.yml' };
+
+                // A .vscode linked to <root>/..settings, a folder inside the project.
+                const one = repoWith('DotDotFolder', (repo) => {
+                    fs.mkdirSync(path.join(repo, '..settings'));
+                    fs.symlinkSync(path.join(repo, '..settings'), path.join(repo, '.vscode'));
+                });
+                assert.match(textOf(await open(handler, one.solution)), NAMED);
+                assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(one.repo, '..settings', 'cmsis.json'), 'utf8')), selection);
+
+                // A cmsis.json linked to <root>/..cfg/cmsis.json.
+                const two = repoWith('DotDotFile', (repo) => {
+                    fs.mkdirSync(path.join(repo, '..cfg'));
+                    fs.writeFileSync(path.join(repo, '..cfg', 'cmsis.json'), '{}\n');
+                    fs.mkdirSync(path.join(repo, '.vscode'));
+                    fs.symlinkSync(path.join(repo, '..cfg', 'cmsis.json'), path.join(repo, '.vscode', 'cmsis.json'));
+                });
+                assert.match(textOf(await open(handler, two.solution)), NAMED);
+                assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(two.repo, '..cfg', 'cmsis.json'), 'utf8')), selection);
+
+                // A .vscode linked to a sibling of the project is still refused.
+                const sibling = path.join(scratch, 'SiblingSettings');
+                fs.mkdirSync(sibling);
+                const three = repoWith('ToSibling', (repo) => fs.symlinkSync(path.join(repo, '..', 'SiblingSettings'), path.join(repo, '.vscode')));
+                assert.match(textOf(await open(handler, three.solution)), NOT_NAMED);
+                assert.ok(!fs.existsSync(path.join(sibling, 'cmsis.json')));
+
+                // A cmsis.json that is a dangling link inside the project: refused, and the log says it does not resolve.
+                const warned: string[] = [];
+                const warn = logger.warn;
+                logger.warn = (message: string, error?: unknown): void => {
+                    warned.push(`${message} | ${String(error)}`);
+                };
+                try {
+                    const four = repoWith('DanglingInside', (repo) => {
+                        fs.mkdirSync(path.join(repo, '.vscode'));
+                        fs.symlinkSync(path.join(repo, 'config', 'missing.json'), path.join(repo, '.vscode', 'cmsis.json'));
+                    });
+                    assert.match(textOf(await open(handler, four.solution)), NOT_NAMED);
+                    const line = warned.find((entry) => entry.startsWith('open_solution: could not name'));
+                    assert.ok(line !== undefined, warned.join('\n'));
+                    assert.ok(!line.includes('leads out'), line);
+                    assert.match(line, /cmsis\.json is a link that cannot be resolved: .*ENOENT/);
+                } finally {
+                    logger.warn = warn;
+                }
             });
 
             test('a csolution without a project root above it opens its own folder, and no cmsis.json is written', async () => {

@@ -1814,8 +1814,20 @@ function rememberActiveSolution(place: SolutionPlace): boolean {
             const root = realPathOf(place.folder) ?? place.folder;
             for (const entry of [path.dirname(selectionFile), selectionFile]) {
                 if (fs.lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink()) {
-                    const real = realPathOf(entry);
-                    if (real === undefined || !liesInside(real, root)) {
+                    let real: string;
+                    try {
+                        real = fs.realpathSync.native(entry);
+                    } catch (caught) {
+                        logger.warn(`open_solution: could not name ${place.named} as the active solution in ${selectionFile}`,
+                            `${entry} is a link that cannot be resolved: ${failureText(caught)}`);
+                        return false;
+                    }
+                    // Inside: as liesInside() compares, or by the real names exactly, where only a name `..` leads up
+                    // (a folder such as `..settings` lies inside).
+                    const relative = path.relative(root, real);
+                    const inside = liesInside(real, root)
+                        || (!path.isAbsolute(relative) && relative !== '..' && !relative.startsWith(`..${path.sep}`));
+                    if (!inside) {
                         logger.warn(`open_solution: could not name ${place.named} as the active solution in ${selectionFile}`,
                             `${entry} is a link that leads out of ${place.folder}`);
                         return false;
