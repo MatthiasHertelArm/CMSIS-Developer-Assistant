@@ -271,8 +271,10 @@ suite('CMSIS Solution document inventory through the documentation tools (2.9.2)
                 const { docsFile } = await filing(devices, [], api, { fresh });
                 const held = holders(docsFile, 'devices', NEW);
                 assert.strictEqual(held.length, 1, `${label}, listed first: ${!fresh}: ${JSON.stringify(held)}`);
-                // Without a listing first, its copy goes where the API's key sends it, as before.
-                assert.ok(!fresh || held[0].path?.includes(`${path.sep}${path.join('docs', 'STM32F756ZGTx', 'app-note')}${path.sep}`), `${label}: ${held[0].path}`);
+                // Without a listing first, its copy goes where the API's key sends it, as before; a row under the vendored item
+                // itself (another window's fetch that runs) gets its copy in that item's folder.
+                const folder = label.includes('the vendored item') ? path.join('docs', 'STMicroelectronics', 'STM32F756ZGTx', 'app-note') : path.join('docs', 'STM32F756ZGTx', 'app-note');
+                assert.ok(!fresh || held[0].path?.includes(`${path.sep}${folder}${path.sep}`), `${label}: ${held[0].path}`);
             }
         }
         // A copy folder under the vendored item whose name differs only in case keeps the API's key, so no copy is replaced.
@@ -282,6 +284,62 @@ suite('CMSIS Solution document inventory through the documentation tools (2.9.2)
             assert.deepStrictEqual(holders(docsFile, 'devices', NEW).map((h) => h.key), ['STM32F756ZGTx'], `listed first: ${!fresh}`);
             const old = path.join(path.dirname(docsFile), 'docs', 'STMicroelectronics', 'STM32F756ZGTx', 'App-Note', 'App-Note.pdf');
             assert.ok(fs.readFileSync(old, 'utf-8').startsWith('old copy '), 'the other copy is kept');
+        }
+        // The checker's cases: in each the document is filed as before (under the API's key), and nothing is lost or doubled.
+        const marked = (mark: string): Buffer => Buffer.concat([bytes, Buffer.from(`\n%MARK-${mark}\n`)]);
+        const fetchOnce = async (docs: string, url: string, fresh: boolean, prepare: (root: string) => void = () => undefined) => {
+            routes[url] = pdf(marked('NEW'), path.posix.basename(new URL(url).pathname));
+            const chosen = serviceWith(world, fn).documentService!()!;
+            const docsFile = (chosen.service as unknown as { inventoryFile: string }).inventoryFile;
+            const root = path.dirname(docsFile);
+            fs.mkdirSync(root, { recursive: true });
+            fs.writeFileSync(docsFile, docs.split('ROOT').join(root));
+            prepare(root);
+            const handler = new PackDocsHandler(host({ fetchFn: fn, inventoryFile: docsFile, documentService: () => chosen, activeCbuildRunFile: async () => run,
+                solutionHardware: async () => api }), { timeoutMs: 30_000, workspaceRoot: () => world.workspace, extractor: new FakeExtractor(['x']) });
+            if (!fresh) { await handler.inspectTarget({}); }
+            const reply = textOf(await handler.handleFetchDoc({ url }));
+            return { reply, docsFile, root, text: fs.readFileSync(docsFile, 'utf-8') };
+        };
+        const copyOf = (root: string, ...parts: string[]): string => path.join(root, 'docs', ...parts);
+        for (const fresh of [false, true]) {
+            const label = `listed first: ${!fresh}`;
+            // v2-1: a native row of the vendored item whose file name differs only in case: no shared copy folder later.
+            const v21 = await fetchOnce(['docs:', '  devices:', `    - device: ${VENDORED}`, '      docs:', '        - name: https://b.example/App-Note.pdf', '          title: Native book', ''].join('\n'),
+                'https://a.example/app-note.pdf', fresh);
+            assert.match(v21.reply, /^Fetched /, `${label}: ${v21.reply}`);
+            assert.deepStrictEqual(holders(v21.docsFile, 'devices', 'https://a.example/app-note.pdf').map((h) => h.key), ['STM32F756ZGTx'], `v2-1 ${label}`);
+            // v2-2: a name whose folder the store spells otherwise, beside a user copy whose name differs only in case.
+            const v22 = await fetchOnce(['docs:', '  devices:', `    - device: ${VENDORED}`, '      docs:', '        - name: https://x.example/App_Note.pdf', '          mode: user',
+                '          path: ROOT/docs/STMicroelectronics/STM32F756ZGTx/App_Note/App_Note.pdf', ''].join('\n'), 'https://manuals.example/app:note.pdf', fresh, (root) => {
+                fs.mkdirSync(copyOf(root, 'STMicroelectronics', 'STM32F756ZGTx', 'App_Note'), { recursive: true });
+                fs.writeFileSync(copyOf(root, 'STMicroelectronics', 'STM32F756ZGTx', 'App_Note', 'App_Note.pdf'), marked('OLD'));
+            });
+            assert.deepStrictEqual(holders(v22.docsFile, 'devices', 'https://manuals.example/app:note.pdf').map((h) => h.key), ['STM32F756ZGTx'], `v2-2 ${label}`);
+            assert.ok(fs.readFileSync(copyOf(v22.root, 'STMicroelectronics', 'STM32F756ZGTx', 'App_Note', 'App_Note.pdf')).includes('%MARK-OLD'), `v2-2 ${label}: the user's copy is kept`);
+            // v2-5: a native row whose URL the YAML writer quotes: its row is used.
+            const quoted = "https://manuals.example/O'Brien.pdf";
+            const v25 = await fetchOnce(['docs:', '  devices:', '    - device: STM32F756ZGTx', '      docs:', "        - name: 'https://manuals.example/O''Brien.pdf'", '          title: Native', ''].join('\n'), quoted, fresh);
+            assert.deepStrictEqual(holders(v25.docsFile, 'devices', quoted).map((h) => [h.key, !!h.path]), [['STM32F756ZGTx', true]], `v2-5 ${label}`);
+            // v2-6: a list shared by two devices through an alias: nothing lands under the other device.
+            const v26 = await fetchOnce(['docs:', '  devices:', `    - device: ${VENDORED}`, '      docs: &shared []', '    - device: STMicroelectronics::Other', '      docs: *shared', ''].join('\n'),
+                'https://manuals.example/guide.pdf', fresh);
+            assert.deepStrictEqual(holders(v26.docsFile, 'devices', 'https://manuals.example/guide.pdf').map((h) => h.key), ['STM32F756ZGTx'], `v2-6 ${label}`);
+            // v2-10: the vendor's copy folder is a link (here to a folder that cannot be written): filed as before, and fetched.
+            const v210 = await fetchOnce('docs:\n  devices: []\n', 'https://manuals.example/store.pdf', fresh, (root) => {
+                const store = path.join(world.root, `ro-store-${Math.random().toString(16).slice(2, 8)}`);
+                fs.mkdirSync(path.join(store, 'STM32F756ZGTx'), { recursive: true });
+                fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
+                fs.symlinkSync(store, copyOf(root, 'STMicroelectronics'));
+                fs.chmodSync(path.join(store, 'STM32F756ZGTx'), 0o555);
+            });
+            assert.match(v210.reply, /^Fetched /, `v2-10 ${label}: ${v210.reply}`);
+            assert.deepStrictEqual(holders(v210.docsFile, 'devices', 'https://manuals.example/store.pdf').map((h) => h.key), ['STM32F756ZGTx'], `v2-10 ${label}`);
+            // v2-3: another window's fetch of the URL runs (its row under the vendored item, its folder made): one row, one copy, no stray.
+            const v23 = await fetchOnce(['docs:', '  devices:', `    - device: ${VENDORED}`, '      docs:', '        - name: https://manuals.example/running.pdf', '          title: running.pdf', '          mode: user', ''].join('\n'),
+                'https://manuals.example/running.pdf', fresh, (root) => fs.mkdirSync(copyOf(root, 'STMicroelectronics', 'STM32F756ZGTx', 'running'), { recursive: true }));
+            assert.deepStrictEqual(holders(v23.docsFile, 'devices', 'https://manuals.example/running.pdf').map((h) => h.key), [VENDORED], `v2-3 ${label}`);
+            assert.ok(!fs.existsSync(copyOf(v23.root, 'STM32F756ZGTx', 'running')), `v2-3 ${label}: no copy under the other key`);
         }
         // A device argument that drops the vendor: the vendor still comes from the cbuild-run, for a book the listing knows.
         routes[RM] = pdf(bytes, 'rm0385.pdf');

@@ -22,6 +22,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
+import { load } from 'js-yaml';
 import { expandQuery } from './core/packDocs/queryExpansion';
 import {
     ALL_ASPECTS, Aspect, CbuildRunInfo, Chapter, DocRef, FetchOutcome, LoadedDoc, PackDocsHost, PageStore, PdfExtractor, ResolveContext,
@@ -1002,32 +1003,91 @@ export class PackDocsHandler {
 
     /**
      * The parent a new document of the target is filed under: `targetParent`, with the device's key taking the cbuild-run's
-     * vendor where the API named the device without it, as CMSIS Solution's view looks it up. The API's key stays for a URL
-     * that the inventory or its state names already (its row is there), and for one whose copy folder under the vendored
-     * item could meet a folder of another case; in doubt, as before.
+     * vendor where the API named the device without it, as CMSIS Solution's view looks it up, when `vendoredSafely` allows it.
      */
     private fileParent(doc: DocRef): DocParent | undefined {
         const parent = this.targetParent(doc);
         const filed = this.lastTarget.filedDevice;
         if (!parent || !('device' in parent) || !filed || !doc.url) { return parent; }
+        return this.vendoredSafely(filed, doc.url) ? { device: filed } : parent;
+    }
+
+    /**
+     * Whether a user document `name` (a URL or a file) can be filed under the vendored device key `filed` without meeting
+     * anything the API's key would not. Not: a service other than the emulator; a name whose copy folder the store would
+     * spell otherwise; an inventory or state file with a node shared through an alias; a row or state of that name under
+     * any other parent (its row is used, as before); a row of a device of that name, or a folder under either copy folder
+     * of the device, whose name differs from this document's folder only in case; a copy folder of the vendor or device
+     * that is a link, is not a folder or cannot be written; anything that cannot be read. A row of that name under the
+     * vendored item itself (another window's fetch that is still running) is filed there.
+     */
+    private vendoredSafely(filed: string, name: string): boolean {
         const service = this.host.documentService?.()?.service as { inventoryFile?: unknown; stateFile?: unknown; copiesDir?: unknown } | undefined;
-        if (typeof service?.inventoryFile !== 'string' || typeof service.stateFile !== 'string' || typeof service.copiesDir !== 'string') { return parent; }
+        if (typeof service?.inventoryFile !== 'string' || typeof service.stateFile !== 'string' || typeof service.copiesDir !== 'string') { return false; }
+        const copies: string = service.copiesDir;
+        const odd = (text: string): boolean => !text || /[<>:"/\\|?*\x00-\x1f]|[. ]$/.test(text) || /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(text);
+        const isUrl = (text: string): boolean => /^https?:\/\//i.test(text);
+        const baseOf = (text: string): string => (isUrl(text) ? path.posix.parse(new URL(text).pathname).name : path.parse(text).name);
         try {
-            for (const file of new Set([service.inventoryFile, service.stateFile, this.host.inventoryFile].filter((f): f is string => !!f))) {
-                if (fs.existsSync(file) && fs.readFileSync(file, 'utf-8').includes(doc.url)) { return parent; }
+            const base = baseOf(name);
+            const [vendor, item] = filed.split('::');
+            if (odd(base) || odd(vendor) || odd(item)) { return false; }
+            const names = new Set(isUrl(name) ? [name] : [name, path.resolve(name)]);
+            const nameOf = (key: unknown): string => (typeof key === 'string' ? key.slice(key.indexOf('::') + (key.includes('::') ? 2 : 0)).toLowerCase() : '');
+            let ownRow = false;
+            const shared = (root: unknown): boolean => {
+                const seen = new Set<object>();
+                const walk = (node: unknown): boolean => {
+                    if (typeof node !== 'object' || node === null) { return false; }
+                    if (seen.has(node)) { return true; }
+                    seen.add(node);
+                    return Object.values(node).some(walk);
+                };
+                return walk(root);
+            };
+            for (const file of new Set([service.inventoryFile, this.host.inventoryFile].filter((f): f is string => !!f))) {
+                if (!fs.existsSync(file)) { continue; }
+                const main = load(fs.readFileSync(file, 'utf-8')) as { docs?: Record<string, unknown> } | undefined;
+                if (shared(main)) { return false; }
+                for (const [list, owners] of Object.entries(main?.docs ?? {})) {
+                    for (const owner of Array.isArray(owners) ? owners as Record<string, unknown>[] : []) {
+                        for (const row of Array.isArray(owner?.docs) ? owner.docs as Record<string, unknown>[] : []) {
+                            const rowName = typeof row?.name === 'string' ? row.name : String(row?.name ?? '');
+                            if (names.has(rowName)) {
+                                if (list === 'devices' && typeof owner.device === 'string' && owner.device.toLowerCase() === filed.toLowerCase()) { ownRow = true; continue; }
+                                return false;
+                            }
+                            if (list === 'devices' && nameOf(owner.device) === item.toLowerCase() && rowName && baseOf(rowName).toLowerCase() === base.toLowerCase()) { return false; }
+                        }
+                    }
+                }
             }
-            const base = path.posix.parse(new URL(doc.url).pathname).name.toLowerCase();
-            const [vendor, name] = filed.split('::');
-            // A name the copy store would spell otherwise for its folder: the folder cannot be checked here.
-            if (/[<>:"/\\|?*\x00-\x1f]|[. ]$/.test(vendor) || /[<>:"/\\|?*\x00-\x1f]|[. ]$/.test(name)) { return parent; }
-            const folder = path.join(service.copiesDir, vendor, name);
-            if (fs.existsSync(folder) && fs.readdirSync(folder).some((entry) => entry.toLowerCase() === base || entry.toLowerCase().startsWith(`${base}-`))) {
-                return parent;
+            if (fs.existsSync(service.stateFile)) {
+                const state = load(fs.readFileSync(service.stateFile, 'utf-8')) as { docs?: unknown; projectState?: unknown } | undefined;
+                if (shared(state)) { return false; }
+                for (const row of [state?.docs, state?.projectState].flatMap((rows) => (Array.isArray(rows) ? rows as Record<string, unknown>[] : []))) {
+                    if (typeof row?.name === 'string' && names.has(row.name) && !(typeof row.parent === 'string' && row.parent.toLowerCase() === `device:${filed}`.toLowerCase())) { return false; }
+                }
             }
+            for (const dir of [path.join(copies, vendor), path.join(copies, vendor, item), path.join(copies, item)]) {
+                if (!fs.existsSync(dir)) { continue; }
+                const st = fs.lstatSync(dir);
+                if (st.isSymbolicLink() || !st.isDirectory()) { return false; }
+                fs.accessSync(dir, fs.constants.W_OK);
+                // Another window's running fetch of this row has made the folder of this very name: that one is this document's.
+                if (dir !== path.join(copies, vendor) && fs.readdirSync(dir).some((entry) => (entry.toLowerCase() === base.toLowerCase()
+                    || entry.toLowerCase().startsWith(`${base.toLowerCase()}-`)) && !(ownRow && dir === path.join(copies, vendor, item) && entry === base))) {
+                    return false;
+                }
+            }
+            // The folder the copy is made in, or the nearest one above it that is there, can be written.
+            let above = copies;
+            while (!fs.existsSync(above) && path.dirname(above) !== above) { above = path.dirname(above); }
+            fs.accessSync(above, fs.constants.W_OK);
         } catch {
-            return parent;
+            return false;
         }
-        return { device: filed };
+        return true;
     }
 
     /** The device the cbuild-run names, read again where an argument replaced it in the resolution; undefined when it cannot be read. */
