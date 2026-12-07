@@ -4,7 +4,7 @@ All notable changes to CMSIS Developer Assistant will be documented in this file
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/), and this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [2.10.0] - Unreleased
+## [2.10.0] - 2026-12-10
 
 The release of the 2.9 line, for a reader who comes from 2.8.0. 2.9.0 (below) was a preview with a new knowledge index; everything else was published only as previews on the fork (`v2.9.5-preview*`, `v2.9.6-preview*`), and the numbers 2.9.4, 2.9.5 and 2.9.6 are not released on their own. This section lists what changed since 2.8.0, in one place, except the changes already listed under 2.9.0, which its own section keeps.
 
