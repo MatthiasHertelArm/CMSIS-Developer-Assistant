@@ -81,8 +81,12 @@ the Electron harness will not start:
   --require test/transport/vscode-stub.js out/src/test/*.test.js
 ```
 
-Six suites need more of VS Code than the stub offers (`Disposable.from`,
-`LogLevel`, `Uri.joinPath`) and fail in this run; `npm test` runs them.
+Eight test files fail in this run; `npm test` runs them. Six need more of
+VS Code than the stub offers (`Disposable` and `Disposable.from`,
+`LogLevel`, `DiagnosticSeverity`, `Uri.joinPath`, a workspace folder):
+`debugConfigurationManager`, `debuggingHandler`, `logger`,
+`toolchainPackRoot`, `windowCoordinator` and `windowProblems`. In
+`flashController` and `routing`, tests exceed mocha's 2 s limit.
 
 ### Mutation testing
 
