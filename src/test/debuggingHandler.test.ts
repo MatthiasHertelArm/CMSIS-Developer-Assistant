@@ -6942,6 +6942,68 @@ suite('DebuggingHandler', () => {
                     + 'Use cmsis_action attach or load_and_debug to start a debug session.');
             });
 
+            test('an image not named for the active target is programmed as before, and the reply says where it came from (m07-1)', async function () {
+                if (!shellScriptsRun) {
+                    this.skip();
+                }
+                const { extensionPath, bin } = fakePyocd('echo "programmed 4096 bytes (16 pages) at 52.00 kB/s"\n');
+                const x = new ScriptedExecutor();
+                x.session = false;
+                const shownBin = /\s/.test(bin) ? `"${bin}"` : bin;
+                const succeeded = `✅ Flash succeeded — programmed 4096 bytes at 52 kB/s (pyOCD 0.45.1 from CMSIS Debugger 1.8.0: \`${shownBin} load --no-wait --cbuild-run ${cbuildRun}\`). `
+                    + 'Use cmsis_action attach or load_and_debug to start a debug session.';
+                const only = { findFiles: async () => [vscode.Uri.file(cbuildRun)] };
+                const fromOut = (active?: () => Promise<string | undefined>): Partial<HandlerHost> =>
+                    ({ ...flashHost(extensionPath), ...only, activeCbuildRunFile: async () => undefined, activeTargetName: active ?? (async () => undefined) });
+                // The active target's file, and an explicit cbuildRunFile: the reply as before.
+                assert.strictEqual(await textAnswer(handlerFor(x, { ...flashHost(extensionPath), ...only, activeCbuildRunFile: async () => cbuildRun }).handleFlash({})), succeeded);
+                assert.strictEqual(await textAnswer(handlerFor(x, { ...flashHost(extensionPath), activeCbuildRunFile: async () => undefined })
+                    .handleFlash({ cbuildRunFile: cbuildRun })), succeeded);
+                // CMSIS Solution named no file (no API version 3, or no answer), or one that is not there: the same image, and where it came from.
+                const caveat = 'CMSIS Solution named no usable cbuild-run file of its active target, so this may be the image of another target: '
+                    + 'pass cbuildRunFile to choose one.';
+                const outLine = `${succeeded}\nImage: ${cbuildRun}, the only cbuild-run file under out/. ${caveat}`;
+                for (const answer of [undefined, path.join(dir, 'out', 'demo+HP.cbuild-run.yml')]) {
+                    assert.strictEqual(await textAnswer(handlerFor(x, { ...fromOut(), activeCbuildRunFile: async () => answer }).handleFlash({})), outLine);
+                }
+                // The question for the active target costs no time of the call: one that answers only after 3.2 s (a getter at its
+                // fence) leaves a 5 s flash to program as before, with the line.
+                const late = await textAnswer(handlerFor(x, fromOut(() => new Promise((resolve) => setTimeout(() => resolve('HP@debug'), 3_200))))
+                    .handleFlash({ timeoutMs: 5_000 }));
+                assert.strictEqual(late, outLine);
+                // The same type (exactly, as targetMatches compares), no name, or no answer: programmed with the line.
+                for (const active of ['HE', 'HE@release', undefined]) {
+                    assert.strictEqual(await textAnswer(handlerFor(x, fromOut(async () => active)).handleFlash({})), outLine, String(active));
+                }
+                // The target-type is read as YAML: a comment after it is no part of it.
+                fs.writeFileSync(cbuildRun, 'cbuild-run:\n  generated-by: csolution\n  solution: ../demo.csolution.yml\n  target-type: HE # production\n');
+                assert.strictEqual(await textAnswer(handlerFor(x, fromOut(async () => 'HE')).handleFlash({})), outLine);
+                const refusedBy = async (active: string, from = 'the only cbuild-run file under out/'): Promise<void> => {
+                    fs.rmSync(path.join(dir, 'argv.txt'), { force: true });
+                    const refused = await refusalOf(handlerFor(x, fromOut(async () => active)).handleFlash({}), 'INVALID_ARGUMENT');
+                    assert.strictEqual(errorDetail(refused), `${cbuildRun} (${from}) is the image of target-type HE, `
+                        + `but the active target of CMSIS Solution is ${active}, and no usable cbuild-run file of it was named.\n`
+                        + 'Build the active target (cmsis_action build), or pass cbuildRunFile to program this image.', active);
+                    assert.ok(!fs.existsSync(path.join(dir, 'argv.txt')), `pyOCD was not started (${active})`);
+                };
+                // Another type, also one that differs only in case, and a type indented deeper than two spaces: refused.
+                await refusedBy('HP@debug');
+                await refusedBy('he');
+                fs.writeFileSync(cbuildRun, 'cbuild-run:\n    generated-by: csolution\n    target-type: HE\n');
+                await refusedBy('HP');
+                // A debug session that starts while pyOCD is looked up: PROBE_BUSY first, as before.
+                fs.writeFileSync(cbuildRun, 'cbuild-run:\n  generated-by: csolution\n  target-type: HE\n');
+                const busy = handlerFor(x, fromOut(async () => { x.session = true; return 'HP'; }));
+                await refusalOf(busy.handleFlash({}), 'PROBE_BUSY');
+                x.session = false;
+                // launch.json names the file: the same, with where it came from.
+                fs.mkdirSync(path.join(dir, '.vscode'));
+                fs.writeFileSync(path.join(dir, '.vscode', 'launch.json'), JSON.stringify({ configurations: [{ type: 'gdbtarget', cmsis: { cbuildRunFile: 'out/demo+HE.cbuild-run.yml' } }] }));
+                assert.strictEqual(await textAnswer(handlerFor(x, { ...fromOut(), findFiles: async () => [] }).handleFlash({})),
+                    `${succeeded}\nImage: ${cbuildRun}, from cmsis.cbuildRunFile in .vscode/launch.json. ${caveat}`);
+                await refusedBy('HP@debug', 'from cmsis.cbuildRunFile in .vscode/launch.json');
+            });
+
             test('no free probe ends the flash at once, and the hint names a held probe, the cable and the driver, not a retry (#81)', async function () {
                 if (!shellScriptsRun) {
                     this.skip();

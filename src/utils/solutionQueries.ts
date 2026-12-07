@@ -161,6 +161,11 @@ export async function activeTargetAnswer(source: SolutionSource = VSCODE_SOLUTIO
     return { ...(active !== undefined ? { active } : {}), ...(declared !== undefined ? { declared } : {}) };
 }
 
+/** The active target set as `getActiveTarget` answers it, without the list of declared ones; undefined without an answer. */
+export async function activeTargetSetName(source: SolutionSource = VSCODE_SOLUTION_SOURCE): Promise<string | undefined> {
+    return activeTargetSetOf(await askSolution('getActiveTarget', source));
+}
+
 /**
  * The `cbuild-run.yml` of the extension's active target as it answers;
  * whether it exists is the caller's check. The one lookup of it: `flash`,

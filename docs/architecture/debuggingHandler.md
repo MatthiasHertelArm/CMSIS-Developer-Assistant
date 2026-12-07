@@ -769,7 +769,13 @@ that list does; missing and null names retain their unnamed place.
 the argument, else the one of the CMSIS Solution extension's active target
 when that file exists (`HandlerHost.activeCbuildRunFile`, the extension's
 `getCbuildRunFile`, asked only while the extension is active), else
-`cmsis.cbuildRunFile` from `launch.json`, else the only match under `out/` —
+`cmsis.cbuildRunFile` from `launch.json`, else the only match under `out/`;
+a file of the last two kinds is programmed as well, and the reply names it and
+where it came from, since no one named it for the active target (a CMSIS
+Solution without API version 3 names none), unless CMSIS Solution names an
+active target whose type differs from the file's `target-type`, which is
+refused; that question runs beside the pyOCD lookup and an answer that has
+not come by its end is not waited for —
 refuses while a session or a CMSIS task holds the probe, marks the probe as
 its own before the first lookup (`beginFlash()`: a second `flash` is refused
 whenever it comes, also while the file and pyOCD are still looked up),
