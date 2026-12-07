@@ -565,6 +565,36 @@ suite('CMSIS Solution API version 3 (2.9.1)', () => {
             assert.match(reply.text, /- Vendor::DFP@1\.2 \(required by Blinky\.csolution\.yml\) → no exact version: cmsis_query \{what:'packs', name:'DFP'\} lists the versions there are/);
         });
 
+        test('packs: a solution or target change during the query is no wrong context (p07-8)', async () => {
+            // The words CMSIS Solution 1.74.0 rejects with when the target changes while it answers.
+            const changed = v3({ getPacks: async () => { throw new Error('Solution or context changed during used pack query'); } });
+            const failed = await refusalOf(ask(changed, { what: 'packs', scope: 'used', context: 'Blinky.Debug+HP' }), 'TASK_FAILED');
+            assert.match(failed.message, /getPacks rejected \(Solution or context changed during used pack query\)/);
+            assert.doesNotMatch(failed.hint ?? '', /<project>\.<build-type>\+<target-type>/);
+            // True also when the solution was unloaded meanwhile: the retry waits for it to be loaded.
+            assert.strictEqual(failed.hint, 'The solution or its active target changed while CMSIS Solution answered: once the solution '
+                + 'you mean is loaded, ask again with a context of its active target set.');
+            const missingRace = v3({ getPacks: async () => { throw new Error('Solution or context changed during missing pack query'); } });
+            await refusalOf(ask(missingRace, { what: 'packs', scope: 'missing', context: 'Blinky.Debug+HP' }), 'TASK_FAILED');
+            // CMSIS Solution echoes the context it does not know; words of the race inside it are no race.
+            const echoed = v3({ getPacks: async () => { throw new Error('Unknown pack context: Changed During Boot.Debug+HE'); } });
+            const named = await refusalOf(ask(echoed, { what: 'packs', scope: 'used', context: 'Changed During Boot.Debug+HE' }), 'INVALID_ARGUMENT');
+            assert.match(named.hint ?? '', /<project>\.<build-type>\+<target-type>/);
+            const echoedRace = v3({ getPacks: async () => { throw new Error('Unknown pack context: Solution or context changed during used pack query'); } });
+            await refusalOf(ask(echoedRace, { what: 'packs', scope: 'used', context: 'Solution or context changed during used pack query' }), 'INVALID_ARGUMENT');
+            const tail = 'x). CMSIS Solution\'s getPacks rejected (Solution or context changed during used pack query';
+            const echoedTail = v3({ getPacks: async () => { throw new Error(`Unknown pack context: ${tail}`); } });
+            await refusalOf(ask(echoedTail, { what: 'packs', scope: 'used', context: tail }), 'INVALID_ARGUMENT');
+            // Its rejection of a context the active target set does not have stays INVALID_ARGUMENT with the form.
+            const unknown = v3({ getPacks: async () => { throw new Error('Unknown pack context: Blinky.Debug+HE'); } });
+            const refused = await refusalOf(ask(unknown, { what: 'packs', scope: 'missing', context: 'Blinky.Debug+HE' }), 'INVALID_ARGUMENT');
+            assert.match(refused.hint ?? '', /<project>\.<build-type>\+<target-type>/);
+            // A rejection that does not name a context stays TASK_FAILED with the general hint.
+            const unloaded = v3({ getPacks: async () => { throw new Error('Used pack query requires a loaded solution'); } });
+            const other = await refusalOf(ask(unloaded, { what: 'packs', scope: 'used', context: 'Blinky.Debug+HP' }), 'TASK_FAILED');
+            assert.strictEqual(other.hint, 'get_recent_problems shows what the extension reported.');
+        });
+
         test('toolchains and debuggers: as registered, and the adapters labelled as a catalog', async () => {
             const toolchains = await ask(v3(), { what: 'toolchains' });
             assert.strictEqual(toolchains.text, [

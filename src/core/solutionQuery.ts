@@ -75,6 +75,8 @@ const MAX_LIMIT = 100;
 const DESCRIPTION_CHARS = 80;
 const CONTEXT_HINT = 'Pass context as <project>.<build-type>+<target-type> of the active target set, as the contexts of '
     + 'the solution\'s *.cbuild-idx.yml are named (e.g. Blinky.Debug+B-U585I-IOT02A).';
+const CHANGED_HINT = 'The solution or its active target changed while CMSIS Solution answered: once the solution you mean is '
+    + 'loaded, ask again with a context of its active target set.';
 
 /** An environment variable whose name says it holds a credential: a part of it, between underscores, is one. */
 const SECRET_ENV_NAME = /(^|_)(PASSWORD|PASSWD|SECRET|TOKEN|API_?KEY|ACCESS_?KEY|PRIVATE_?KEY|CREDENTIALS?|AUTH)(_|$)/i;
@@ -148,6 +150,10 @@ async function listPacks(api: SolutionApi, query: SolutionQuery, clock: Clock, d
     try {
         answer = await within('getPacks', () => getPacks(options), what, clock, deadline);
     } catch (caught) {
+        // CMSIS Solution's "Solution or context changed during … pack query": the target changed, the context was right.
+        if (caught instanceof ToolError && context !== undefined && caught.message === `${what} failed: CMSIS Solution's getPacks rejected (Solution or context changed during ${scope} pack query).`) {
+            throw new ToolError(caught.code, caught.message, CHANGED_HINT);
+        }
         if (caught instanceof ToolError && context !== undefined && /context/i.test(caught.message)) {
             throw new ToolError('INVALID_ARGUMENT', caught.message, CONTEXT_HINT);
         }
