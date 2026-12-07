@@ -323,28 +323,103 @@ suite('Workspace knowledge indexer', () => {
             this.skip();
         }
         const mode = (file: string): number => fs.statSync(file).mode & 0o777;
+        const umask = process.umask(0o022);
+        try {
+            const first = buildWorkspaceIndex(dir, { builderVersion: '0' });
+            const fresh = mode(first.out);
+            assert.strictEqual(fresh.toString(8), '644');
+
+            fs.chmodSync(first.out, 0o600);
+            writeUnit(dir, 'concept-extra.md', unit('concept-extra'));
+            assert.strictEqual(buildWorkspaceIndex(dir, { builderVersion: '0' }).written, true);
+            assert.strictEqual(mode(first.out).toString(8), '600');
+
+            // A stale temporary file of the same name, left by a crashed build, is no obstacle.
+            const stale = path.join(dir, '.cmsis', `.knowledge.db.tmp-${process.pid}`);
+            fs.writeFileSync(stale, 'not a database', { mode: 0o666 });
+            writeUnit(dir, 'concept-other.md', unit('concept-other'));
+            assert.strictEqual(buildWorkspaceIndex(dir, { builderVersion: '0' }).written, true);
+            assert.strictEqual(mode(first.out).toString(8), '600');
+            assert.deepStrictEqual(fs.readdirSync(path.join(dir, '.cmsis')).sort(), ['kb', 'knowledge.db']);
+
+            // A read-only index still rebuilds, and gets no bit a new index would not have.
+            fs.chmodSync(first.out, 0o444);
+            fs.rmSync(path.join(workspaceUnitsDir(dir), 'concept-other.md'));
+            assert.strictEqual(buildWorkspaceIndex(dir, { builderVersion: '0' }).written, true);
+            assert.strictEqual(mode(first.out) & ~fresh, 0, `${mode(first.out).toString(8)} is wider than ${fresh.toString(8)}`);
+            assert.strictEqual(rows(first.out, "SELECT id FROM nodes WHERE id = 'concept-other'").length, 0);
+        } finally {
+            process.umask(umask);
+        }
+    });
+
+    test('a rebuild under a umask that takes the owner\'s write bit writes the index, with the mode a new index gets', function () {
+        if (process.platform === 'win32' || process.getuid?.() === 0) {
+            this.skip();
+        }
+        const mode = (file: string): string => (fs.statSync(file).mode & 0o777).toString(8);
+        const umask = process.umask(0o022);
+        try {
+            const first = buildWorkspaceIndex(dir, { builderVersion: '0' });
+            writeUnit(dir, 'concept-extra.md', unit('concept-extra'));
+            process.umask(0o222);
+            assert.strictEqual(buildWorkspaceIndex(dir, { builderVersion: '0' }).written, true);
+            process.umask(0o022);
+            assert.strictEqual(mode(first.out), '444');
+            assert.strictEqual(rows(first.out, "SELECT id FROM nodes WHERE id = 'concept-extra'").length, 1);
+            assert.deepStrictEqual(fs.readdirSync(path.join(dir, '.cmsis')).sort(), ['kb', 'knowledge.db']);
+        } finally {
+            process.umask(umask);
+        }
+    });
+
+    test('a rebuild keeps the group of the index along with its mode', function () {
+        if (process.platform === 'win32' || process.getuid?.() === 0) {
+            this.skip();
+        }
+        const umask = process.umask(0o022);
+        try {
+            const first = buildWorkspaceIndex(dir, { builderVersion: '0' });
+            const folderGid = fs.statSync(path.dirname(first.out)).gid;
+            const other = (process.getgroups?.() ?? []).find((gid) => gid !== folderGid);
+            if (other === undefined) {
+                this.skip();
+            }
+            try {
+                fs.chownSync(first.out, -1, other);
+            } catch {
+                this.skip();
+            }
+            fs.chmodSync(first.out, 0o640);
+            writeUnit(dir, 'concept-extra.md', unit('concept-extra'));
+            assert.strictEqual(buildWorkspaceIndex(dir, { builderVersion: '0' }).written, true);
+            const after = fs.statSync(first.out);
+            assert.deepStrictEqual([after.gid, (after.mode & 0o777).toString(8)], [other, '640']);
+            assert.strictEqual(rows(first.out, "SELECT id FROM nodes WHERE id = 'concept-extra'").length, 1);
+        } finally {
+            process.umask(umask);
+        }
+    });
+
+    test('a rebuild whose temporary file another build replaced before the rename fails and keeps the old index', function () {
+        if (process.platform === 'win32' || process.getuid?.() === 0) {
+            this.skip();
+        }
+        // Two builds with one process id (two containers on one folder): the other one removes this
+        // build's temporary file as a stale one and creates its own, empty, under the same name.
         const first = buildWorkspaceIndex(dir, { builderVersion: '0' });
-        const fresh = mode(first.out);
-
-        fs.chmodSync(first.out, 0o600);
+        const before = fs.readFileSync(first.out);
         writeUnit(dir, 'concept-extra.md', unit('concept-extra'));
-        assert.strictEqual(buildWorkspaceIndex(dir, { builderVersion: '0' }).written, true);
-        assert.strictEqual(mode(first.out).toString(8), '600');
-
-        // A stale temporary file of the same name, left by a crashed build, is no obstacle.
-        const stale = path.join(dir, '.cmsis', `.knowledge.db.tmp-${process.pid}`);
-        fs.writeFileSync(stale, 'not a database', { mode: 0o666 });
-        writeUnit(dir, 'concept-other.md', unit('concept-other'));
-        assert.strictEqual(buildWorkspaceIndex(dir, { builderVersion: '0' }).written, true);
-        assert.strictEqual(mode(first.out).toString(8), '600');
+        const temp = path.join(dir, '.cmsis', `.knowledge.db.tmp-${process.pid}`);
+        assert.throws(() => buildWorkspaceIndex(dir, {
+            builderVersion: '0',
+            beforeReplace: () => {
+                fs.rmSync(temp, { force: true });
+                fs.writeFileSync(temp, '', { flag: 'wx', mode: 0o644 });
+            },
+        }), /replaced/);
+        assert.deepStrictEqual(fs.readFileSync(first.out), before);
         assert.deepStrictEqual(fs.readdirSync(path.join(dir, '.cmsis')).sort(), ['kb', 'knowledge.db']);
-
-        // A read-only index still rebuilds, and gets no bit a new index would not have.
-        fs.chmodSync(first.out, 0o444);
-        fs.rmSync(path.join(workspaceUnitsDir(dir), 'concept-other.md'));
-        assert.strictEqual(buildWorkspaceIndex(dir, { builderVersion: '0' }).written, true);
-        assert.strictEqual(mode(first.out) & ~fresh, 0, `${mode(first.out).toString(8)} is wider than ${fresh.toString(8)}`);
-        assert.strictEqual(rows(first.out, "SELECT id FROM nodes WHERE id = 'concept-other'").length, 0);
     });
 
     test('frontmatter faults name their line', () => {

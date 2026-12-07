@@ -17933,11 +17933,6 @@
           "name": "command cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
         },
         {
-          "ev": "write",
-          "path": "<w>/proj/.cmsis/.knowledge.db.tmp-<pid>",
-          "atomic": false
-        },
-        {
           "ev": "rename",
           "from": "<w>/proj/.cmsis/.knowledge.db.tmp-<pid>",
           "to": "<w>/proj/.cmsis/knowledge.db"
@@ -18418,11 +18413,6 @@
           "name": "command cmsis-developer-assistant.buildUserKnowledgeIndex"
         },
         {
-          "ev": "write",
-          "path": "<w>/home/.cmsis/.knowledge.db.tmp-<pid>",
-          "atomic": false
-        },
-        {
           "ev": "rename",
           "from": "<w>/home/.cmsis/.knowledge.db.tmp-<pid>",
           "to": "<w>/home/.cmsis/knowledge.db"
@@ -18494,11 +18484,6 @@
         {
           "ev": "step",
           "name": "command cmsis-developer-assistant.buildUserKnowledgeIndex"
-        },
-        {
-          "ev": "write",
-          "path": "<w>/home/.cmsis/.knowledge.db.tmp-<pid>",
-          "atomic": false
         },
         {
           "ev": "rename",
@@ -18795,11 +18780,6 @@
           "answer": "Build Index"
         },
         {
-          "ev": "write",
-          "path": "<w>/home/.cmsis/.knowledge.db.tmp-<pid>",
-          "atomic": false
-        },
-        {
           "ev": "rename",
           "from": "<w>/home/.cmsis/.knowledge.db.tmp-<pid>",
           "to": "<w>/home/.cmsis/knowledge.db"
@@ -18847,11 +18827,6 @@
             "Not Now"
           ],
           "answer": "Build Index"
-        },
-        {
-          "ev": "write",
-          "path": "<w>/home/.cmsis/.knowledge.db.tmp-<pid>",
-          "atomic": false
         },
         {
           "ev": "rename",
@@ -18997,11 +18972,6 @@
           "name": "command cmsis-developer-assistant.buildWorkspaceKnowledgeIndex"
         },
         {
-          "ev": "write",
-          "path": "<w>/home/.cmsis/.knowledge.db.tmp-<pid>",
-          "atomic": false
-        },
-        {
           "ev": "rename",
           "from": "<w>/home/.cmsis/.knowledge.db.tmp-<pid>",
           "to": "<w>/home/.cmsis/knowledge.db"
@@ -19026,11 +18996,6 @@
         {
           "ev": "step",
           "name": "command cmsis-developer-assistant.buildUserKnowledgeIndex"
-        },
-        {
-          "ev": "write",
-          "path": "<w>/home/.cmsis/.knowledge.db.tmp-<pid>",
-          "atomic": false
         },
         {
           "ev": "rename",

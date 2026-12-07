@@ -850,12 +850,23 @@ export function buildWorkspaceIndex(folder: string, options: BuildIndexOptions):
     }
 
     const temp = path.join(path.dirname(out), `.knowledge.db.tmp-${process.pid}`);
+    let staged: StagedTemp | undefined;
     try {
         if (process.platform !== 'win32') {
-            keepNarrowerMode(temp, out);
+            staged = keepNarrowerMode(temp, out);
         }
         writeIndex(temp, rows, info);
+        if (staged?.mode !== undefined) {
+            fs.fchmodSync(staged.fd, staged.mode);
+        }
         options.beforeReplace?.();
+        if (staged) {
+            const held = fs.fstatSync(staged.fd);
+            const named = fs.statSync(temp);
+            if (held.ino !== named.ino || held.dev !== named.dev) {
+                throw new Error(`${temp} was replaced by another build before it was renamed to ${out}`);
+            }
+        }
         try {
             (options.replace ?? replaceFile)(temp, out);
         } catch (caught) {
@@ -871,6 +882,9 @@ export function buildWorkspaceIndex(folder: string, options: BuildIndexOptions):
             result.rewritten = true;
         }
     } finally {
+        if (staged) {
+            fs.closeSync(staged.fd);
+        }
         fs.rmSync(temp, { force: true });
     }
     result.written = true;
@@ -885,20 +899,35 @@ interface IndexRows {
     unresolved: Array<[string, string, string]>;
 }
 
+/** The temporary file {@link keepNarrowerMode} created, held open until the build ends. */
+interface StagedTemp {
+    fd: number;
+    /** The mode to give the file once SQLite has written it, when it was widened for the owner to write. */
+    mode?: number;
+}
+
 /**
  * POSIX: create the temporary file empty, with the mode of the index it
- * replaces, so that a rebuild keeps a mode the user narrowed. The owner keeps
- * read and write, and no bit goes beyond the 0644 SQLite creates a new file
- * with; the umask still applies. Without an old index SQLite creates the file
- * as before. A stale temporary file of the same name, which the exclusive
- * create would refuse, is removed first.
+ * replaces, so that a rebuild keeps a mode the user narrowed. No bit goes
+ * beyond the 0644 SQLite creates a new file with, and the umask still
+ * applies; when it takes the owner's read or write bit, the file gets them
+ * while SQLite writes it and loses them again after. The narrower mode is
+ * kept only for the old index's owner and with its group, which the file
+ * takes when the folder gives it another: where that fails and the mode
+ * grants the group or others a bit, SQLite creates the file as before, as
+ * it does without an old index. A stale temporary file of the same name is
+ * removed first. The file stays open, so that the build can see whether
+ * another one replaced it before the rename.
  */
-function keepNarrowerMode(temp: string, out: string): void {
-    let bits: number;
+function keepNarrowerMode(temp: string, out: string): StagedTemp | undefined {
+    let old: fs.Stats;
     try {
-        bits = fs.statSync(out).mode & 0o777;
+        old = fs.statSync(out);
     } catch {
-        return;
+        return undefined;
+    }
+    if (old.uid !== process.getuid?.()) {
+        return undefined;
     }
     try {
         fs.lstatSync(temp);
@@ -906,10 +935,36 @@ function keepNarrowerMode(temp: string, out: string): void {
     } catch {
         // No stale temporary file.
     }
+    let fd: number;
     try {
-        fs.writeFileSync(temp, '', { flag: 'wx', mode: (bits | 0o600) & 0o644 });
+        fd = fs.openSync(temp, 'wx', (old.mode | 0o600) & 0o644);
     } catch {
         // SQLite creates the file, as without an old index.
+        return undefined;
+    }
+    try {
+        let created = fs.fstatSync(fd);
+        if (created.gid !== old.gid) {
+            try {
+                fs.fchownSync(fd, old.uid, old.gid);
+            } catch {
+                // Not a member of the old index's group.
+            }
+            created = fs.fstatSync(fd);
+        }
+        const mode = created.mode & 0o777;
+        if (created.gid !== old.gid && (mode & 0o077) !== 0) {
+            throw new Error('the group of the old index cannot be kept');
+        }
+        if ((mode & 0o600) !== 0o600) {
+            fs.fchmodSync(fd, mode | 0o600);
+            return { fd, mode };
+        }
+        return { fd };
+    } catch {
+        fs.closeSync(fd);
+        fs.rmSync(temp, { force: true });
+        return undefined;
     }
 }
 
