@@ -92,6 +92,38 @@ function parsedEntry(data: unknown, parent: InventoryParent, name: string): Reco
 }
 
 /**
+ * A copy of parsed YAML in which every array and plain object is a new one,
+ * also where an alias makes two places share one; other values are cloned as
+ * `structuredClone` does. Undefined when an alias makes a cycle.
+ */
+function unshared(value: unknown, ancestors: Set<object>): unknown {
+    if (typeof value !== 'object' || value === null) {
+        return value;
+    }
+    const plain = Array.isArray(value) || Object.getPrototypeOf(value) === Object.prototype;
+    if (!plain) {
+        return structuredClone(value);
+    }
+    if (ancestors.has(value)) {
+        return undefined;
+    }
+    ancestors.add(value);
+    try {
+        const items: [string, unknown][] = [];
+        for (const [key, item] of Object.entries(value)) {
+            const copy = unshared(item, ancestors);
+            if (copy === undefined && item !== undefined) {
+                return undefined;
+            }
+            items.push([key, copy]);
+        }
+        return Array.isArray(value) ? items.map(([, item]) => item) : Object.fromEntries(items);
+    } finally {
+        ancestors.delete(value);
+    }
+}
+
+/**
  * `text` with the `error` of document `name` under `parent` set to `error`,
  * or removed when `error` is undefined; the reason when the entry is not
  * there or the text is not in the shape CMSIS Solution writes.
@@ -162,7 +194,9 @@ export function withInventoryError(text: string, parent: InventoryParent, name: 
     } catch {
         return { reason: 'the edited inventory does not parse' };
     }
-    const expected = structuredClone(before);
+    // Setting: a copy without the sharing a YAML alias gives, so an edit that also shows under another device differs.
+    // Clearing compares as before, so an error already in a shared list can still be removed.
+    const expected = (error === undefined ? undefined : unshared(before, new Set())) ?? structuredClone(before);
     const entry = parsedEntry(expected, parent, name);
     if (entry === undefined) {
         return { reason: 'the entry was not found where the text has it' };

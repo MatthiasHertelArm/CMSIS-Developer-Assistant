@@ -24,7 +24,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { inventoryDocsFor, mergeInventory, parseInventory, readInventory } from '../core/packDocs/inventory';
-import { withInventoryError } from '../core/packDocs/inventoryWriter';
+import { setInventoryError, withInventoryError } from '../core/packDocs/inventoryWriter';
 import { PageStore } from '../core/packDocs/pageStore';
 import { armDocRef, DocRef } from '../core/packDocs/pdscBooks';
 import { docState, renderFetchFailure } from '../core/packDocs/render';
@@ -260,5 +260,39 @@ suite('CMSIS Solution document inventory (2.9.2 stage 1)', () => {
         }
         assert.deepStrictEqual(steps, ['          error: "Requested by the agent: x"', '          error: "Requested by the agent: y"', '        - name: https://x.example/b.pdf']);
         assert.strictEqual(text, crlf);
+    });
+
+    test('a request in a document list that two devices share through a YAML alias is refused, and the file is left as it is', () => {
+        const name = 'https://x.example/a.pdf';
+        const shared = ['docs:', '  devices:', '    - device: A::One', '      docs: &shared', `        - name: ${name}`, '          title: A',
+            '    - device: B::Two', '      docs: *shared', ''].join('\n');
+        assert.deepStrictEqual(withInventoryError(shared, { tag: 'device', key: 'A::One' }, name, 'Requested by the agent: x'),
+            { reason: 'the edit would change more than the one field' });
+        fs.writeFileSync(docsYml, shared);
+        assert.deepStrictEqual(setInventoryError(docsYml, { tag: 'device', key: 'A::One' }, name, 'Requested by the agent: x'),
+            { written: false, reason: 'the edit would change more than the one field' });
+        assert.strictEqual(fs.readFileSync(docsYml, 'utf-8'), shared);
+    });
+
+    test('a request error already in a document list that two devices share through a YAML alias is cleared as before', () => {
+        const name = 'https://x.example/a.pdf';
+        const lines = ['docs:', '  devices:', '    - device: A::One', '      docs: &shared', `        - name: ${name}`, '          title: A',
+            '          error: "Requested by the agent: x"', '    - device: B::Two', '      docs: *shared', ''];
+        const cleared = [...lines.slice(0, 6), ...lines.slice(7)].join('\n');
+        assert.deepStrictEqual(withInventoryError(lines.join('\n'), { tag: 'device', key: 'A::One' }, name, undefined), { text: cleared });
+        fs.writeFileSync(docsYml, lines.join('\n'));
+        assert.deepStrictEqual(setInventoryError(docsYml, { tag: 'device', key: 'A::One' }, name, undefined, 'Requested by the agent: x'), { written: true });
+        assert.strictEqual(fs.readFileSync(docsYml, 'utf-8'), cleared);
+    });
+
+    test('an inventory with an alias away from the edited entry gets its request set and cleared as before', () => {
+        const name = 'https://x.example/a.pdf';
+        const lines = ['docs:', '  devices:', '    - device: A::One', '      docs:', `        - name: ${name}`, '          title: A',
+            '    - device: C::Three', '      docs: &other', '        - name: https://x.example/c.pdf', '          title: C',
+            '    - device: D::Four', '      docs: *other', ''];
+        const aliased = lines.join('\n');
+        const set = withInventoryError(aliased, { tag: 'device', key: 'A::One' }, name, 'Requested by the agent: x');
+        assert.deepStrictEqual(set, { text: [...lines.slice(0, 6), '          error: "Requested by the agent: x"', ...lines.slice(6)].join('\n') });
+        assert.deepStrictEqual(withInventoryError((set as { text: string }).text, { tag: 'device', key: 'A::One' }, name, undefined), { text: aliased });
     });
 });
