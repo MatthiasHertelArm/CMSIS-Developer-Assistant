@@ -468,6 +468,120 @@ suite('pageStore', () => {
         assert.deepStrictEqual(usage, cleared, 'the usage shown before the clear is what the clear removes');
     });
 
+    suite('the pages and indexes kept in memory', () => {
+        const made: string[] = [];
+        teardown(() => {
+            for (const dir of made.splice(0)) {
+                fs.rmSync(dir, { recursive: true, force: true });
+            }
+        });
+        const fresh = (): string => {
+            const dir = fs.realpathSync(tmp());
+            made.push(dir);
+            return dir;
+        };
+        /** What a loaded document answers: its first page and whether its index holds `alpha`, `bravo`. */
+        const answer = (got: { pages: () => { text: string }[]; index: { postings: Record<string, unknown> } } | undefined): string =>
+            got === undefined ? 'not loaded' : `${got.pages()[0].text} alpha=${'alpha' in got.index.postings} bravo=${'bravo' in got.index.postings}`;
+        /** The fixture PDF at `file`, as a pack's book of `Vendor::Device` with the id and version given. */
+        const book = (file: string, id: string, version: string): DocRef => {
+            fixtureAt(file);
+            return { ...bookOf(file), id, pack: `V::P@${version}`, packId: { vendor: 'V', name: 'P', version } };
+        };
+
+        test('two versions of one pack share a document id, and each loads its own pages and index (A, B, A)', async () => {
+            const dir = fresh();
+            const store = new PageStore(path.join(dir, 'store'));
+            const a = book(path.join(dir, '1.0.0', 'test-rm.pdf'), 'p/test-rm', '1.0.0');
+            const b = book(path.join(dir, '2.0.0', 'test-rm.pdf'), 'p/test-rm', '2.0.0');
+            await store.ensure(a, new FakeExtractor(['alpha']));
+            await store.ensure(b, new FakeExtractor(['bravo']));
+            assert.strictEqual(answer(store.load(a)), 'alpha alpha=true bravo=false');
+            assert.strictEqual(answer(store.load(b)), 'bravo alpha=false bravo=true');
+            assert.strictEqual(answer(await store.ensure(a, new FakeExtractor(['extracted again']))), 'alpha alpha=true bravo=false');
+        });
+
+        test('two user documents of one id in two folders each load their own text', async () => {
+            const dir = fresh();
+            const store = new PageStore(path.join(dir, 'store'));
+            const user = (file: string): DocRef => ({ id: 'user/Device/manual', title: 'Manual', scope: 'user', source: 'user', path: fixtureAt(file), cached: false, indexed: false });
+            const one = user(path.join(dir, 'one', 'manual.pdf'));
+            const two = user(path.join(dir, 'two', 'manual.pdf'));
+            await store.ensure(one, new FakeExtractor(['alpha']));
+            await store.ensure(two, new FakeExtractor(['bravo']));
+            assert.deepStrictEqual([answer(store.load(one)), answer(store.load(two))], ['alpha alpha=true bravo=false', 'bravo alpha=false bravo=true']);
+        });
+
+        test('another window that writes into the same folder is seen: another pack\'s book, a new version, a changed file', async () => {
+            const dir = fresh();
+            const docs = path.join(dir, 'cmsis', 'docs');
+            const windowOne = new PageStore(path.join(dir, 'store'), silentLog, docs);
+            const windowTwo = new PageStore(path.join(dir, 'store'), silentLog, docs);
+
+            // Window one has pack A's Guide in memory; pack A goes; window two indexes pack B's Guide into the same folder.
+            for (const [idA, idB] of [['pkga/guide', 'pkgb/guide'], ['pkgx/guide', 'pkgx/guide']]) {
+                const a = book(path.join(dir, idA, 'A', 'Guide.pdf'), idA, '1.0.0');
+                await windowOne.ensure(a, new FakeExtractor(['alpha']));
+                const folder = windowOne.paths(a).dir;
+                fs.rmSync(path.dirname(a.path!), { recursive: true });
+                const b = book(path.join(dir, idB, 'B', 'Guide.pdf'), idB, '2.0.0');
+                await windowTwo.ensure(b, new FakeExtractor(['bravo']));
+                assert.strictEqual(windowOne.paths(b).dir, folder, 'one folder');
+                const fake = new FakeExtractor(['extracted again']);
+                assert.strictEqual(answer(await windowOne.ensure(b, fake)), 'bravo alpha=false bravo=true', `${idA}, ${idB}`);
+                assert.strictEqual(answer(windowOne.load(b)), 'bravo alpha=false bravo=true');
+                assert.strictEqual(fake.calls, 0);
+                fs.rmSync(path.dirname(b.path!), { recursive: true });
+            }
+
+            // Window one has a file's text in memory; the file changes and window two extracts it again.
+            const file = fixtureAt(path.join(dir, 'packs', 'Test_RM.pdf'));
+            await windowOne.ensure(bookOf(file), new FakeExtractor(['alpha']));
+            fs.appendFileSync(file, '\n% changed\n');
+            await windowTwo.ensure(bookOf(file), new FakeExtractor(['bravo']));
+            const fake = new FakeExtractor(['extracted again']);
+            assert.strictEqual(answer(await windowOne.ensure(bookOf(file), fake)), 'bravo alpha=false bravo=true');
+            assert.strictEqual(fake.calls, 0);
+        });
+
+        test('an extraction of a file that changed while it ran is not written over the index of the new file', async () => {
+            const dir = fresh();
+            const file = fixtureAt(path.join(dir, 'test-rm.pdf'));
+            const windowA = new PageStore(path.join(dir, 'store'));
+            const windowB = new PageStore(path.join(dir, 'store'));
+            // Window A extracts the file; meanwhile it is replaced and window B indexes the new one.
+            const slow: PdfExtractor = {
+                name: 'fake',
+                available: async () => ({ ok: true, detail: 'fake' }),
+                extract: async () => {
+                    fs.appendFileSync(file, '\n% replaced\n');
+                    const later = new Date(Date.now() + 5000);
+                    fs.utimesSync(file, later, later);
+                    await windowB.ensure(docFor(file), new FakeExtractor(['bravo']));
+                    return { pages: ['alpha'], extractor: 'fake', ms: 1 };
+                },
+            };
+            assert.strictEqual(answer(await windowA.ensure(docFor(file), slow)), 'alpha alpha=true bravo=false', 'window A answers what it extracted');
+            const again = new FakeExtractor(['extracted again']);
+            assert.strictEqual(answer(await windowB.ensure(docFor(file), again)), 'bravo alpha=false bravo=true');
+            assert.strictEqual(answer(await new PageStore(path.join(dir, 'store')).ensure(docFor(file), again)), 'bravo alpha=false bravo=true', 'and so does a fresh window');
+            assert.strictEqual(again.calls, 0);
+        });
+
+        test('a search of a document in memory reads only its metadata from disk', async () => {
+            const dir = fresh();
+            const file = fixtureAt(path.join(dir, 'test-rm.pdf'));
+            const store = new PageStore(path.join(dir, 'store'));
+            const first = await store.ensure(docFor(file), new FakeExtractor(['alpha']));
+            first.pages();
+            const p = store.paths(docFor(file));
+            fs.writeFileSync(p.pages, 'not read');
+            fs.writeFileSync(p.index, 'not read');
+            assert.strictEqual(answer(await store.ensure(docFor(file), new FakeExtractor(['extracted again']))), 'alpha alpha=true bravo=false');
+            assert.strictEqual(answer(store.load(docFor(file))), 'alpha alpha=true bravo=false');
+        });
+    });
+
     test('an index root that cannot be written leaves the index in the storage directory, where it stays in use', async () => {
         const dir = tmp();
         const docs = path.join(dir, 'cmsis', 'docs');

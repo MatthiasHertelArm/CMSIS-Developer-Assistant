@@ -306,7 +306,10 @@ or a project.
   its place. The one that comes second while the first is still on disk
   gets `<name>-<hash of its path>`, and a cached index counts only for the
   file its metadata names (`isCurrent`), never for another of the same size
-  and time. A book of a family is indexed once per device that is used,
+  and time. The pages and indexes the store keeps in memory are keyed by
+  the sidecar they came from and count only while its metadata on disk is
+  the one they were read with, as another window may have written the
+  folder since. A book of a family is indexed once per device that is used,
   since the folder is the device's.
 - **What the store does in that folder** is narrow, because the folder is
   CMSIS Solution's and the user's: it creates folders, writes and removes
