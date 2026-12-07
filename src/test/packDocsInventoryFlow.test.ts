@@ -29,6 +29,7 @@ import { requestErrorText, setInventoryError, withInventoryError } from '../core
 import { textOf } from '../core/toolResult';
 import { PackDocsHandler } from '../packDocsHandler';
 import { buildWorld, FakeExtractor, serviceWith, World } from './packDocsHandler.test';
+import { fakeFetch, pdf } from './webFetch.test';
 
 const RM = 'https://www.st.com/resource/en/reference_manual/rm0385-stm32f75xxx-and-stm32f74xxx-advanced-armbased-32bit-mcus-stmicroelectronics.pdf';
 const SHEET = 'https://www.st.com/resource/en/datasheet/stm32f756bg.pdf';
@@ -189,6 +190,114 @@ suite('CMSIS Solution document inventory through the documentation tools (2.9.2)
         const after = textOf(await handler.handleListTargetDocs({}));
         assert.match(after, /STM32F756 Data Sheet · web — requested, needs the user: login or manual download at www\.st\.com; they open it from the Target Documents view/);
         assert.match(after, /STM32F74xx\/5xx Reference Manual · web — requested in the Target Documents view \(http: .*\); Download there or fetch_doc \{ doc: '.*' \} tries again/);
+    });
+
+    test('a new device document is filed under the item with the vendor when the API names the device without it; a board keeps its name', async () => {
+        const run = (await world.host.findCbuildRunFiles())[0];
+        const NEW = 'https://vendor.example/app-note.pdf';
+        const BOARD = 'https://www.st.com/resource/en/data_brief/nucleo-f756zg.pdf';
+        const bytes = fs.readFileSync(userCopy);
+        const routes: Record<string, ReturnType<typeof pdf>> = { [NEW]: pdf(bytes, 'app-note.pdf'), [BOARD]: pdf(bytes, 'nucleo-f756zg.pdf') };
+        const { fn } = fakeFetch(routes);
+        // A user's document of an item; with a copy in the service's folder (or at `copy` below it), else a request without one.
+        const item = (kind: 'device' | 'board', key: string, url: string, copied: boolean | string = true, native = false): string[] =>
+            [`    - ${kind}: ${key}`, '      docs:', `        - name: ${url}`, '          title: Earlier', ...(native ? [] : ['          mode: user']),
+                ...(copied ? [`          path: ROOT/docs/${typeof copied === 'string' ? copied : `${key.replace(/\W/g, '_')}/${path.basename(url, '.pdf')}/${path.basename(url)}`}`] : [])];
+        type Items = { device?: string; board?: string; docs: { name: string; path?: string }[] }[];
+        const holders = (file: string, list: 'devices' | 'boards', url: string): { key: string; path?: string }[] =>
+            ((load(fs.readFileSync(file, 'utf-8')) as { docs: Record<string, Items | null> }).docs[list] ?? [])
+                .flatMap((owner) => owner.docs.filter((doc) => doc.name === url).map((doc) => ({ key: (owner.device ?? owner.board)!, path: doc.path })));
+        const filing = async (devices: string[][], boards: string[][], api: { device?: string; board?: string }, options: { fresh?: boolean; args?: { device?: string } } = {}) => {
+            const chosen = serviceWith(world, fn).documentService!()!;
+            const docsFile = (chosen.service as unknown as { inventoryFile: string }).inventoryFile;
+            const text = ['docs:', '  devices:', ...devices.flat(), '  boards:', ...boards.flat(), ''].join('\n').split('ROOT').join(path.dirname(docsFile));
+            for (const copy of text.match(/(?<=path: ).*/g) ?? []) {
+                fs.mkdirSync(path.dirname(copy), { recursive: true });
+                fs.writeFileSync(copy, `old copy ${copy}`);
+            }
+            fs.writeFileSync(docsFile, text);
+            const handler = new PackDocsHandler(host({ fetchFn: fn, inventoryFile: docsFile, documentService: () => chosen, activeCbuildRunFile: async () => run,
+                solutionHardware: async () => api }), { timeoutMs: 30_000, workspaceRoot: () => world.workspace, extractor: new FakeExtractor(['x']) });
+            const listed = async () => (await handler.inspectTarget(options.args ?? {})).docs.map((doc) => doc.url ?? doc.path ?? doc.id);
+            const seeded = (text.match(/(?<=- name: ).*/g) ?? []).filter((url) => url.startsWith('https://'));
+            const before = options.fresh ? [] : await listed();
+            assert.deepStrictEqual(seeded.filter((url) => !options.fresh && !before.includes(url)), [], 'every seeded document is listed before');
+            const fetched = textOf(await handler.handleFetchDoc({ url: NEW }));
+            const book = (await handler.inspectTarget(options.args ?? {})).docs.find((doc) => doc.url === BOARD)!;
+            const board = textOf(await handler.handleFetchDoc({ doc: book.id }));
+            const after = await listed();
+            assert.deepStrictEqual(seeded.filter((url) => !after.includes(url)), [], 'every seeded document is listed after');
+            return { handler, docsFile, fetched, board, after };
+        };
+        const VENDORED = 'STMicroelectronics::STM32F756ZGTx';
+        const BOARD_VENDORED = 'STMicroelectronics::NUCLEO-F756ZG:Rev.B';
+        const api = { device: 'STM32F756ZGTx', board: 'NUCLEO-F756ZG:Rev.B' };
+        const url = (owner: string) => `https://vendor.example/${owner}.pdf`;
+        const cases: [string, string[][], string[][]][] = [
+            ['(a) only the item with the vendor', [item('device', VENDORED, url('dev-vendored'))], [item('board', BOARD_VENDORED, url('board-vendored'))]],
+            ['(b) only an item without it', [item('device', 'STM32F756ZGTx', url('dev-plain'))], [item('board', 'NUCLEO-F756ZG:Rev.B', url('board-plain'))]],
+            ['(c) both', [item('device', 'STM32F756ZGTx', url('dev-plain')), item('device', VENDORED, url('dev-vendored'))],
+                [item('board', 'NUCLEO-F756ZG:Rev.B', url('board-plain')), item('board', BOARD_VENDORED, url('board-vendored'))]],
+            ['(d) neither', [], []],
+        ];
+        for (const fresh of [false, true]) {
+            for (const [name, devices, boards] of cases) {
+                const label = `${name}, listed first: ${!fresh}`;
+                const { handler, docsFile, fetched, board, after } = await filing(devices, boards, api, { fresh });
+                assert.match(fetched, /^Fetched /, `${label}: ${fetched}`);
+                assert.match(board, /^Fetched /, `${label}: ${board}`);
+                const device = holders(docsFile, 'devices', NEW);
+                assert.deepStrictEqual(device.map((h) => h.key), [VENDORED], `${label}: the device document is filed once, under the vendored item`);
+                assert.ok(device[0].path?.includes(path.join('docs', 'STMicroelectronics', 'STM32F756ZGTx', 'app-note') + path.sep), `${label}: ${device[0].path}`);
+                // A board keeps the API's name, which CMSIS Solution's outline uses as it comes.
+                assert.deepStrictEqual(holders(docsFile, 'boards', BOARD).map((h) => h.key), ['NUCLEO-F756ZG:Rev.B'], label);
+                assert.deepStrictEqual(handler.targetKeys().device, 'STM32F756ZGTx', label);
+                for (const seeded of ['dev-vendored', 'dev-plain', 'board-vendored', 'board-plain'].map(url)) {
+                    const was = [...devices, ...boards].some((lines) => lines.includes(`        - name: ${seeded}`));
+                    assert.strictEqual(after.includes(seeded), was, `${label}: ${seeded}`);
+                    assert.strictEqual(holders(docsFile, seeded.includes('/dev-') ? 'devices' : 'boards', seeded).length, was ? 1 : 0, `${label}: ${seeded} stays one row`);
+                }
+            }
+        }
+
+        // A URL the inventory or its state names already keeps the API's key: its row is used, nothing is filed twice.
+        for (const fresh of [false, true]) {
+            for (const [label, devices] of [
+                ['a request without a copy, no vendor', [item('device', 'STM32F756ZGTx', NEW, false)]],
+                ['a request without a copy, the vendored item', [item('device', VENDORED, NEW, false)]],
+                ['another vendor', [item('device', 'Other Vendor::STM32F756ZGTx', NEW, false)]],
+                ['a pack book of CMSIS Solution, no copy and no state', [item('device', 'STM32F756ZGTx', NEW, false, true)]],
+            ] as [string, string[][]][]) {
+                const { docsFile } = await filing(devices, [], api, { fresh });
+                const held = holders(docsFile, 'devices', NEW);
+                assert.strictEqual(held.length, 1, `${label}, listed first: ${!fresh}: ${JSON.stringify(held)}`);
+                // Without a listing first, its copy goes where the API's key sends it, as before.
+                assert.ok(!fresh || held[0].path?.includes(`${path.sep}${path.join('docs', 'STM32F756ZGTx', 'app-note')}${path.sep}`), `${label}: ${held[0].path}`);
+            }
+        }
+        // A copy folder under the vendored item whose name differs only in case keeps the API's key, so no copy is replaced.
+        for (const fresh of [false, true]) {
+            const caseOnly = 'https://vendor.example/App-Note.pdf';
+            const { docsFile } = await filing([item('device', VENDORED, caseOnly, 'STMicroelectronics/STM32F756ZGTx/App-Note/App-Note.pdf')], [], api, { fresh });
+            assert.deepStrictEqual(holders(docsFile, 'devices', NEW).map((h) => h.key), ['STM32F756ZGTx'], `listed first: ${!fresh}`);
+            const old = path.join(path.dirname(docsFile), 'docs', 'STMicroelectronics', 'STM32F756ZGTx', 'App-Note', 'App-Note.pdf');
+            assert.ok(fs.readFileSync(old, 'utf-8').startsWith('old copy '), 'the other copy is kept');
+        }
+        // A device argument that drops the vendor: the vendor still comes from the cbuild-run, for a book the listing knows.
+        routes[RM] = pdf(bytes, 'rm0385.pdf');
+        {
+            const { handler, docsFile } = await filing([], [], api, { args: { device: 'STM32F756ZGTx' } });
+            const book = (await handler.inspectTarget({ device: 'STM32F756ZGTx' })).docs.find((doc) => doc.url === RM)!;
+            assert.ok(!book.inventory && !book.service, 'a pack book without an inventory entry');
+            const reply = textOf(await handler.handleFetchDoc({ doc: book.id }));
+            assert.match(reply, /^Fetched /, reply);
+            assert.deepStrictEqual(holders(docsFile, 'devices', RM).map((h) => h.key), [VENDORED]);
+        }
+        // Another name, a vendor of the API's own, or no API answer: the key as before.
+        for (const named of [{ device: 'STM32F756NGHx' }, { device: 'Other::STM32F756ZGTx' }, {}] as { device?: string }[]) {
+            const { docsFile } = await filing([], [], named);
+            assert.deepStrictEqual(holders(docsFile, 'devices', NEW).map((h) => h.key), [named.device ?? VENDORED], JSON.stringify(named));
+        }
     });
 
     test('the edit itself: a quoted title is found by value; a missing entry or a multi-line error is refused; onlyIf guards the clearing', () => {

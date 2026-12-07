@@ -191,7 +191,7 @@ export class PackDocsHandler {
     /** The `error` texts this extension wrote into the inventory (stage 2), by inventory file, parent and name. */
     private readonly inventoryWrites = new Map<string, string>();
     /** The device and board of the last resolved target, as inventory keys. */
-    private lastTarget: { device?: string; board?: string; solution?: string } = {};
+    private lastTarget: { device?: string; board?: string; solution?: string; filedDevice?: string } = {};
     /** This window's move of what the retired document path left into the service; shared by concurrent calls. */
     private migration: Promise<unknown> | undefined;
     private callCounter = 0;
@@ -896,7 +896,13 @@ export class PackDocsHandler {
                 q ? `${q.vendor ? `${q.vendor}::` : ''}${q.name}${q.revision ? `:${q.revision}` : ''}` : undefined;
             const names = { device: resolved.solutionNames?.device ?? resolved.device, board: resolved.solutionNames?.board ?? resolved.board };
             const solution = targetSolution(resolved);
-            this.lastTarget = { device: key(names.device), board: key(names.board), ...(solution ? { solution } : {}) };
+            // CMSIS Solution files a device's documents under `Vendor::Name` (a board's under the API's name as it comes), and its
+            // API may name the device without the vendor of the cbuild-run: a new document takes that vendor (`fileParent`).
+            const run = resolved.device?.vendor || !resolved.cbuildRunFile ? resolved.device : this.runDevice(resolved.cbuildRunFile);
+            const api = names.device;
+            const filedDevice = api && !api.vendor && run?.vendor && api.name.toLowerCase() === run.name.toLowerCase() && !api.revision && !run.revision
+                ? key({ ...api, vendor: run.vendor }) : undefined;
+            this.lastTarget = { device: key(names.device), board: key(names.board), ...(solution ? { solution } : {}), ...(filedDevice ? { filedDevice } : {}) };
             await this.attachServiceDocs(resolved, names, solution, log);
         }
         return resolved;
@@ -935,7 +941,7 @@ export class PackDocsHandler {
             }
             return { parent: doc.service.parent, name: doc.service.name };
         }
-        const parent = serviceParentOf(doc.inventory?.parent) ?? (doc.arm ? { all: true } as DocParent : this.targetParent(doc));
+        const parent = serviceParentOf(doc.inventory?.parent) ?? (doc.arm ? { all: true } as DocParent : this.fileParent(doc));
         if (!parent || !doc.url) { return undefined; }
         await chosen.service.addDocument(parent, doc.url, { title: doc.title, ...(doc.category ? { category: doc.category } : {}) });
         return { parent, name: doc.url };
@@ -943,7 +949,8 @@ export class PackDocsHandler {
 
     /** The device and board of the last resolved target, as the inventory names them (`Vendor::Name[:Revision]`). */
     public targetKeys(): { device?: string; board?: string } {
-        return { ...this.lastTarget };
+        const { device, board, solution } = this.lastTarget;
+        return { device, board, ...(solution !== undefined ? { solution } : {}) };
     }
 
     /** The key of an inventory request this extension wrote. */
@@ -991,6 +998,45 @@ export class PackDocsHandler {
             return { board: this.lastTarget.board };
         }
         return this.lastTarget.device ? { device: this.lastTarget.device } : this.lastTarget.board ? { board: this.lastTarget.board } : undefined;
+    }
+
+    /**
+     * The parent a new document of the target is filed under: `targetParent`, with the device's key taking the cbuild-run's
+     * vendor where the API named the device without it, as CMSIS Solution's view looks it up. The API's key stays for a URL
+     * that the inventory or its state names already (its row is there), and for one whose copy folder under the vendored
+     * item could meet a folder of another case; in doubt, as before.
+     */
+    private fileParent(doc: DocRef): DocParent | undefined {
+        const parent = this.targetParent(doc);
+        const filed = this.lastTarget.filedDevice;
+        if (!parent || !('device' in parent) || !filed || !doc.url) { return parent; }
+        const service = this.host.documentService?.()?.service as { inventoryFile?: unknown; stateFile?: unknown; copiesDir?: unknown } | undefined;
+        if (typeof service?.inventoryFile !== 'string' || typeof service.stateFile !== 'string' || typeof service.copiesDir !== 'string') { return parent; }
+        try {
+            for (const file of new Set([service.inventoryFile, service.stateFile, this.host.inventoryFile].filter((f): f is string => !!f))) {
+                if (fs.existsSync(file) && fs.readFileSync(file, 'utf-8').includes(doc.url)) { return parent; }
+            }
+            const base = path.posix.parse(new URL(doc.url).pathname).name.toLowerCase();
+            const [vendor, name] = filed.split('::');
+            // A name the copy store would spell otherwise for its folder: the folder cannot be checked here.
+            if (/[<>:"/\\|?*\x00-\x1f]|[. ]$/.test(vendor) || /[<>:"/\\|?*\x00-\x1f]|[. ]$/.test(name)) { return parent; }
+            const folder = path.join(service.copiesDir, vendor, name);
+            if (fs.existsSync(folder) && fs.readdirSync(folder).some((entry) => entry.toLowerCase() === base || entry.toLowerCase().startsWith(`${base}-`))) {
+                return parent;
+            }
+        } catch {
+            return parent;
+        }
+        return { device: filed };
+    }
+
+    /** The device the cbuild-run names, read again where an argument replaced it in the resolution; undefined when it cannot be read. */
+    private runDevice(file: string): TargetResolution['device'] {
+        try {
+            return parseCbuildRun(fs.readFileSync(file, 'utf-8'), file).device;
+        } catch {
+            return undefined;
+        }
     }
 
     /**
@@ -1087,12 +1133,12 @@ export class PackDocsHandler {
             return { ok: false, error: `${doc.id} has no URL` };
         }
         const { service, view } = chosen;
-        let targetParent = this.targetParent(doc);
+        let targetParent = this.fileParent(doc);
         if (!doc.service && !doc.inventory && !doc.arm && (doc.scope === 'unlisted' || !targetParent)) {
             // fetch_doc { url }: the current target decides where the document belongs, not the one a listing saw
             // before a target switch.
             const target = await this.resolve({}, this.host.log);
-            targetParent = 'error' in target ? undefined : this.targetParent(doc);
+            targetParent = 'error' in target ? undefined : this.fileParent(doc);
         }
         // Without a target, a document belongs to every target, as fetched documents did before.
         const parent: DocParent = doc.service?.parent ?? serviceParentOf(doc.inventory?.parent) ?? (doc.arm ? { all: true } : targetParent) ?? { all: true };
