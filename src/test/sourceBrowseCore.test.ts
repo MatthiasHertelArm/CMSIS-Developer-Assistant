@@ -27,7 +27,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { compileCommandsDirOf, contextNameOf, indexCoverage, readCompileDatabase, substituteVariables } from '../core/sourceBrowse/context';
-import { canonicalPath, openDocumentIndex } from '../core/sourceBrowse/filePaths';
+import { canonicalPath, openDocumentIndex, readTextWithin } from '../core/sourceBrowse/filePaths';
 import { hoverText, isCallable, isOverridable, isRecord, parseHover } from '../core/sourceBrowse/hoverText';
 import { DocumentSymbol, LspError, Position, SourceIndex, SymbolInformation, contains, isUnknownDocument, kindName, lastLineOf, locationsOf } from '../core/sourceBrowse/protocol';
 import { distinctPlaces, referencesOf } from '../core/sourceBrowse/relations';
@@ -598,6 +598,81 @@ suite('Source browsing: answers of the server', () => {
         const running = { now: (): number => (readAt += 1_000), startTimer: (): (() => void) => () => undefined };
         const late = await searchUseSites(new Lookup(index, running, 10_000, read), ['big.c'], 'needle', limits);
         assert.deepStrictEqual(late, [], 'the time is looked at while a file is scanned');
+    });
+
+    test('the search for a use site asks a file\'s text only as far as the characters it has left', async () => {
+        const index: SourceIndex = {
+            generation: {},
+            server: { callHierarchy: false, typeHierarchy: false },
+            request: () => Promise.reject(new Error('not asked')),
+            open: () => Promise.reject(new Error('not opened')),
+        };
+        const texts: Record<string, string> = { 'a.c': 'int a;\n', 'b.c': 'int b;\nneedle();\n' };
+        const asked: Array<[string, number | undefined]> = [];
+        const read = (file: string, maxChars?: number): Promise<string | undefined> => {
+            asked.push([file, maxChars]);
+            return Promise.resolve(texts[file]);
+        };
+        const still = { now: (): number => 0, startTimer: (): (() => void) => () => undefined };
+        const lookup = new Lookup(index, still, 60_000, read);
+        const found = await searchUseSites(lookup, ['a.c', 'b.c'], 'needle', { files: 10, characters: 1_000, places: 4, perFile: 1 });
+        assert.deepStrictEqual(found, [{ file: 'b.c', position: { line: 1, character: 0 } }]);
+        // a.c is two lines, 'int a;' and the empty one after its last line end: 7 + 1 characters as the search counts them.
+        assert.deepStrictEqual(asked, [['a.c', 1_000], ['b.c', 992]]);
+        // What the search read may be cut: a quote of the file reads it again, whole, as lines() always did.
+        assert.deepStrictEqual(await lookup.lines('a.c'), ['int a;', '']);
+        assert.deepStrictEqual(asked[2], ['a.c', undefined]);
+    });
+
+    test('a file larger than the bound is read up to the end of the line the search stops in, and no further', async function () {
+        const file = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'cda-source-within-'))), 'unit.c');
+        try {
+            /** The lines the search scans of a whole text with `maxChars` left: up to the one that reaches the bound. */
+            const scanned = (text: string, maxChars: number): string[] => {
+                const lines = text.split(/\r?\n/);
+                let characters = 0;
+                const taken: string[] = [];
+                for (const line of lines) {
+                    if (characters >= maxChars) {
+                        break;
+                    }
+                    characters += line.length + 1;
+                    taken.push(line);
+                }
+                return taken;
+            };
+            const texts = [
+                'int a;\nint b;\nneedle();\nint c;\n',
+                'int a;\r\nint b;\r\n\r\n\r\nneedle(); /* üß \u{1F600} */\r\nint c;\r\nint d;',
+                `${'x'.repeat(50)}\nääää\n${'y'.repeat(30)}\r\nz\n`,
+            ];
+            for (const text of texts) {
+                fs.writeFileSync(file, text);
+                for (const maxChars of [1, 5, 7, 8, 9, 14, 20, 33, 52, 60, 200]) {
+                    for (const chunkBytes of [1, 3, 7, 1_024]) {
+                        const read = await readTextWithin(file, maxChars, chunkBytes);
+                        const expected = scanned(text, maxChars);
+                        const got = read.split(/\r?\n/);
+                        assert.deepStrictEqual(got.slice(0, expected.length), expected, `${JSON.stringify(text)} within ${maxChars} in chunks of ${chunkBytes}`);
+                        if (Buffer.byteLength(text) > maxChars) {
+                            assert.ok(got.length <= expected.length + 1, `no line after the one the search stops in: ${JSON.stringify(read)}`);
+                        } else {
+                            assert.strictEqual(read, text, 'a file within the bound is read whole, as it is');
+                        }
+                    }
+                }
+            }
+            // A line longer than the tail allowed after the bound is cut; the part of a name at the cut is blanked, and the
+            // line keeps its length, so that the search counts it to the end of its budget as it did the whole line.
+            fs.writeFileSync(file, `${'w'.repeat(10)} needle_on_and_on();\nint a;\n`);
+            assert.deepStrictEqual((await readTextWithin(file, 3, 4, 15)).split(/\r?\n/), [`${'w'.repeat(10)}${' '.repeat(10)}`]);
+            // A long run of name characters before the cut, as in a generated table of base64 strings, is blanked in one pass.
+            fs.writeFileSync(file, `"${'A'.repeat(300_000)}";\n`);
+            const run = await readTextWithin(file, 3, 65_536, 100_000);
+            assert.ok(run.length > 100_000 && /^" +$/.test(run), 'the cut run is blanked, its length kept');
+        } finally {
+            fs.rmSync(path.dirname(file), { recursive: true, force: true });
+        }
     });
 
     test('a file URI of the server is a path, percent signs decoded', () => {

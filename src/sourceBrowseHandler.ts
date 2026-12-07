@@ -336,7 +336,7 @@ export class SourceBrowseHandler {
         const settings = this.host.clangdSettings();
         const client = await acquireClangdClient(this.host.clangdExtension(), settings, what, this.host.clock, deadline);
         const index = new ClientIndex(client, this.host);
-        const lookup = new Lookup(index, this.host.clock, deadline, (file) => this.host.readText(file), canonicalPath);
+        const lookup = new Lookup(index, this.host.clock, deadline, (file, maxChars) => this.host.readText(file, maxChars), canonicalPath);
 
         const sources = database.units.filter((unit) => SOURCE_UNIT.test(unit));
         const own = sources.filter((unit) => canonicalPath(unit).startsWith(solution + path.sep));

@@ -29,10 +29,77 @@
  */
 
 import * as fs from 'fs';
+import { StringDecoder } from 'string_decoder';
 import { samePath } from '../bootstrapState';
 
 /** Canonical paths remembered at most, before the memory starts again. */
 const KNOWN_PATHS = 2_000;
+/** Bytes read at a time by `readTextWithin`. */
+const CHUNK_BYTES = 1024 * 1024;
+/** Characters of the line that reaches the bound read at most after the bound. */
+const LINE_TAIL_CHARS = 16 * 1024 * 1024;
+
+/**
+ * The text of `file` as far as a search that counts each line's characters
+ * and one for its end (the lines split at `\n` or `\r\n`) reads it before
+ * it reaches `maxChars`: every line up to the one that reaches the bound,
+ * that one whole. A file whose size in bytes is within the bound is read
+ * whole, as it is. A line that goes on for more than `tailChars` after the
+ * bound is cut there, the part of a name at the cut blanked. So one huge
+ * generated file costs memory in proportion to the bound, not to its size.
+ */
+export async function readTextWithin(file: string, maxChars: number, chunkBytes = CHUNK_BYTES, tailChars = LINE_TAIL_CHARS): Promise<string> {
+    const handle = await fs.promises.open(file, 'r');
+    try {
+        // A UTF-8 file has at least as many bytes as the search counts characters.
+        if ((await handle.stat()).size <= maxChars) {
+            return await handle.readFile('utf8');
+        }
+        const decoder = new StringDecoder('utf8');
+        const buffer = Buffer.alloc(chunkBytes);
+        const lines: string[] = [];
+        let pending = '';
+        let characters = 0;
+        for (;;) {
+            const { bytesRead } = await handle.read(buffer, 0, chunkBytes, null);
+            const text = bytesRead === 0 ? decoder.end() : decoder.write(buffer.subarray(0, bytesRead));
+            // Only the new text is looked at for line ends: a long line is not split again with every chunk.
+            const parts = text.split('\n');
+            parts[0] = pending + parts[0];
+            pending = parts.pop() ?? '';
+            for (const part of parts) {
+                const line = part.endsWith('\r') ? part.slice(0, -1) : part;
+                lines.push(line);
+                characters += line.length + 1;
+                if (characters >= maxChars) {
+                    return lines.join('\n');
+                }
+            }
+            if (bytesRead === 0) {
+                return [...lines, pending].join('\n');
+            }
+            if (characters + pending.length > maxChars + tailChars) {
+                return [...lines, blankTrailingName(pending)].join('\n');
+            }
+        }
+    } finally {
+        await handle.close();
+    }
+}
+
+/**
+ * `text` with the name it ends in, if it ends in one, turned into spaces: the
+ * part of a name at a cut is no name, and the length stays, so the search
+ * counts the cut line as long as it is. A walk back from the end, not a
+ * pattern, so that a long run costs one pass.
+ */
+function blankTrailingName(text: string): string {
+    let start = text.length;
+    while (start > 0 && /[A-Za-z0-9_$]/.test(text[start - 1])) {
+        start--;
+    }
+    return start === text.length ? text : text.slice(0, start) + ' '.repeat(text.length - start);
+}
 
 /**
  * A path with its symbolic links resolved; the path itself when it does not exist.

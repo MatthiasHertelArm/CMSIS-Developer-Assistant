@@ -106,7 +106,8 @@ export class Lookup {
         readonly index: SourceIndex,
         private readonly clock: Clock,
         readonly deadline: number,
-        private readonly readText: (file: string) => Promise<string | undefined>,
+        /** The text of a file; with `maxChars`, of a file larger than that, only as far as `readTextWithin` reads it. */
+        private readonly readText: (file: string, maxChars?: number) => Promise<string | undefined>,
         /** A path as the roots spell it: symbolic links resolved. */
         readonly canonical: (file: string) => string = (file) => file,
     ) { }
@@ -137,6 +138,19 @@ export class Lookup {
             this.texts.set(file, read);
         }
         return read;
+    }
+
+    /**
+     * The lines of `file` as `lines` has them, but of a file this call has
+     * neither opened nor read yet only as far as a search with `maxChars`
+     * characters left reads it. The text is not kept for the call: it may be
+     * cut, and a later quote of the file reads it whole, as `lines` does.
+     */
+    linesWithin(file: string, maxChars: number): Promise<string[] | undefined> {
+        if (this.texts.has(file) || this.documents.has(file)) {
+            return this.lines(file);
+        }
+        return this.readText(file, maxChars).then((text) => text?.split(/\r?\n/), () => undefined);
     }
 
     /** A request the server may refuse because it has not heard of the document yet: repeated with a growing pause. */
@@ -545,7 +559,8 @@ export async function searchUseSites(lookup: Lookup, units: readonly string[], n
         if (found.length >= limits.places || files >= limits.files || characters >= limits.characters || !lookup.hasTime(TIME_LEFT_MS)) {
             break;
         }
-        const lines = await lookup.lines(unit);
+        // Only as much of a file as the characters left can scan: one huge generated unit is not read whole.
+        const lines = await lookup.linesWithin(unit, limits.characters - characters);
         files++;
         if (lines === undefined) {
             continue;
