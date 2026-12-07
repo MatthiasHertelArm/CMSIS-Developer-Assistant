@@ -767,6 +767,50 @@ suite('the emulator and a project\'s .cmsis/docs.yml: changed in place, watched 
         assert.ok(fs.existsSync(local), 'the project\'s file is never deleted');
     });
 
+    test('a project whose .cmsis is a link to the user\'s folder keeps no project documents there; a link to another folder does', async function () {
+        if (process.platform === 'win32' || process.getuid?.() === 0) {
+            this.skip(); // links need rights on Windows; root is not the user
+        }
+        const { service } = aWindow(false);
+        const root = path.join(base, 'home', '.cmsis');
+        const user = '# the user\'s own comment\ndocs:\n  boards:\n    - board: STMicroelectronics::B-U585I-IOT02A:C\n      docs:\n        - name: docs/b.pdf\n          title: Mine\n';
+        fs.mkdirSync(root, { recursive: true });
+        fs.writeFileSync(path.join(root, 'docs.yml'), user);
+        const local = path.join(path.dirname(solution), 'docs', 'b.pdf');
+        fs.mkdirSync(path.dirname(local), { recursive: true });
+        fs.writeFileSync(local, PDF);
+        const dotCmsis = path.dirname(projectInventoryFile(solution));
+        fs.symlinkSync(root, dotCmsis);
+        await assert.rejects(service.addDocument(BOARD, local, { title: 'Theirs', scope: 'project', solution }), /is the user's inventory/);
+        assert.strictEqual(fs.readFileSync(path.join(root, 'docs.yml'), 'utf-8'), user, 'the user\'s docs.yml keeps every byte');
+        // A link to a folder that is not the user's is the project's folder, as before.
+        fs.rmSync(dotCmsis);
+        fs.mkdirSync(path.join(base, 'shared'));
+        fs.symlinkSync(path.join(base, 'shared'), dotCmsis);
+        await service.addDocument(BOARD, local, { title: 'Theirs', scope: 'project', solution });
+        assert.match(fs.readFileSync(path.join(base, 'shared', 'docs.yml'), 'utf-8'), /name: docs\/b\.pdf/);
+        assert.strictEqual(fs.readFileSync(path.join(root, 'docs.yml'), 'utf-8'), user);
+    });
+
+    test('a project .cmsis that leads to the user\'s folder by another name of it is refused too, and the reason names the link', async function () {
+        const root = path.join(base, 'home', '.cmsis');
+        const alias = `/System/Volumes/Data${root}`;
+        fs.mkdirSync(root, { recursive: true });
+        if (process.platform !== 'darwin' || process.getuid?.() === 0 || !fs.existsSync(alias)) {
+            this.skip(); // a second name of the same folder without root rights: the firmlinked data volume of macOS
+        }
+        const { service } = aWindow(false);
+        const user = 'docs:\n  boards:\n    - board: STMicroelectronics::B-U585I-IOT02A:C\n      docs:\n        - name: docs/b.pdf\n          title: Mine\n';
+        fs.writeFileSync(path.join(root, 'docs.yml'), user);
+        const local = path.join(path.dirname(solution), 'docs', 'b.pdf');
+        fs.mkdirSync(path.dirname(local), { recursive: true });
+        fs.writeFileSync(local, PDF);
+        fs.symlinkSync(alias, path.dirname(projectInventoryFile(solution)));
+        await assert.rejects(service.addDocument(BOARD, local, { title: 'Theirs', scope: 'project', solution }),
+            /is the user's inventory through a link of the project's \.cmsis/);
+        assert.strictEqual(fs.readFileSync(path.join(root, 'docs.yml'), 'utf-8'), user);
+    });
+
     test('the first project document, added by another window into a .cmsis folder that was not there, is announced', async function () {
         if (UNDER_STRYKER) {
             this.skip();

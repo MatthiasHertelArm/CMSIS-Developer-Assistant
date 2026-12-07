@@ -370,6 +370,20 @@ function realPath(file: string): string {
     }
 }
 
+/** Whether two folders are one: the same path with links resolved, or the same device and inode (a bind mount, a firmlink). */
+function sameFolder(one: string, other: string): boolean {
+    if (realPath(one) === realPath(other)) {
+        return true;
+    }
+    try {
+        const a = fs.statSync(one);
+        const b = fs.statSync(other);
+        return a.dev === b.dev && a.ino === b.ino;
+    } catch {
+        return false;
+    }
+}
+
 /** The emulated service. */
 export class EmulatedDocumentService implements DocumentService {
     readonly version = DOCUMENT_SERVICE_VERSION;
@@ -927,8 +941,13 @@ export class EmulatedDocumentService implements DocumentService {
 
     private saveProject(solution: string, inventory: ProjectInventory): void {
         const file = projectInventoryFile(solution);
+        // A project .cmsis that is a link to the user's folder is the user's folder too. The service's root is that folder
+        // (~/.cmsis) wherever the extension builds it; a test's root keeps the test out of the developer's home.
         if (path.resolve(file) === path.join(os.homedir(), '.cmsis', 'docs.yml') || path.resolve(file) === path.resolve(this.inventoryFile)) {
             throw new Error(`${file} is the user's inventory; a csolution in the home folder cannot keep project documents`);
+        }
+        if (process.platform !== 'win32' && sameFolder(path.dirname(file), path.dirname(this.inventoryFile))) {
+            throw new Error(`${file} is the user's inventory through a link of the project's .cmsis; it cannot keep project documents`);
         }
         if (inventory.foreign) {
             throw new Error(`${inventory.foreign}; it is not changed`);
