@@ -345,7 +345,7 @@
         "cmsis-developer-assistant.packDocs.inventoryRequests": {
           "type": "boolean",
           "default": false,
-          "description": "When fetch_doc cannot get a document the CMSIS view lists, write the reason into that document's error in CMSIS Solution's ~/.cmsis/docs.yml, so the view shows what the agent waits for. Only that one field of that one entry is changed, and cleared again when a later fetch succeeds."
+          "description": "When fetch_doc cannot get a document, write the reason into that document's error in CMSIS Solution's ~/.cmsis/docs.yml, so the CMSIS view shows what the agent waits for. A change applies to each request made after it, a request made again included; a line already written stays until its request ends or is made again."
         },
         "cmsis-developer-assistant.packDocs.documentService": {
           "type": "string",
