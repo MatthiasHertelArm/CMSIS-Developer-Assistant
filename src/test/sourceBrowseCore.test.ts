@@ -22,6 +22,7 @@
  */
 
 import * as assert from 'assert';
+import * as childProcess from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -153,6 +154,21 @@ suite('Source browsing: the compile database and its index', () => {
         assert.strictEqual(readCompileDatabase(folder), undefined);
         fs.writeFileSync(path.join(folder, 'compile_commands.json'), 'not json');
         assert.strictEqual(readCompileDatabase(folder), undefined);
+    });
+
+    test('a compile database that is a named pipe gives nothing at once, instead of blocking on the read', function () {
+        if (process.platform === 'win32') {
+            this.skip();
+        }
+        this.timeout(20_000);
+        childProcess.execFileSync('mkfifo', [path.join(folder, 'compile_commands.json')]);
+        // In a child process: a read that blocks there cannot hang this test host. Electron runs as Node there.
+        const module = path.resolve(__dirname, '..', 'core', 'sourceBrowse', 'context.js');
+        const child = childProcess.spawnSync(process.execPath,
+            ['-e', `process.stdout.write(String(require(${JSON.stringify(module)}).readCompileDatabase(${JSON.stringify(folder)})))`],
+            { env: { ...process.env, ELECTRON_RUN_AS_NODE: '1' }, timeout: 5_000, encoding: 'utf8' });
+        assert.strictEqual(child.signal, null, 'the read of the pipe did not block until the limit');
+        assert.strictEqual(child.stdout, 'undefined');
     });
 
     test('the context is named by the one cbuild.yml beside the database or above it', () => {
