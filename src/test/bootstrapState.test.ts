@@ -35,6 +35,7 @@ import {
     strayDropInNote,
     targetStatusLine,
 } from '../core/bootstrapState';
+import { declaredTargetNames, listTargetTypes, parseTargetRef, resolveTargetSelection } from '../core/cmsisTarget';
 import type { SolutionFileAnswer } from '../core/solutionAnswers';
 import { errorDetail, isErrorCode } from '../core/toolResult';
 import { findSolutionFiles } from '../utils/solutionFiles';
@@ -90,6 +91,32 @@ suite('Bootstrap state', () => {
         const many = Array.from({ length: 15 }, (_, index) => `T${index}`);
         assert.strictEqual(targetStatusLine({ active: 'T0', declared: [...many, 'T0'] }),
             `Active target: T0 (declared: ${many.slice(0, 12).join(', ')}, … 3 more)`, 'at most twelve, a repeated name once');
+    });
+
+    test('the active-target line: the unnamed set of a type with named sets reads type@, the exact selector (m07-3)', () => {
+        // CMSIS Solution 1.74.0 lists an unnamed set as the bare type; cmsis_action takes a bare type as any set of it.
+        assert.strictEqual(targetStatusLine({ active: 'HP@release', declared: ['HP', 'HP@release', 'HE'] }),
+            'Active target: HP@release (declared: HP@, HP@release, HE)');
+        assert.strictEqual(targetStatusLine({ active: 'HP', declared: ['HP', 'HP@release', 'HE'] }),
+            'Active target: HP@ (declared: HP@, HP@release, HE)');
+        assert.strictEqual(targetStatusLine({ declared: ['HP@release', 'HP'] }), 'Active target: none selected (declared: HP@release, HP@)');
+        // A type without named sets, a type with named sets only, and an unknown list keep their spelling.
+        assert.strictEqual(targetStatusLine({ active: 'HE', declared: ['HE', 'HP@debug', 'HP@release'] }),
+            'Active target: HE (declared: HE, HP@debug, HP@release)');
+        assert.strictEqual(targetStatusLine({ active: 'HP' }), 'Active target: HP');
+        assert.strictEqual(targetStatusLine({ active: 'HP', declared: ['HP@release'] }), 'Active target: HP (declared: HP@release)');
+        // A long list keeps its count and spelling (membership by Set, not by a scan per name).
+        const long = Array.from({ length: 3000 }, (_, index) => [`T${index}`, `T${index}@debug`]).flat();
+        assert.strictEqual(targetStatusLine({ active: 'T0', declared: long }),
+            'Active target: T0@ (declared: T0@, T0@debug, T1@, T1@debug, T2@, T2@debug, T3@, T3@debug, T4@, T4@debug, T5@, T5@debug, … 5988 more)');
+        // The list read from the csolution when CMSIS Solution lists none: the same spelling, and HP@ selects the unnamed set.
+        const types = listTargetTypes('solution:\n  target-types:\n    - type: HP\n      target-set:\n        - set:\n        - set: release\n'
+            + '    - type: HE\n');
+        const fromFile = declaredTargetNames(types);
+        assert.strictEqual(targetStatusLine({ active: 'HP@release', declared: fromFile }), 'Active target: HP@release (declared: HP@, HP@release, HE)');
+        const unnamed = parseTargetRef('HP@');
+        assert.ok(unnamed);
+        assert.deepStrictEqual(resolveTargetSelection(types, unnamed), { ok: true, type: 'HP', set: '', setIndex: 0, name: 'HP' });
     });
 
     test('the active-solution line: the csolution and its innermost workspace folder, none, or nothing to say (#124)', () => {
