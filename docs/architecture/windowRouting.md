@@ -234,8 +234,8 @@ keep refusing the tie: their manuals belong to one window's target.
 
 The source ops (`source_find`, `source_get`) take the ladder like the
 build-artefact ops, with one addition for a symbol id. An id is a place,
-`name@path:line:column`, with the path relative to the solution folder of
-the window that wrote it: it names no window, and read in another window it
+`name@path:line:column`, with the path relative to the first workspace
+folder of the window that wrote it: it names no window, and read in another window it
 would be a place in another project. A pinned session shows it: an absolute
 `fileFullPath` sends `source_find` to the file's window, and the pin would
 take the `source_get` with the id from that answer. So every session

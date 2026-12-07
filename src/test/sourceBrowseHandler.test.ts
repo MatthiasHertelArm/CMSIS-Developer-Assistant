@@ -222,6 +222,8 @@ suite('Source browsing: the handler', () => {
         const missing = await refusal(find({ fileFullPath: 'src/none.c' }));
         assert.strictEqual(missing.code, 'INVALID_ARGUMENT');
         assert.match(missing.message, /fileFullPath 'src\/none\.c' is not a file/);
+        // A relative path starts at the first workspace folder, as the first line of every reply says.
+        assert.match(missing.hint ?? '', /a path relative to the first workspace folder,/);
         const assembler = await refusal(find({ fileFullPath: 'src/startup.s' }));
         assert.strictEqual(assembler.code, 'INVALID_ARGUMENT');
         assert.match(assembler.message, /is no C or C\+\+ document for VS Code \(language 'arm'\)/);

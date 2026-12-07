@@ -276,7 +276,7 @@ export class SourceBrowseHandler {
     private refuseForeignShare(file: string, session: Session, what: string): void {
         if (!mayProbe(file, session.places)) {
             throw new ToolError('INVALID_ARGUMENT',
-                `${what} lies on the network share ${networkShareOf(file)}, which holds neither the solution folder, the pack root nor a unit of the compile database: it is not opened.`,
+                `${what} lies on the network share ${networkShareOf(file)}, which holds neither the first workspace folder, the pack root nor a unit of the compile database: it is not opened.`,
                 'Pass a file of the project; a file of another share is read only when the user opens a folder there.');
         }
     }
@@ -290,7 +290,7 @@ export class SourceBrowseHandler {
         }
         if (file === undefined || !fs.existsSync(file)) {
             throw new Refusal('INVALID_ARGUMENT', `fileFullPath '${given}' is not a file${file !== undefined && file !== given ? ` (${file})` : ''}.`,
-                `Pass an absolute path, a path relative to the solution folder, or ${PACK_ROOT_VARIABLE}/… as the replies write it.`);
+                `Pass an absolute path, a path relative to the first workspace folder, or ${PACK_ROOT_VARIABLE}/… as the replies write it.`);
         }
         return canonicalPath(file);
     }

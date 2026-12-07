@@ -114,11 +114,11 @@ tells clangd, and no editor appears.
   in it so that it is found again nearby when the file changed, and so that
   the place answers only while the name stands there as a whole name: after
   a rename of `foo` to `foobar` the id of `foo` does not answer for
-  `foobar`. Paths are shown relative to the solution folder and under
-  `${CMSIS_PACK_ROOT}`, as `cbuild-run.yml` writes them. On Windows a path
-  or an id on a network share is looked at only when the solution folder,
-  the pack root or a unit of the compile database lies on the same share
-  (`mayProbe`): even the check that the file exists contacts the server.
+  `foobar`. Paths are shown relative to the first workspace folder and under
+  `${CMSIS_PACK_ROOT}`. On Windows a path or an id on a network share is
+  looked at only when a workspace folder of the window, the pack root or a
+  unit of the compile database lies on the same share (`mayProbe`): even
+  the check that the file exists contacts the server.
 - **One file is one document, whatever its path is spelled like.** clangd and
   the roots name a file by its real path. The editor names a document by the
   path it was opened with: through a symbolic link when the workspace folder
@@ -137,8 +137,8 @@ tells clangd, and no editor appears.
   with its source text, and an entry that is a symbol is written as an id.
 - **Routing.** The two ops ride the documentation dispatch. An absolute
   `fileFullPath` sends a call to the window that owns the file; a path
-  relative to a solution names no window and follows the session. An id has
-  such a path, so the router sends a `source_get` with an id to the window
+  relative to the first workspace folder names no window and follows the
+  session. An id has such a path, so the router sends a `source_get` with an id to the window
   that answered the session's last source call, which wrote it unless a
   source call went to another window since ([windowRouting.md](windowRouting.md)).
 
