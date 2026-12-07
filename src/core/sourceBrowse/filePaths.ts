@@ -165,3 +165,55 @@ function mayBeSameFile(a: string, b: string): boolean {
         return true;
     }
 }
+
+/**
+ * The network share a Windows path lies on, `\\server\share` in lower case
+ * (`\\server` when it names no share): a UNC path with either slash, also in
+ * the `\\?\UNC\` form; another path of the device namespace
+ * (`\\?\GLOBALROOT\…`, `\\.\pipe\…`) is taken for a share of its own.
+ * Undefined for a local path (a drive, `\\?\C:\`, a relative one), and
+ * for every path on another platform, where
+ * `\\server\share` is a relative name and `//server` a local folder. Only
+ * the text is read: deciding must not contact the server.
+ */
+export function networkShareOf(file: string, platform: NodeJS.Platform = process.platform): string | undefined {
+    if (platform !== 'win32') {
+        return undefined;
+    }
+    const long = /^[\\/]{2}[?.][\\/]UNC[\\/]+([^\\/]+)(?:[\\/]+([^\\/]+))?/i.exec(file);
+    const device = long ? null : /^[\\/]{2}([?.])(?=[\\/]|$)(?:[\\/]+([^\\/]*))?/.exec(file);
+    if (device) {
+        // Of the device namespace only a drive is known to be local; anything else (GLOBALROOT, a volume, a pipe)
+        // may reach a server, so it counts as a share of its own, which no project place has.
+        return /^[A-Za-z]:$/.test(device[2] ?? '') ? undefined : `\\\\${device[1]}\\${device[2] ?? ''}`.toLowerCase();
+    }
+    const unc = long ?? /^[\\/]{2}([^\\/]+)(?:[\\/]+([^\\/]+))?/.exec(file);
+    if (!unc) {
+        return undefined;
+    }
+    return (unc[2] === undefined ? `\\\\${unc[1]}` : `\\\\${unc[1]}\\${unc[2]}`).toLowerCase();
+}
+
+/**
+ * Whether `file` may be looked at on disk: a local path always; a path on a
+ * network share only when one of `places` (the solution folder, the pack
+ * root, the units of the compile database) lies on the same share, so that
+ * a path an agent passes never makes Windows contact a server the project
+ * does not use already.
+ */
+export function mayProbe(file: string, places: Iterable<string | undefined>, platform: NodeJS.Platform = process.platform): boolean {
+    const share = networkShareOf(file, platform);
+    if (share === undefined) {
+        return true;
+    }
+    if (/^\\\\[?.]\\/.test(share)) {
+        // A path of the device namespace other than a drive: what it reaches is not known from its text.
+        return false;
+    }
+    for (const place of places) {
+        if (place !== undefined && networkShareOf(place, platform) === share) {
+            return true;
+        }
+    }
+    return false;
+}

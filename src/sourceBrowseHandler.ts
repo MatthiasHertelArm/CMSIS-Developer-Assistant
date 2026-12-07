@@ -39,7 +39,7 @@ import type { PackDocsLog } from './core/packDocs/host';
 import { settleWithin } from './core/solutionApi';
 import { LanguageClientLike, acquireClangdClient, isRunning } from './core/sourceBrowse/clangdApi';
 import { CompileDatabase, compileCommandsDirOf, contextNameOf, indexCoverage, readCompileDatabase, substituteVariables } from './core/sourceBrowse/context';
-import { canonicalPath } from './core/sourceBrowse/filePaths';
+import { canonicalPath, mayProbe, networkShareOf } from './core/sourceBrowse/filePaths';
 import type { SourceBrowseHost } from './core/sourceBrowse/host';
 import { isCallable, isRecord } from './core/sourceBrowse/hoverText';
 import { LspError, OpenedDocument, ServerInfo, SourceIndex } from './core/sourceBrowse/protocol';
@@ -119,6 +119,8 @@ interface Session {
     /** True while clangd has not written a shard for every unit: it is still building the index. */
     building: boolean;
     deadline: number;
+    /** The places the project already uses: every workspace folder, the pack root, the units under both spellings. */
+    places: string[];
 }
 
 /** A trimmed string argument; undefined when it is empty or no string. */
@@ -219,7 +221,7 @@ export class SourceBrowseHandler {
             const { lookup, roots } = session;
             let body: string;
             if (given !== undefined) {
-                const file = this.fileArgument(given, roots);
+                const file = this.fileArgument(given, session);
                 const shown = displayPath(file, roots);
                 if (line === undefined && name === undefined) {
                     body = renderOutline(shown, await outlineOf(lookup, file), limit);
@@ -266,9 +268,26 @@ export class SourceBrowseHandler {
         return fitBudget(`${renderIndexState(state, session.roots)}\n\n${body}`, maxChars);
     }
 
+    /**
+     * Refuses a path on a network share the project does not use, before
+     * anything looks at it: on Windows even a check that it exists contacts
+     * the server, and may send the user's credentials (`mayProbe`).
+     */
+    private refuseForeignShare(file: string, session: Session, what: string): void {
+        if (!mayProbe(file, session.places)) {
+            throw new ToolError('INVALID_ARGUMENT',
+                `${what} lies on the network share ${networkShareOf(file)}, which holds neither the solution folder, the pack root nor a unit of the compile database: it is not opened.`,
+                'Pass a file of the project; a file of another share is read only when the user opens a folder there.');
+        }
+    }
+
     /** The absolute, existing file a path argument names. */
-    private fileArgument(given: string, roots: PathRoots): string {
+    private fileArgument(given: string, session: Session): string {
+        const { roots } = session;
         const file = resolvePath(given, roots);
+        if (file !== undefined) {
+            this.refuseForeignShare(file, session, `fileFullPath '${given}'`);
+        }
         if (file === undefined || !fs.existsSync(file)) {
             throw new ToolError('INVALID_ARGUMENT', `fileFullPath '${given}' is not a file${file !== undefined && file !== given ? ` (${file})` : ''}.`,
                 `Pass an absolute path, a path relative to the solution folder, or ${PACK_ROOT_VARIABLE}/… as the replies write it.`);
@@ -339,7 +358,8 @@ export class SourceBrowseHandler {
         const lookup = new Lookup(index, this.host.clock, deadline, (file, maxChars) => this.host.readText(file, maxChars), canonicalPath);
 
         const sources = database.units.filter((unit) => SOURCE_UNIT.test(unit));
-        const own = sources.filter((unit) => canonicalPath(unit).startsWith(solution + path.sep));
+        const canonicalSources = sources.map(canonicalPath);
+        const own = sources.filter((unit, at) => canonicalSources[at].startsWith(solution + path.sep));
         const units = [...own, ...sources.filter((unit) => !own.includes(unit))];
         const youngSince = await this.prime(lookup, client, folder, units, log);
         let coverage = indexCoverage(database);
@@ -354,7 +374,8 @@ export class SourceBrowseHandler {
         }
         const building = coverage === undefined || coverage.indexed < coverage.total;
         const young = this.host.clock.now() - youngSince < YOUNG_MS;
-        return { client, lookup, roots, database, state, units, young, building, deadline };
+        const places = [...folders, solution, ...(roots.packRoot === undefined ? [] : [roots.packRoot]), ...database.units, ...canonicalSources];
+        return { client, lookup, roots, database, state, units, young, building, deadline, places };
     }
 
     /**
@@ -495,6 +516,7 @@ export class SourceBrowseHandler {
         if (id === undefined) {
             return this.byName(session, given, limit);
         }
+        this.refuseForeignShare(id.file, session, `The id ${given}`);
         if (fs.existsSync(id.file)) {
             const file = canonicalPath(id.file);
             const lines = (await lookup.document(file)).text.split(/\r?\n/);

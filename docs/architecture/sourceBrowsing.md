@@ -115,7 +115,10 @@ tells clangd, and no editor appears.
   the place answers only while the name stands there as a whole name: after
   a rename of `foo` to `foobar` the id of `foo` does not answer for
   `foobar`. Paths are shown relative to the solution folder and under
-  `${CMSIS_PACK_ROOT}`, as `cbuild-run.yml` writes them.
+  `${CMSIS_PACK_ROOT}`, as `cbuild-run.yml` writes them. On Windows a path
+  or an id on a network share is looked at only when the solution folder,
+  the pack root or a unit of the compile database lies on the same share
+  (`mayProbe`): even the check that the file exists contacts the server.
 - **One file is one document, whatever its path is spelled like.** clangd and
   the roots name a file by its real path. The editor names a document by the
   path it was opened with: through a symbolic link when the workspace folder
