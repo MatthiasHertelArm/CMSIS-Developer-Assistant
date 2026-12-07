@@ -244,7 +244,7 @@
             "fn": "agentConfigHasServer",
             "agent": "json/mcpServers",
             "content": "{\"mcpServers\": {\"cmsis-developer-assistant\": {}}, // c\n}",
-            "output": false
+            "output": true
           },
           {
             "fn": "agentConfigHasServer",
@@ -6918,6 +6918,11 @@
         },
         {
           "ev": "write",
+          "path": "<w>/home/.gemini/antigravity/mcp_config.json",
+          "atomic": true
+        },
+        {
+          "ev": "write",
           "path": "<w>/home/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
           "atomic": true
         },
@@ -6948,7 +6953,7 @@
         },
         {
           "ev": "info",
-          "message": "CMSIS Developer Assistant: brought the MCP server entry up to date in 5 agent configuration(s)."
+          "message": "CMSIS Developer Assistant: brought the MCP server entry up to date in 6 agent configuration(s)."
         }
       ],
       "globalState": {},
@@ -6957,7 +6962,7 @@
         "home/.codex/config.toml": "model = \"o3\"\n\n[mcp_servers.cmsis-debugmcp.env]\nX = \"1\"\n\n[mcp_servers.other]\nurl = \"http://other/mcp\"\n\n[mcp_servers.cmsis-developer-assistant]\nurl = \"http://localhost:3001/mcp\"\n",
         "home/.copilot/mcp-config.json": "{\n  \"mcpServers\": {\n    \"cmsis-developer-assistant\": {\n      \"type\": \"http\",\n      \"url\": \"http://localhost:3001/mcp\",\n      \"tools\": [\n        \"*\"\n      ]\n    }\n  }\n}",
         "home/.cursor/mcp.json": "{\n  \"mcpServers\": {\n    \"cmsis-developer-assistant\": {\n      \"url\": \"http://localhost:3001/mcp\",\n      \"autoApprove\": [\n        \"x\"\n      ]\n    }\n  }\n}",
-        "home/.gemini/antigravity/mcp_config.json": "<unchanged seed>",
+        "home/.gemini/antigravity/mcp_config.json": "{\n  // JSONC\n  \"mcpServers\": {\n    \"cmsis-developer-assistant\": {\n      \"autoApprove\": [],\n      \"disabled\": false,\n      \"timeout\": 180,\n      \"type\": \"streamableHttp\",\n      \"url\": \"http://localhost:3001/mcp\"\n    }\n  }\n}\n",
         "home/Library/Application Support/Claude/claude_desktop_config.json": "{\n  \"mcpServers\": {\n    \"cmsis-developer-assistant\": {\n      \"command\": \"npx\",\n      \"args\": [\n        \"-y\",\n        \"mcp-remote\",\n        \"http://localhost:3001/mcp\"\n      ]\n    }\n  }\n}",
         "home/Library/Application Support/Code/User/globalStorage/rooveterinaryinc.roo-cline/settings/mcp_settings.json": "{\n  \"mcpServers\": {\n    \"cmsis-developer-assistant\": {\n      \"autoApprove\": [],\n      \"disabled\": false,\n      \"timeout\": 180,\n      \"type\": \"streamableHttp\",\n      \"url\": \"http://localhost:3001/mcp\"\n    }\n  }\n}",
         "home/Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json": "{\n  \"mcpServers\": {\n    \"cmsis-developer-assistant\": {\n      \"type\": \"streamableHttp\",\n      \"url\": \"http://localhost:3001/mcp\",\n      \"autoApprove\": [\n        \"a\"\n      ]\n    }\n  }\n}"
@@ -7399,12 +7404,39 @@
     {
       "id": "agents/migrate-cursor-target-unparseable",
       "about": "a JSONC ~/.cursor/mcp.json is not rewritten, and the old entry stays for a later run",
-      "events": [],
+      "events": [
+        {
+          "ev": "write",
+          "path": "<w>/home/.cursor/mcp.json",
+          "atomic": true
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/home/Library/Application Support/Cursor/User/globalStorage/cursor.mcp/settings/mcp_settings.json"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/home/Library/Application Support/Cursor/User/globalStorage/cursor.mcp/settings"
+        },
+        {
+          "ev": "remove",
+          "path": "<w>/home/Library/Application Support/Cursor/User/globalStorage/cursor.mcp"
+        },
+        {
+          "ev": "info",
+          "message": "CMSIS Developer Assistant: brought the MCP server entry up to date in 1 agent configuration(s)."
+        }
+      ],
       "globalState": {},
       "files": {
-        "home/.cursor/mcp.json": "<unchanged seed>",
-        "home/Library/Application Support/Cursor/User/globalStorage/cursor.mcp/settings/mcp_settings.json": "<unchanged seed>"
-      }
+        "home/.cursor/mcp.json": "{\n  // mine\n  \"mcpServers\": {\n    \"cmsis-developer-assistant\": {\n      \"url\": \"http://localhost:3001/mcp\"\n    }\n  }\n}\n"
+      },
+      "emptyDirs": [
+        "home/Library/Application Support/Cursor/User/globalStorage"
+      ],
+      "removedSeeds": [
+        "home/Library/Application Support/Cursor/User/globalStorage/cursor.mcp/settings/mcp_settings.json"
+      ]
     },
     {
       "id": "agents/migrate-cursor-old-file-without-entry",

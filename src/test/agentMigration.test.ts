@@ -189,12 +189,17 @@ suite('agent configuration: a server switched off in the agent stays off when on
 });
 
 suite('agent configuration: comments only where the agent reads them (m08-7)', () => {
-    const strictAgent: JsonAgentInfo = { id: 'cline', name: 'cline', displayName: 'Cline', configPath: '/nonexistent/c.json', configFormat: 'json', mcpServerFieldName: 'mcpServers' };
+    const strictAgent: JsonAgentInfo = { id: 'cline', name: 'cline', displayName: 'Cline', configPath: '/nonexistent/c.json', configFormat: 'json', mcpServerFieldName: 'mcpServers', readsComments: false };
     const commentAgent: JsonAgentInfo = { ...strictAgent, id: 'kilo', name: 'kilo', mcpServerFieldName: 'mcp', readsComments: true };
+    const { readsComments: _unsaid, ...unsaidAgent } = { ...strictAgent, id: 'cursor', name: 'cursor', displayName: 'Cursor' };
 
     test('a commented file registers the server only for an agent that reads comments', () => {
         assert.strictEqual(agentConfigHasServer(strictAgent, `{ "mcpServers": { "${SERVER_KEY}": {} }, // c\n}`), false);
         assert.strictEqual(agentConfigHasServer(commentAgent, `{ "mcp": { "${SERVER_KEY}": {} }, // c\n}`), true);
         assert.strictEqual(agentConfigHasServer(strictAgent, `{ "mcpServers": { "${SERVER_KEY}": {} } }`), true);
+    });
+
+    test('an agent whose file is not marked strict reads comments, as before the change', () => {
+        assert.strictEqual(agentConfigHasServer(unsaidAgent, `{ "mcpServers": { "${SERVER_KEY}": {} }, // c\n}`), true);
     });
 });

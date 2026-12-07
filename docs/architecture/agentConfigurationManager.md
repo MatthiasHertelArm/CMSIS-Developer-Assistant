@@ -76,9 +76,10 @@ bare `url` is SSE in older releases) with `timeout`; Kilo Code's sits under
 `mcp`, not `mcpServers`, as `type: 'remote'` with `url`, `enabled`, `oauth:
 false` and `timeout`. Both get the tool-call limit `TOOL_CALL_TIMEOUT_MS`
 (630 s), as Kimi Code does: Kilo would end a call after the MCP SDK's 60 s,
-and Gemini at exactly the 600 s a long call may take. A Kilo Code or Gemini
-CLI file with comments or trailing commas is read as JSONC (`readsComments`;
-the other agents' files must be strict JSON, as their readers may be), and the write
+and Gemini at exactly the 600 s a long call may take. A file with comments or
+trailing commas is read as JSONC, except for Roo Code and Cline, whose readers
+are strict JSON (`readsComments: false`): there a comment is refused and a file
+with trailing commas only is written back whole as strict JSON. The write
 edits only the deepest keys that changed (`rewriteJsonFile()`), so the
 comments elsewhere, also inside the server table, stay; the edited text is
 parsed again and written only when it gives the intended object, else the
