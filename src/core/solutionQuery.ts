@@ -174,7 +174,10 @@ async function listPacks(api: SolutionApi, query: SolutionQuery, clock: Clock, d
         notes.push('Install each with cmsis_action {action:\'install_pack\', pack:\'Vendor::Name@version\'}, then build again.');
     }
     if (scope === 'missing' && packs.length === 0) {
-        notes.push('Nothing to install for this context.');
+        // CMSIS Solution applies the name to the missing list too: an empty filtered list says nothing about the rest.
+        notes.push(text !== undefined
+            ? `No missing pack matches name '${text}': omit name to check for other missing packs.`
+            : 'Nothing to install for this context.');
     }
     return {
         text: [head, ...lines, ...notes].join('\n'),

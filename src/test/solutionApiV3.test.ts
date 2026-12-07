@@ -526,6 +526,31 @@ suite('CMSIS Solution API version 3 (2.9.1)', () => {
             ].join('\n'));
         });
 
+        test('packs missing with a name: an empty list is no claim that nothing is missing (p07-2)', async () => {
+            // CMSIS Solution 1.74.0 applies the name to the missing list as well.
+            const missing = [{ pack: 'Vendor::Board_DFP@1.0.0', origin: 'Blinky.csolution.yml' }, { pack: 'ARM::CMSIS@6.2.0', origin: 'Blinky.cproject.yml' }];
+            const api = v3({ getPacks: async (options?: ApiPackQuery) => {
+                const text = options?.filter?.text?.toLowerCase();
+                return { packs: missing.filter((entry) => !text || entry.pack.toLowerCase().includes(text)) };
+            } });
+            const filtered = await ask(api, { what: 'packs', scope: 'missing', context: 'Blinky.Debug+HP', name: 'Nordic' });
+            assert.strictEqual(filtered.text, [
+                'Packs (missing, name \'Nordic\', context Blinky.Debug+HP): none.',
+                'No missing pack matches name \'Nordic\': omit name to check for other missing packs.',
+            ].join('\n'));
+            assert.deepStrictEqual(filtered.data, { what: 'packs', scope: 'missing', context: 'Blinky.Debug+HP', total: 0, listed: 0, entries: [] });
+            const matched = await ask(api, { what: 'packs', scope: 'missing', context: 'Blinky.Debug+HP', name: 'cmsis' });
+            assert.match(matched.text, /^Packs \(missing, name 'cmsis', context Blinky\.Debug\+HP\): 1\.\n- ARM::CMSIS@6\.2\.0 /);
+            assert.match(matched.text, /\nInstall each with cmsis_action/);
+            const several = await ask(api, { what: 'packs', scope: 'missing', context: 'Blinky.Debug+HP' });
+            assert.match(several.text, /^Packs \(missing, context Blinky\.Debug\+HP\): 2\./);
+            // Without a name an empty list is the whole answer, as before.
+            const none = await ask(v3({ getPacks: async () => ({ packs: [] }) }), { what: 'packs', scope: 'missing', context: 'Blinky.Debug+HP' });
+            assert.strictEqual(none.text, 'Packs (missing, context Blinky.Debug+HP): none.\nNothing to install for this context.');
+            const used = await ask(v3({ getPacks: async () => ({ packs: [] }) }), { what: 'packs', scope: 'used', context: 'Blinky.Debug+HP', name: 'Nordic' });
+            assert.strictEqual(used.text, 'Packs (used, name \'Nordic\', context Blinky.Debug+HP): none.');
+        });
+
         test('packs: an unknown context is INVALID_ARGUMENT with the form a context has', async () => {
             const refused = await refusalOf(ask(v3(), { what: 'packs', scope: 'used', context: 'Nope' }), 'INVALID_ARGUMENT');
             assert.match(refused.message, /getPacks rejected \(Unknown context: Nope\)/);
