@@ -69,23 +69,23 @@ function inventoryText(userCopy: string, armCopy: string): string {
 }
 
 /** Runs `run` with the pickers of Add Document answered: the file, the parent by label, "For me", the title, the category. */
-async function withPickers(answers: { file: string; parent: string; title: string; category: string; whilePicking?: () => Promise<void> }, run: () => Promise<void>): Promise<void> {
+async function withPickers(answers: { file: string; url?: boolean; scope?: string; parent: string; title: string; category: string; whilePicking?: () => Promise<void> }, run: () => Promise<void>): Promise<string[]> {
     const win = vscode.window as unknown as Record<string, unknown>;
     const saved = ['showQuickPick', 'showOpenDialog', 'showInputBox', 'showInformationMessage', 'showWarningMessage', 'showErrorMessage'].map((name) => [name, win[name]] as const);
     const errors: string[] = [];
     win.showOpenDialog = async () => [vscode.Uri.file(answers.file)];
-    win.showInputBox = async () => answers.title;
+    win.showInputBox = async (options?: vscode.InputBoxOptions) => (options?.title === 'URL of the document' ? answers.file : answers.title);
     win.showInformationMessage = async () => undefined;
     win.showWarningMessage = async (text: string) => { errors.push(text); return undefined; };
     win.showErrorMessage = async (text: string) => { errors.push(text); return undefined; };
     win.showQuickPick = async (items: (vscode.QuickPickItem | string)[], options?: vscode.QuickPickOptions) => {
         const labelOf = (item: vscode.QuickPickItem | string): string => (typeof item === 'string' ? item : item.label);
-        if (options?.title === 'Add a document to the target') { return items.find((item) => labelOf(item).includes('A file')); }
+        if (options?.title === 'Add a document to the target') { return items.find((item) => labelOf(item).includes(answers.url ? 'A URL' : 'A file')); }
         if (options?.title === 'Which targets should see it?') {
             await answers.whilePicking?.();
             return items.find((item) => labelOf(item) === answers.parent);
         }
-        if (options?.title === 'Who should see it?') { return items.find((item) => labelOf(item) === 'For me'); }
+        if (options?.title === 'Who should see it?') { return items.find((item) => labelOf(item) === (answers.scope ?? 'For me')); }
         if (options?.title === 'Category') { return answers.category; }
         throw new Error(`An unexpected picker: ${options?.title}`);
     };
@@ -94,7 +94,7 @@ async function withPickers(answers: { file: string; parent: string; title: strin
     } finally {
         for (const [name, value] of saved) { win[name] = value; }
     }
-    assert.deepStrictEqual(errors, []);
+    return errors;
 }
 
 suite('CMSIS Solution document inventory through the documentation tools (2.9.2)', () => {
@@ -414,16 +414,33 @@ suite('CMSIS Solution document inventory through the documentation tools (2.9.2)
         assert.deepStrictEqual(handler.filingParent({ board: 'NUCLEO-F756ZG:Rev.B' }, file), { board: 'NUCLEO-F756ZG:Rev.B' });
         assert.deepStrictEqual(handler.filingParent({ core: 'Cortex-M7' }, file), { core: 'Cortex-M7' });
         assert.deepStrictEqual(handler.filingParent({ device: 'STM32F756NGHx' }, file), { device: 'STM32F756NGHx' });
+        // As before where the store would spell the copy folder otherwise (v3-2): `Guide?` becomes `Guide_`, which may meet a
+        // folder of another document, so the vendored folder is not used.
+        const copiesDir = (chosen.service as unknown as { copiesDir: string }).copiesDir;
+        fs.mkdirSync(path.join(copiesDir, 'STMicroelectronics', 'STM32F756ZGTx', 'guide_'), { recursive: true });
+        fs.writeFileSync(path.join(copiesDir, 'STMicroelectronics', 'STM32F756ZGTx', 'guide_', 'guide_.pdf'), 'kept');
+        assert.deepStrictEqual(handler.filingParent({ device: 'STM32F756ZGTx' }, path.join(world.root, 'Guide?.pdf')), { device: 'STM32F756ZGTx' }, 'v3-2');
+        assert.strictEqual(fs.readFileSync(path.join(copiesDir, 'STMicroelectronics', 'STM32F756ZGTx', 'guide_', 'guide_.pdf'), 'utf-8'), 'kept');
+        fs.rmSync(path.join(copiesDir, 'STMicroelectronics'), { recursive: true });
+        // As before for a name a row holds in its YAML escaping (v3-10): the row of `Other::STM32F756ZGTx` is found by value.
+        const before = fs.readFileSync(docsFile, 'utf-8');
+        const quoted = 'https://example.org/O\'Brien.pdf';
+        fs.writeFileSync(docsFile, before + ['    - device: Other::STM32F756ZGTx', '      docs:', "        - name: 'https://example.org/O''Brien.pdf'", ''].join('\n'));
+        assert.deepStrictEqual(handler.filingParent({ device: 'STM32F756ZGTx' }, quoted), { device: 'STM32F756ZGTx' }, 'v3-10');
+        // ...and a longer URL that contains the new one does not keep it from the vendored item.
+        assert.deepStrictEqual(handler.filingParent({ device: 'STM32F756ZGTx' }, 'https://example.org/O'), VENDORED, 'v3-10 prefix');
+        fs.writeFileSync(docsFile, before);
         // The view's own flow, with the pickers answered; a listing of another device while the picker is open does not
         // change where it files (the keys come with the picker's context).
         let between: string | undefined;
-        await withPickers({ file, parent: 'Device STM32F756ZGTx', title: 'Sensor note', category: 'manual',
+        const shown = await withPickers({ file, parent: 'Device STM32F756ZGTx', title: 'Sensor note', category: 'manual',
             whilePicking: async () => {
                 hardware = { device: 'STM32F756NGHx', board: 'NUCLEO-F756ZG:Rev.B' };
                 await handler.inspectTarget({});
                 hardware = { device: 'STM32F756ZGTx', board: 'NUCLEO-F756ZG:Rev.B' };
                 between = (handler as unknown as { lastTarget: { filedDevice?: string } }).lastTarget.filedDevice ?? 'none';
             } }, () => addDocument({ docs: handler } as unknown as PackDocsHandlers));
+        assert.deepStrictEqual(shown, []);
         assert.strictEqual(between, 'none', 'the listing in between replaced the remembered target');
         const copies = (chosen.service as unknown as { copiesDir: string }).copiesDir;
         assert.ok(fs.existsSync(path.join(copies, 'STMicroelectronics', 'STM32F756ZGTx', 'Sensor-Note')), 'the copy under the vendored item');
@@ -435,6 +452,32 @@ suite('CMSIS Solution document inventory through the documentation tools (2.9.2)
         const plain = new PackDocsHandler(host({ fetchFn: fn, inventoryFile: docsFile, documentService: () => chosen }), { timeoutMs: 30_000, workspaceRoot: () => world.workspace, extractor: new FakeExtractor(['x']) });
         const plainContext = await plain.serviceContext();
         assert.deepStrictEqual(plain.filingParent(plainContext!.parents[0], file), plainContext!.parents[0]);
+    });
+
+    test('Add Document writes no project entry into another checkout\'s csolution that stopped being active while the pickers were open', async function () {
+        if (process.platform === 'win32') { this.skip(); }
+        const otherDir = path.join(world.root, 'other-checkout');
+        const outside = path.join(otherDir, 'Blinky.csolution.yml');
+        fs.mkdirSync(otherDir, { recursive: true });
+        fs.writeFileSync(outside, 'solution:\n');
+        const run = path.join(world.workspace, 'out', 'other.cbuild-run.yml');
+        fs.writeFileSync(run, fs.readFileSync((await world.host.findCbuildRunFiles())[0], 'utf-8').replace(/^  solution: .*$/m, `  solution: ${outside}`));
+        let active = true;
+        const handler = new PackDocsHandler(host({ findCbuildRunFiles: async () => [run], activeCbuildRunFile: async () => run,
+            activeSolution: async () => (active ? { active: true, file: outside } : { active: false }) }),
+        { timeoutMs: 30_000, workspaceRoot: () => world.workspace, extractor: new FakeExtractor(['x']) });
+        const project = async (switchOff: boolean): Promise<string[]> => withPickers({ file: 'https://vendor.example/project-note.pdf', url: true, scope: 'For the project',
+            parent: 'All targets', title: 'Project note', category: 'manual', whilePicking: async () => { if (switchOff) { active = false; } } },
+        () => addDocument({ docs: handler } as unknown as PackDocsHandlers));
+        const projectFile = path.join(otherDir, '.cmsis', 'docs.yml');
+        const shown = await project(true);
+        assert.strictEqual(shown.length, 1, JSON.stringify(shown));
+        assert.match(shown[0], /no longer the active project; nothing was added/);
+        assert.ok(!fs.existsSync(projectFile) || !fs.readFileSync(projectFile, 'utf-8').includes('project-note'), 'nothing written into the other checkout');
+        // Still active: written there, as before.
+        active = true;
+        assert.deepStrictEqual(await project(false), []);
+        assert.ok(fs.readFileSync(projectFile, 'utf-8').includes('project-note'));
     });
 
     test('the edit itself: a quoted title is found by value; a missing entry or a multi-line error is refused; onlyIf guards the clearing', () => {

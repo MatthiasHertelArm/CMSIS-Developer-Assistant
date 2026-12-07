@@ -373,6 +373,11 @@ export async function addDocument(handlers: PackDocsHandlers): Promise<void> {
     if (title === undefined) { return; }
     const category = await vscode.window.showQuickPick(['manual', 'overview', 'schematic', 'setup', 'other'], { title: 'Category' });
     if (!category) { return; }
+    // A project write goes only into a csolution that is still the project's: another checkout's may have stopped being active.
+    if (scope === 'project' && (await handlers.docs.serviceContext())?.solution !== context.solution) {
+        void vscode.window.showWarningMessage('CMSIS Developer Assistant: the csolution is no longer the active project; nothing was added. Add the document again.');
+        return;
+    }
     try {
         // A user's document of the device goes under the item CMSIS Solution's view looks the device up by, as fetch_doc files it.
         const filed = scope === 'user' ? handlers.docs.filingParent(parent.parent, what.file ? path.resolve(source) : source, context.filing) : parent.parent;
