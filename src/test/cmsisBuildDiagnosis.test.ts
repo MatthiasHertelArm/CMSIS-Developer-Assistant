@@ -1216,6 +1216,36 @@ suite('build diagnosis (#15)', () => {
             assert.ok(idle.includes('\nBuild job b-1 succeeded: 5 warnings in its output:\n'), idle);
         });
 
+        test('a link at the log path is replaced by the log, and the file outside the solution it named is left as it was', async function () {
+            if (process.platform === 'win32' || process.getuid?.() === 0) {
+                this.skip(); // links need privileges on Windows
+            }
+            const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'cda-diagnosis-outside-'));
+            try {
+                const kept = path.join(outside, 'kept.txt');
+                fs.writeFileSync(kept, 'not a build log\n');
+                const missing = path.join(outside, 'missing.txt');
+                for (const [target, ending] of [[kept, 'resolves'], [missing, 'does not resolve']] as const) {
+                    const w = make();
+                    const capture = capturing(w);
+                    const logFile = logOfTarget(w, 'MPS3');
+                    fs.mkdirSync(path.dirname(logFile), { recursive: true });
+                    fs.symlinkSync(target, logFile);
+                    const job = captured(w, capture, 0, { exitCode: 0, output: output('rebuild-ok') });
+                    const done = await diagnosed(w, job.id);
+                    assert.strictEqual(done.diagnosis?.logFile, logFile, `a link that ${ending}`);
+                    assert.ok(fs.lstatSync(logFile).isFile(), `a link that ${ending}: the log is a regular file now`);
+                    assert.ok(fs.readFileSync(logFile, 'utf8').startsWith('[cmsis-developer-assistant] Output of '), `a link that ${ending}`);
+                    w.dispose();
+                    current = undefined;
+                }
+                assert.strictEqual(fs.readFileSync(kept, 'utf8'), 'not a build log\n');
+                assert.ok(!fs.existsSync(missing), 'nothing is created where a dangling link pointed');
+            } finally {
+                fs.rmSync(outside, { recursive: true, force: true });
+            }
+        });
+
         test('a build without a warning says only whose exit code it is', async () => {
             const w = make();
             const capture = capturing(w);

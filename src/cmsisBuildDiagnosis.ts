@@ -590,6 +590,11 @@ function writeResultLog(place: ResultPlace, taskName: string, exitCode: number, 
     const file = resultLogFile(place);
     try {
         fs.mkdirSync(path.dirname(file), { recursive: true });
+        // A link at the log's path is removed, not written through: it could name a file outside the solution.
+        // Windows writes as before.
+        if (process.platform !== 'win32' && fs.lstatSync(file, { throwIfNoEntry: false })?.isSymbolicLink()) {
+            fs.unlinkSync(file);
+        }
         fs.writeFileSync(file, `${resultLogHeader(taskName, exitCode)}${text}`);
         return file;
     } catch (caught) {
