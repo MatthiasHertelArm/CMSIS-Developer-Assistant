@@ -358,15 +358,19 @@ suite('CMSIS Solution document inventory through the documentation tools (2.9.2)
                 'https://manuals.example/guide.pdf', fresh);
             assert.deepStrictEqual(holders(v26.docsFile, 'devices', 'https://manuals.example/guide.pdf').map((h) => h.key), ['STM32F756ZGTx'], `v2-6 ${label}`);
             // v2-10: the vendor's copy folder is a link (here to a folder that cannot be written): filed as before, and fetched.
-            const v210 = await fetchOnce('docs:\n  devices: []\n', 'https://manuals.example/store.pdf', fresh, (root) => {
-                const store = path.join(world.root, `ro-store-${Math.random().toString(16).slice(2, 8)}`);
-                fs.mkdirSync(path.join(store, 'STM32F756ZGTx'), { recursive: true });
-                fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
-                fs.symlinkSync(store, copyOf(root, 'STMicroelectronics'));
-                fs.chmodSync(path.join(store, 'STM32F756ZGTx'), 0o555);
-            });
-            assert.match(v210.reply, /^Fetched /, `v2-10 ${label}: ${v210.reply}`);
-            assert.deepStrictEqual(holders(v210.docsFile, 'devices', 'https://manuals.example/store.pdf').map((h) => h.key), ['STM32F756ZGTx'], `v2-10 ${label}`);
+            // Not on Windows: chmod makes no folder unwritable there, and with the read-only folder and the link of this
+            // case the teardown could not remove the world (EPERM on both Windows runners).
+            if (process.platform !== 'win32') {
+                const v210 = await fetchOnce('docs:\n  devices: []\n', 'https://manuals.example/store.pdf', fresh, (root) => {
+                    const store = path.join(world.root, `ro-store-${Math.random().toString(16).slice(2, 8)}`);
+                    fs.mkdirSync(path.join(store, 'STM32F756ZGTx'), { recursive: true });
+                    fs.mkdirSync(path.join(root, 'docs'), { recursive: true });
+                    fs.symlinkSync(store, copyOf(root, 'STMicroelectronics'));
+                    fs.chmodSync(path.join(store, 'STM32F756ZGTx'), 0o555);
+                });
+                assert.match(v210.reply, /^Fetched /, `v2-10 ${label}: ${v210.reply}`);
+                assert.deepStrictEqual(holders(v210.docsFile, 'devices', 'https://manuals.example/store.pdf').map((h) => h.key), ['STM32F756ZGTx'], `v2-10 ${label}`);
+            }
             // v2-3: another window's fetch of the URL runs (its row under the vendored item, its folder made): one row, one copy, no stray.
             const v23 = await fetchOnce(['docs:', '  devices:', `    - device: ${VENDORED}`, '      docs:', '        - name: https://manuals.example/running.pdf', '          title: running.pdf', '          mode: user', ''].join('\n'),
                 'https://manuals.example/running.pdf', fresh, (root) => fs.mkdirSync(copyOf(root, 'STMicroelectronics', 'STM32F756ZGTx', 'running'), { recursive: true }));
@@ -446,8 +450,9 @@ suite('CMSIS Solution document inventory through the documentation tools (2.9.2)
         assert.ok(fs.existsSync(path.join(copies, 'STMicroelectronics', 'STM32F756ZGTx', 'Sensor-Note')), 'the copy under the vendored item');
         assert.ok(!fs.existsSync(path.join(copies, 'STM32F756ZGTx', 'Sensor-Note')), 'no copy under the API key');
         const items = (load(fs.readFileSync(docsFile, 'utf-8')) as { docs: { devices: { device: string; docs: { name: string }[] }[] } }).docs.devices;
+        // The name is the path as the file picker gives it (`Uri.fsPath`: on Windows with the drive letter in lower case).
         assert.deepStrictEqual(items.map((owner) => [owner.device, owner.docs.map((doc) => doc.name)]),
-            [['STM32F756ZGTx', [known]], ['STMicroelectronics::STM32F756ZGTx', [file]]]);
+            [['STM32F756ZGTx', [known]], ['STMicroelectronics::STM32F756ZGTx', [vscode.Uri.file(file).fsPath]]]);
         // Without the vendor gap (the API names the vendor) the parent stays.
         const plain = new PackDocsHandler(host({ fetchFn: fn, inventoryFile: docsFile, documentService: () => chosen }), { timeoutMs: 30_000, workspaceRoot: () => world.workspace, extractor: new FakeExtractor(['x']) });
         const plainContext = await plain.serviceContext();
