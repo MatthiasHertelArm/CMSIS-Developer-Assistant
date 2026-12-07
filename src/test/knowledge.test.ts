@@ -35,7 +35,7 @@ import type { KnowledgeNode } from '../core/knowledge/store';
 import { isKnowledgeOp, isKnownOp, isPackDocsDocOp, isPackDocsOp, KNOWLEDGE_OPS } from '../core/opTable';
 import { composeInstructions } from '../core/serverInstructions';
 import { silentLog } from '../core/packDocs/host';
-import { isToolReply, ToolError, textOf } from '../core/toolResult';
+import { isToolReply, Refusal, ToolError, textOf } from '../core/toolResult';
 import { KnowledgeHandler } from '../knowledgeHandler';
 import { externalUrl, graphDepth, knowledgePanelHtml } from '../knowledgePanel';
 import { KNOWLEDGE_PANEL_SCRIPT } from '../knowledgePanelPage';
@@ -609,6 +609,48 @@ suite('knowledge tools', () => {
             await refusedAs('INVALID_ARGUMENT', handler.handleKnowledgeGet({ id: 'nope' }), /has no "nope"/);
             await refusedAs('TOOL_DISABLED', handlerFor({}).handleKnowledgeSearch({ query: 'x' }), /No knowledge index is set/);
             await refusedAs('INVALID_ARGUMENT', handlerFor({ indexPath: path.join(dir, 'absent.db') }).handleKnowledgeGet({ id: 'x' }), /does not exist/);
+        });
+
+        test('only a confirmed miss is a Refusal, which the runner keeps out of the error log; an index failure is not', async () => {
+            const refusal = (work: Promise<unknown>): Promise<void> => assert.rejects(work, (failure: unknown) => failure instanceof Refusal);
+            const failure = (work: Promise<unknown>): Promise<void> =>
+                assert.rejects(work, (caught: unknown) => caught instanceof ToolError && !(caught instanceof Refusal));
+            await refusal(handler.handleKnowledgeSearch({ query: '  ' }));
+            await refusal(handler.handleKnowledgeGet({ id: '  ' }));
+            await refusal(handler.handleKnowledgeExpand({ id: '' }));
+            await refusal(handler.handleKnowledgeGet({ id: 'nope' }));
+            await refusal(handler.handleKnowledgeExpand({ id: 'x'.repeat(300) }));
+            await failure(handlerFor({}).handleKnowledgeSearch({ query: 'x' }));
+            await failure(handlerFor({ indexPath: path.join(dir, 'absent.db') }).handleKnowledgeGet({ id: 'x' }));
+            const text = path.join(dir, 'refusal-notes.db');
+            fs.writeFileSync(text, 'not a database');
+            const broken = handlerFor({ indexPath: text });
+            try {
+                await failure(broken.handleKnowledgeGet({ id: 'x' }));
+            } finally {
+                broken.dispose();
+            }
+        });
+
+        test('a miss while an index place cannot be read is no confirmed miss: the same failure, not a Refusal', async function () {
+            if (process.platform === 'win32' || process.getuid?.() === 0) {
+                this.skip();
+            }
+            const folder = path.join(dir, 'locked-ws');
+            const dotCmsis = path.join(folder, '.cmsis');
+            fs.mkdirSync(dotCmsis, { recursive: true });
+            const locked = handlerFor({ indexPath: file, folders: [folder] });
+            fs.chmodSync(dotCmsis, 0o000);
+            try {
+                await assert.rejects(locked.handleKnowledgeGet({ id: 'ws-clock' }), (caught: unknown) => caught instanceof ToolError
+                    && !(caught instanceof Refusal) && caught.code === 'INVALID_ARGUMENT' && caught.message === 'The knowledge index has no "ws-clock"'
+                    && caught.hint === 'Take the id from a knowledge_search result.');
+                fs.chmodSync(dotCmsis, 0o755);
+                await assert.rejects(locked.handleKnowledgeGet({ id: 'ws-clock' }), (caught: unknown) => caught instanceof Refusal);
+            } finally {
+                fs.chmodSync(dotCmsis, 0o755);
+                locked.dispose();
+            }
         });
 
         test('a file that is no index, and an index of another schema version, are refused', async () => {

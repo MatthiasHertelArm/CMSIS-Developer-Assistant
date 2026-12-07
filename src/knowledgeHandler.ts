@@ -29,14 +29,15 @@
  */
 
 import * as fs from 'fs';
+import * as path from 'path';
 import { describeFacts, ProjectFactsResult } from './core/knowledge/projectFacts';
 import {
     contextEntities, DEFAULT_RESULTS, isIncomplete, knownMessages, ProjectFacts, searchKnowledge, SearchHit, tokensOf,
 } from './core/knowledge/search';
-import { discoverIndexes, PackFolder, sameIndexFile } from './core/knowledge/packIndexes';
+import { discoverIndexes, PACK_INDEX, PackFolder, sameIndexFile, WORKSPACE_INDEX } from './core/knowledge/packIndexes';
 import { KnowledgeNode, KnowledgeReader, KnowledgeSet, Neighbour, readRank } from './core/knowledge/store';
 import type { PackDocsLog } from './core/packDocs/host';
-import { JsonObject, JsonValue, ToolError, ToolText } from './core/toolResult';
+import { JsonObject, JsonValue, Refusal, ToolError, ToolText } from './core/toolResult';
 import { runTool } from './core/toolRun';
 
 /** What the handler needs from its window. */
@@ -178,7 +179,7 @@ export class KnowledgeHandler {
         return this.run('knowledge_search', args, async () => {
             const query = args.query?.trim();
             if (!query) {
-                throw new ToolError('INVALID_ARGUMENT', 'knowledge_search needs a query', 'Pass the exact error text, or the question in a few words.');
+                throw new Refusal('INVALID_ARGUMENT', 'knowledge_search needs a query', 'Pass the exact error text, or the question in a few words.');
             }
             // The project first: a set closed while this call waits would leave it a closed reader.
             const project = await this.host.projectFacts();
@@ -468,13 +469,62 @@ export class KnowledgeHandler {
     private async nodeOf(tool: string, id: string | undefined): Promise<KnowledgeNode> {
         const wanted = id?.trim();
         if (!wanted) {
-            throw new ToolError('INVALID_ARGUMENT', `${tool} needs an id`, 'Take the id from a knowledge_search result.');
+            throw new Refusal('INVALID_ARGUMENT', `${tool} needs an id`, 'Take the id from a knowledge_search result.');
         }
-        const node = (await this.index()).node(wanted);
+        const packRoot = await this.host.packRoot();
+        const packFolders = await this.packFolders();
+        const node = this.openSet(packRoot, packFolders).node(wanted);
         if (node === undefined) {
-            throw new ToolError('INVALID_ARGUMENT', `The knowledge index has no "${wanted}"`, 'Take the id from a knowledge_search result.');
+            // A Refusal only for a confirmed miss: when an index place could not be looked at, the unit may be there.
+            const unread = this.unreadIndexPlace(packRoot, packFolders);
+            const Miss = unread === undefined ? Refusal : ToolError;
+            if (unread !== undefined) {
+                this.host.log.debug(`knowledge: ${tool} "${wanted}" missed while ${unread}`);
+            }
+            throw new Miss('INVALID_ARGUMENT', `The knowledge index has no "${wanted}"`, 'Take the id from a knowledge_search result.');
         }
         return node;
+    }
+
+    /**
+     * The first place an index may lie that could not be looked at for
+     * another reason than its absence (a folder without permission, say),
+     * as `<place>: <code>`; undefined when every place answered. The places
+     * are the ones the handler names: each workspace folder's and the home
+     * folder's `.cmsis/knowledge.db`, each pack folder's index, the pack root
+     * and its local repository index.
+     */
+    private unreadIndexPlace(packRoot: string | undefined, packFolders: readonly PackFolder[]): string | undefined {
+        const home = this.userFolder();
+        const files = [
+            ...this.host.workspaceFolders().map((folder) => path.join(folder, WORKSPACE_INDEX)),
+            ...(home ? [path.join(home, WORKSPACE_INDEX)] : []),
+            ...packFolders.map(({ dir }) => path.join(dir, PACK_INDEX)),
+            ...(packRoot ? [path.join(packRoot, '.Local', 'local_repository.pidx')] : []),
+        ];
+        const absent = (caught: unknown): boolean => {
+            const code = (caught as NodeJS.ErrnoException | undefined)?.code;
+            return code === 'ENOENT' || code === 'ENOTDIR';
+        };
+        for (const file of files) {
+            try {
+                fs.statSync(file);
+            } catch (caught) {
+                if (!absent(caught)) {
+                    return `${file}: ${(caught as NodeJS.ErrnoException).code ?? String(caught)}`;
+                }
+            }
+        }
+        if (packRoot) {
+            try {
+                fs.readdirSync(packRoot);
+            } catch (caught) {
+                if (!absent(caught)) {
+                    return `${packRoot}: ${(caught as NodeJS.ErrnoException).code ?? String(caught)}`;
+                }
+            }
+        }
+        return undefined;
     }
 
     private run(tool: string, args: object, body: () => Promise<ToolText>): Promise<ToolText> {
