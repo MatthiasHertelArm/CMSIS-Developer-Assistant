@@ -35,7 +35,7 @@
 
 import { fileURLToPath } from 'url';
 import type { Clock } from '../solutionApi';
-import { ToolError } from '../toolResult';
+import { Refusal } from '../toolResult';
 import { HoverParts, parseHover } from './hoverText';
 import {
     DocumentSymbol, Hover, Location, OpenedDocument, Position, SourceIndex, SymbolDetails, SymbolInformation, contains, isUnknownDocument,
@@ -416,11 +416,11 @@ export async function placeOfUseSite(lookup: Lookup, file: string, line: number,
     if (name !== undefined) {
         const lines = (await lookup.document(file)).text.split(/\r?\n/);
         if (line >= lines.length) {
-            throw new ToolError('INVALID_ARGUMENT', `${shown} has ${lines.length} lines; line ${line + 1} is past its end.`);
+            throw new Refusal('INVALID_ARGUMENT', `${shown} has ${lines.length} lines; line ${line + 1} is past its end.`);
         }
         const found = findNear(lines, line, name, NEAR_LINES);
         if (found === undefined) {
-            throw new ToolError('INVALID_ARGUMENT', `'${unqualified(name)}' does not stand on line ${line + 1} of ${shown}, nor within ${NEAR_LINES} lines of it.`,
+            throw new Refusal('INVALID_ARGUMENT', `'${unqualified(name)}' does not stand on line ${line + 1} of ${shown}, nor within ${NEAR_LINES} lines of it.`,
                 'Pass the line of a use of the name, or the name alone.');
         }
         if (!isQualified(name)) {
@@ -431,7 +431,7 @@ export async function placeOfUseSite(lookup: Lookup, file: string, line: number,
     }
     const enclosing = enclosingSymbol(await outlineOf(lookup, file), line);
     if (enclosing === undefined) {
-        throw new ToolError('INVALID_ARGUMENT', `Line ${line + 1} of ${shown} lies in no function or type.`,
+        throw new Refusal('INVALID_ARGUMENT', `Line ${line + 1} of ${shown} lies in no function or type.`,
             'Pass name with the line to ask about a symbol used there, or fileFullPath alone for the outline of the file.');
     }
     return { file, position: enclosing.selectionRange.start };
@@ -464,7 +464,7 @@ async function qualifiedNear(lookup: Lookup, file: string, lines: readonly strin
             }
         }
     }
-    throw new ToolError('INVALID_ARGUMENT', `'${name}' does not stand in ${shown}: where '${word}' stands there, it is the name of another scope.`,
+    throw new Refusal('INVALID_ARGUMENT', `'${name}' does not stand in ${shown}: where '${word}' stands there, it is the name of another scope.`,
         `Pass ${word} alone with fileFullPath for the first one in the file, or the qualified name alone to look it up in the index.`);
 }
 
@@ -505,10 +505,10 @@ export async function placeInFile(lookup: Lookup, file: string, name: string, sh
         }
     }
     if (tried > 0) {
-        throw new ToolError('INVALID_ARGUMENT', `'${name}' does not stand in ${shown}: where '${word}' stands there, it is the name of another scope.`,
+        throw new Refusal('INVALID_ARGUMENT', `'${name}' does not stand in ${shown}: where '${word}' stands there, it is the name of another scope.`,
             `Pass ${word} alone with fileFullPath for the first one in the file, or the qualified name alone to look it up in the index.`);
     }
-    throw new ToolError('INVALID_ARGUMENT', `'${word}' does not stand in ${shown}.`, 'Pass the name alone to look it up in the index.');
+    throw new Refusal('INVALID_ARGUMENT', `'${word}' does not stand in ${shown}.`, 'Pass the name alone to look it up in the index.');
 }
 
 /** A rough test for a column that lies in a comment or a string: enough to skip most false use sites. */

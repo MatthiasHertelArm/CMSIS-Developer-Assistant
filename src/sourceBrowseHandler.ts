@@ -55,7 +55,7 @@ import { PACK_ROOT_VARIABLE, PathRoots, displayPath, findNear, occurrences, pars
 import {
     Lookup, RankedHits, ResolvedSymbol, describeAt, isSymbolNamed, outlineOf, placeInFile, placeOfHit, placeOfUseSite, rankHits, searchUseSites,
 } from './core/sourceBrowse/symbolQuery';
-import { ToolError, ToolText } from './core/toolResult';
+import { Refusal, ToolError, ToolText } from './core/toolResult';
 import { runTool } from './core/toolRun';
 import { secondsText } from './core/windowHealth';
 
@@ -184,7 +184,7 @@ class ClientIndex implements SourceIndex {
     async open(file: string): Promise<OpenedDocument> {
         const document = await this.host.openDocument(file);
         if (!C_FAMILY.has(document.languageId)) {
-            throw new ToolError('INVALID_ARGUMENT',
+            throw new Refusal('INVALID_ARGUMENT',
                 `${file} is no C or C++ document for VS Code (language '${document.languageId}'), so clangd does not serve it.`,
                 'A symbol of an assembler file is not in the source index: lookup_symbol reads it from the image.');
         }
@@ -289,7 +289,7 @@ export class SourceBrowseHandler {
             this.refuseForeignShare(file, session, `fileFullPath '${given}'`);
         }
         if (file === undefined || !fs.existsSync(file)) {
-            throw new ToolError('INVALID_ARGUMENT', `fileFullPath '${given}' is not a file${file !== undefined && file !== given ? ` (${file})` : ''}.`,
+            throw new Refusal('INVALID_ARGUMENT', `fileFullPath '${given}' is not a file${file !== undefined && file !== given ? ` (${file})` : ''}.`,
                 `Pass an absolute path, a path relative to the solution folder, or ${PACK_ROOT_VARIABLE}/… as the replies write it.`);
         }
         return canonicalPath(file);
@@ -308,7 +308,7 @@ export class SourceBrowseHandler {
                 return candidate;
             }
         }
-        throw new ToolError('TOOL_DISABLED',
+        throw new Refusal('TOOL_DISABLED',
             `${what} not attempted: clangd is not pointed at a compile database (no --compile-commands-dir in the setting clangd.arguments, `
             + 'and no compile_commands.json in the workspace folder).',
             'CMSIS Solution writes the setting for a loaded solution when cmsis-csolution.generateClangSetup is on (the default). '
@@ -320,18 +320,22 @@ export class SourceBrowseHandler {
     private databaseOf(what: string, folder: string, roots: PathRoots): CompileDatabase {
         const file = path.join(folder, 'compile_commands.json');
         let key: string | undefined;
+        let absent = false;
         try {
             const stat = fs.statSync(file);
             key = `${file}:${stat.size}:${stat.mtimeMs}`;
-        } catch {
+        } catch (caught) {
             key = undefined;
+            const code = (caught as { code?: unknown } | null)?.code;
+            absent = code === 'ENOENT' || code === 'ENOTDIR';
         }
         if (key !== undefined && this.database?.key === key) {
             return this.database.value;
         }
         const value = key === undefined ? undefined : readCompileDatabase(folder);
         if (key === undefined || value === undefined) {
-            throw new ToolError('TOOL_DISABLED',
+            // Only a file that is not there is a routine state; one that is there and cannot be read or parsed is an error.
+            throw new (absent ? Refusal : ToolError)('TOOL_DISABLED',
                 `${what} not attempted: the folder clangd is pointed at, ${displayPath(folder, roots)}, has no compile_commands.json.`,
                 'cbuild writes it without a build (the setup CMSIS Solution runs for a loaded solution) and with every build: '
                 + 'cmsis_action {action:\'convert\'} shows why the setup failed, cmsis_action {action:\'build\'} writes it too. '
@@ -345,7 +349,8 @@ export class SourceBrowseHandler {
     private async connect(what: string, deadline: number, log: PackDocsLog): Promise<Session> {
         const folders = this.host.workspaceFolders();
         if (folders.length === 0) {
-            throw noWorkspaceRefusal(what);
+            const refused = noWorkspaceRefusal(what);
+            throw new Refusal(refused.code, refused.message, refused.hint, refused.data);
         }
         const solution = canonicalPath(folders[0]);
         const packRoot = await this.host.packRoot().catch(() => undefined);
