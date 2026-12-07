@@ -88,7 +88,11 @@ that a project needs no Python tool.
   unit file and line. The command **Build Workspace Knowledge Index** builds
   on demand. A build ends when the index is written: the notification of its
   result is shown and not waited for, because VS Code settles a notification
-  only when somebody closes it (issue #163). After a build that wrote the
+  only when somebody closes it (issue #163). When a workspace folder's
+  `.cmsis` is a link whose real place lies outside the folder, the index is
+  written where it leads, and that notification names the real place, taken
+  at the write (`linkedTo`) and shown as plain text (POSIX only; not for the
+  user's own `~/.cmsis`, which a dotfiles set-up may link). After a build that wrote the
   index, units dated ahead of the clock leave it older than they are; that
   state counts as asked about, so the build is not offered again for it.
 - **One name, no migration.** The previews named the folder `.cmsis/units`

@@ -140,6 +140,11 @@ export interface BuildIndexResult {
     written: boolean;
     /** The rows went into the old file, which another process held open, instead of a new file in its place. */
     rewritten?: boolean;
+    /**
+     * POSIX: where the index was really written, when the folder's `.cmsis`
+     * is a link that leads out of the folder; taken at the write.
+     */
+    linkedTo?: string;
     diagnostics: IndexDiagnostic[];
     counts: { units: number; entities: number; edges: number; unresolved: number; types: Record<string, number> };
 }
@@ -881,6 +886,9 @@ export function buildWorkspaceIndex(folder: string, options: BuildIndexOptions):
             }
             result.rewritten = true;
         }
+        if (process.platform !== 'win32') {
+            result.linkedTo = linkedPlace(folder, out, result.rewritten === true);
+        }
     } finally {
         if (staged) {
             fs.closeSync(staged.fd);
@@ -889,6 +897,33 @@ export function buildWorkspaceIndex(folder: string, options: BuildIndexOptions):
     }
     result.written = true;
     return result;
+}
+
+/**
+ * POSIX: the real place of the index just written, when the `.cmsis` entry
+ * of the folder is itself a link and that place lies outside the folder
+ * (compared by device and inode); undefined otherwise. A rewrite in place
+ * went through a link at the index file too: the file it leads to.
+ */
+function linkedPlace(folder: string, out: string, rewritten: boolean): string | undefined {
+    try {
+        if (!fs.lstatSync(path.dirname(out)).isSymbolicLink()) {
+            return undefined;
+        }
+        const real = rewritten ? fs.realpathSync.native(out) : path.join(fs.realpathSync.native(path.dirname(out)), path.basename(out));
+        const root = fs.statSync(folder, { bigint: true });
+        for (let at = path.dirname(real); ; at = path.dirname(at)) {
+            const here = fs.statSync(at, { bigint: true });
+            if (here.dev === root.dev && here.ino === root.ino) {
+                return undefined;
+            }
+            if (path.dirname(at) === at) {
+                return real;
+            }
+        }
+    } catch {
+        return undefined;
+    }
 }
 
 /** What an index holds, in the order it is written. */

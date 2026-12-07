@@ -422,6 +422,71 @@ suite('Workspace knowledge indexer', () => {
         assert.deepStrictEqual(fs.readdirSync(path.join(dir, '.cmsis')).sort(), ['kb', 'knowledge.db']);
     });
 
+    test('a .cmsis that is a link out of the folder: the index is built where it leads, and the result names that place', function () {
+        if (process.platform === 'win32') {
+            this.skip();
+        }
+        const project = fs.mkdtempSync(path.join(os.tmpdir(), 'cda-ws-linked-'));
+        try {
+            const root = path.join(project, 'proj');
+            const elsewhere = path.join(project, 'shared', '.cmsis');
+            fs.mkdirSync(root, { recursive: true });
+            fs.mkdirSync(path.dirname(elsewhere), { recursive: true });
+            fs.cpSync(path.join(dir, '.cmsis'), elsewhere, { recursive: true });
+            fs.symlinkSync(elsewhere, path.join(root, '.cmsis'));
+            const result = buildWorkspaceIndex(root, { builderVersion: '0' });
+            assert.strictEqual(result.written, true);
+            const real = path.join(fs.realpathSync.native(elsewhere), 'knowledge.db');
+            assert.ok(fs.lstatSync(real).isFile());
+            assert.strictEqual(result.linkedTo, real);
+
+            // Written in place through a second link at knowledge.db (the rename refused): the file it leads to.
+            const data = path.join(project, 'data.db');
+            fs.renameSync(real, data);
+            fs.symlinkSync(data, real);
+            const held = buildWorkspaceIndex(root, {
+                builderVersion: '0',
+                replace: () => {
+                    throw Object.assign(new Error('EPERM: operation not permitted, rename'), { code: 'EPERM' });
+                },
+            });
+            assert.strictEqual(held.rewritten, true);
+            assert.strictEqual(held.linkedTo, fs.realpathSync.native(data));
+        } finally {
+            fs.rmSync(project, { recursive: true, force: true });
+        }
+    });
+
+    test('a real .cmsis, one stored in another case, and a .cmsis link that stays in the folder: no other place to name', function () {
+        if (process.platform === 'win32') {
+            this.skip();
+        }
+        assert.strictEqual(buildWorkspaceIndex(dir, { builderVersion: '0' }).linkedTo, undefined);
+
+        const project = fs.mkdtempSync(path.join(os.tmpdir(), 'cda-ws-inside-'));
+        try {
+            const root = path.join(project, 'proj');
+            fs.mkdirSync(root, { recursive: true });
+            fs.cpSync(path.join(dir, '.cmsis', 'kb'), path.join(root, 'cache', 'kb'), { recursive: true });
+            fs.symlinkSync(path.join(root, 'cache'), path.join(root, '.cmsis'));
+            const inside = buildWorkspaceIndex(root, { builderVersion: '0' });
+            assert.strictEqual(inside.written, true);
+            assert.strictEqual(inside.linkedTo, undefined);
+
+            // A volume that ignores case: the folder stored as .CMSIS is the .cmsis the build names.
+            const upper = path.join(project, 'upper');
+            fs.mkdirSync(upper);
+            fs.cpSync(path.join(dir, '.cmsis', 'kb'), path.join(upper, '.CMSIS', 'kb'), { recursive: true });
+            if (fs.existsSync(path.join(upper, '.cmsis'))) {
+                const folded = buildWorkspaceIndex(upper, { builderVersion: '0' });
+                assert.strictEqual(folded.written, true);
+                assert.strictEqual(folded.linkedTo, undefined);
+            }
+        } finally {
+            fs.rmSync(project, { recursive: true, force: true });
+        }
+    });
+
     test('frontmatter faults name their line', () => {
         writeUnit(dir, 'concept-yaml.md', '---\nid: concept-yaml\ntitle: Board: pins\n---\n\nText.\n');
         writeUnit(dir, 'concept-none.md', 'No frontmatter.\n');

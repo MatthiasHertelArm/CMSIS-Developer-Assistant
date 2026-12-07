@@ -65,7 +65,7 @@ const SETTLE_MS = 1500;
 const USER_ASKED_KEY = 'cmsis-developer-assistant.userKnowledge.asked';
 
 /** A folder whose knowledge units this window builds into an index. */
-interface KnowledgeFolder {
+export interface KnowledgeFolder {
     /** The folder that holds `.cmsis`: a workspace folder, or the user's home folder. */
     root: string;
     /** The name of the workspace folder; for the home folder a name for the log. */
@@ -77,6 +77,36 @@ interface KnowledgeFolder {
 /** The index of a folder as a message names it. */
 function indexName(folder: KnowledgeFolder): string {
     return folder.user ? `the index of your knowledge units in ${workspaceUnitsDir(folder.root)}` : `the knowledge index of ${folder.name}`;
+}
+
+/**
+ * A path as plain text in a notification: VS Code turns `[text](target)` in
+ * its message into a link, so brackets, `%` and control characters are
+ * written as in a URL (`%5B`).
+ */
+function plainPath(file: string): string {
+    return file.replace(/[%[\]\u0000-\u001f\u007f]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase().padStart(2, '0')}`);
+}
+
+/**
+ * The notification of a written index. `linkedTo`, the real place of an
+ * index written through a `.cmsis` link out of the folder, is named as
+ * plain text.
+ */
+export function builtNotice(folder: KnowledgeFolder, units: number, warnings: number, linkedTo?: string): string {
+    return `${PRODUCT}: built ${indexName(folder)}: ${units} unit${units === 1 ? '' : 's'}${warnings > 0 ? `, ${warnings} warning${warnings === 1 ? '' : 's'}` : ''}.`
+        + (linkedTo === undefined ? '' : ` Its .cmsis folder is a link: the index lies in ${plainPath(linkedTo)}.`);
+}
+
+/** Whether two paths are one folder by device and inode; false when either cannot be read. */
+function sameInode(one: string, other: string): boolean {
+    try {
+        const first = fs.statSync(one, { bigint: true });
+        const second = fs.statSync(other, { bigint: true });
+        return first.dev === second.dev && first.ino === second.ino;
+    } catch {
+        return false;
+    }
 }
 
 /** The question a state asks; undefined when there is nothing to ask. */
@@ -400,7 +430,9 @@ export class WorkspaceKnowledge implements vscode.Disposable {
                 const after = indexState(root);
                 this.setAsked(folder, after.kind === 'current' ? undefined : stateKey(after));
                 outcome = {
-                    text: `${PRODUCT}: built ${indexName(folder)}: ${result.counts.units} unit${result.counts.units === 1 ? '' : 's'}${warnings > 0 ? `, ${warnings} warning${warnings === 1 ? '' : 's'}` : ''}.`,
+                    // The user's own ~/.cmsis, under whatever name, kept as a link is the user's own set-up: not named.
+                    text: builtNotice(folder, result.counts.units, warnings,
+                        folder.user || (this.home !== undefined && sameInode(root, this.home)) ? undefined : result.linkedTo),
                     failed: false, problems: warnings > 0,
                 };
             } else {
