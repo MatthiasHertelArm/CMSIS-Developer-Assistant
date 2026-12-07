@@ -851,6 +851,9 @@ export function buildWorkspaceIndex(folder: string, options: BuildIndexOptions):
 
     const temp = path.join(path.dirname(out), `.knowledge.db.tmp-${process.pid}`);
     try {
+        if (process.platform !== 'win32') {
+            keepNarrowerMode(temp, out);
+        }
         writeIndex(temp, rows, info);
         options.beforeReplace?.();
         try {
@@ -880,6 +883,34 @@ interface IndexRows {
     units: Unit[];
     edges: Array<{ src: string; rel: string; dst: string; qual: string | null }>;
     unresolved: Array<[string, string, string]>;
+}
+
+/**
+ * POSIX: create the temporary file empty, with the mode of the index it
+ * replaces, so that a rebuild keeps a mode the user narrowed. The owner keeps
+ * read and write, and no bit goes beyond the 0644 SQLite creates a new file
+ * with; the umask still applies. Without an old index SQLite creates the file
+ * as before. A stale temporary file of the same name, which the exclusive
+ * create would refuse, is removed first.
+ */
+function keepNarrowerMode(temp: string, out: string): void {
+    let bits: number;
+    try {
+        bits = fs.statSync(out).mode & 0o777;
+    } catch {
+        return;
+    }
+    try {
+        fs.lstatSync(temp);
+        fs.rmSync(temp, { force: true });
+    } catch {
+        // No stale temporary file.
+    }
+    try {
+        fs.writeFileSync(temp, '', { flag: 'wx', mode: (bits | 0o600) & 0o644 });
+    } catch {
+        // SQLite creates the file, as without an old index.
+    }
 }
 
 /** A new index file. */

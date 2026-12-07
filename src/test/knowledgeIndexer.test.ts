@@ -318,6 +318,35 @@ suite('Workspace knowledge indexer', () => {
         assert.deepStrictEqual(fs.readdirSync(path.join(dir, '.cmsis')).sort(), ['kb', 'knowledge.db']);
     });
 
+    test('a rebuild keeps a narrower mode of the index and never makes it wider than a new index', function () {
+        if (process.platform === 'win32' || process.getuid?.() === 0) {
+            this.skip();
+        }
+        const mode = (file: string): number => fs.statSync(file).mode & 0o777;
+        const first = buildWorkspaceIndex(dir, { builderVersion: '0' });
+        const fresh = mode(first.out);
+
+        fs.chmodSync(first.out, 0o600);
+        writeUnit(dir, 'concept-extra.md', unit('concept-extra'));
+        assert.strictEqual(buildWorkspaceIndex(dir, { builderVersion: '0' }).written, true);
+        assert.strictEqual(mode(first.out).toString(8), '600');
+
+        // A stale temporary file of the same name, left by a crashed build, is no obstacle.
+        const stale = path.join(dir, '.cmsis', `.knowledge.db.tmp-${process.pid}`);
+        fs.writeFileSync(stale, 'not a database', { mode: 0o666 });
+        writeUnit(dir, 'concept-other.md', unit('concept-other'));
+        assert.strictEqual(buildWorkspaceIndex(dir, { builderVersion: '0' }).written, true);
+        assert.strictEqual(mode(first.out).toString(8), '600');
+        assert.deepStrictEqual(fs.readdirSync(path.join(dir, '.cmsis')).sort(), ['kb', 'knowledge.db']);
+
+        // A read-only index still rebuilds, and gets no bit a new index would not have.
+        fs.chmodSync(first.out, 0o444);
+        fs.rmSync(path.join(workspaceUnitsDir(dir), 'concept-other.md'));
+        assert.strictEqual(buildWorkspaceIndex(dir, { builderVersion: '0' }).written, true);
+        assert.strictEqual(mode(first.out) & ~fresh, 0, `${mode(first.out).toString(8)} is wider than ${fresh.toString(8)}`);
+        assert.strictEqual(rows(first.out, "SELECT id FROM nodes WHERE id = 'concept-other'").length, 0);
+    });
+
     test('frontmatter faults name their line', () => {
         writeUnit(dir, 'concept-yaml.md', '---\nid: concept-yaml\ntitle: Board: pins\n---\n\nText.\n');
         writeUnit(dir, 'concept-none.md', 'No frontmatter.\n');
