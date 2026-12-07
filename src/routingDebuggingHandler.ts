@@ -238,10 +238,12 @@ function withLine(answer: ToolText, line: string): ToolText {
 /**
  * A `cmsis_query` of the catalog that a tie sent to some window: the reply
  * says which, in its text and as `windowPid`, since installed packs and
- * settings such as the web catalog can differ per window.
+ * settings such as the web catalog can differ per window. The line says
+ * only what held when the query was sent: another call of the session may
+ * choose a window before the answer comes back.
  */
 function withQueryWindow(result: ToolText, entry: WindowRegistration): ToolText {
-    const answered = withLine(result, `Answered by window ${windowLabel(entry)}: no window is this session's target, `
+    const answered = withLine(result, `Answered by window ${windowLabel(entry)}: no window was chosen for this query, `
         + 'and installed packs and settings can differ per window.');
     return isToolReply(answered) ? { ...answered, data: { ...answered.data, windowPid: entry.pid } } : answered;
 }

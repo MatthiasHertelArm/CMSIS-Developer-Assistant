@@ -770,7 +770,7 @@ suite('Multi-window routing', () => {
             const router = newRouter();
             const tie = await router.handleCmsisQuery({ what: 'boards' });
             assert.ok(typeof tie === 'object');
-            const named = /^Boards: none\.\nAnswered by window pid (\d+) \((alpha|beta)\): no window is this session's target, and installed packs and settings can differ per window\.$/
+            const named = /^Boards: none\.\nAnswered by window pid (\d+) \((alpha|beta)\): no window was chosen for this query, and installed packs and settings can differ per window\.$/
                 .exec(tie.text);
             assert.ok(named, tie.text);
             assert.deepStrictEqual(tie.data, { boards: [], windowPid: Number(named[1]) });
@@ -778,6 +778,36 @@ suite('Multi-window routing', () => {
             // A window chosen by the ladder: the worker's reply as it is.
             router.selectDebugWindow({ pid: alpha.pid });
             assert.deepStrictEqual(await router.handleCmsisQuery({ what: 'boards' }), { text: 'Boards: none.', status: 'ok', data: { boards: [] } });
+        });
+
+        test('the line of a catalog query on a tie stays true when a window is chosen while the query is out', async () => {
+            let release: () => void = () => undefined;
+            let posted: () => void = () => undefined;
+            const slow = async (): Promise<ToolText> => {
+                posted();
+                await new Promise<void>((done) => { release = done; });
+                return { text: 'Boards: none.', status: 'ok', data: { boards: [] } };
+            };
+            await openWindow('alpha', { workspaceFolders: [folder('alpha')] }, true, { handleCmsisQuery: slow });
+            const beta = await openWindow('beta', { workspaceFolders: [folder('beta')] }, true, { handleCmsisQuery: slow });
+            const choices: Array<(router: RoutingDebuggingHandler) => Promise<unknown>> = [
+                async (router) => router.selectDebugWindow({ pid: beta.pid }),
+                (router) => router.handleCmsisCommand({ action: 'status', window: String(beta.pid) }),
+            ];
+            for (const choose of choices) {
+                const router = newRouter();
+                const isPosted = new Promise<void>((done) => { posted = done; });
+                const call = router.handleCmsisQuery({ what: 'boards' });
+                await isPosted;
+                // The query is out at the window the tie took; beta is chosen before that window answers.
+                await choose(router);
+                assert.strictEqual(router.describeTarget()?.pid, beta.pid);
+                release();
+                const reply = await call;
+                assert.ok(typeof reply === 'object');
+                assert.doesNotMatch(reply.text, /is this session's target/);
+                assert.match(reply.text, /\nAnswered by window pid \d+ \((alpha|beta)\): no window was chosen for this query, and installed packs and settings can differ per window\.$/);
+            }
         });
 
         test('cmsis_query for toolchains goes to the only window, and to the default target on a tie, as before', async () => {
