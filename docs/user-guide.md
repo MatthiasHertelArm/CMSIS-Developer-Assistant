@@ -463,7 +463,7 @@ The target window of a call is chosen in this order:
 5. The **default target** you chose in **Select Target Window**. Choosing it moves every agent session that is not pinned.
 6. The one window with an active debug session, then the one window.
 
-When none of these decides, for example with two windows debugging or two idle ones, the call fails and names every window, and the agent asks you or pins one itself.
+When none of these decides, for example with two windows debugging or two idle ones, the call fails and names every window, and the agent asks you or pins one itself. A call that every window answers alike, such as a `cmsis_query` of the catalog, is answered by one window, and its reply says by which.
 
 Every window shows the robot icon followed by **R** (router) or **W** (worker) in the status bar, with **· default** on the default target and a spinner while an agent call runs in it. Its tooltip names the MCP endpoint, the default target under **Default target windows:** and the last agent call; in the router window it also lists the agent sessions with the window each one drives and why. A click on the item opens **Select Target Window**, which saves your choice for every window. It survives a reload of the chosen window, since the window is found again by its folder. Hide the item from the status bar's context menu (**CMSIS Developer Assistant**) if you do not need it.
 
