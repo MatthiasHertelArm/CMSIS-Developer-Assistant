@@ -725,6 +725,20 @@ export class EmulatedDocumentService implements DocumentService {
         fs.mkdirSync(path.dirname(file), { recursive: true });
         const temporary = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
         fs.writeFileSync(temporary, text, 'utf-8');
+        // The new file does not widen the group and other bits of the one it replaces, when both have one owner and group;
+        // it may be narrower where the umask is. The owner's bits stay as created. Else, and on Windows, the mode it was
+        // created with, as before. An access list of the old file is not carried over, as before.
+        if (process.platform !== 'win32') {
+            try {
+                const old = fs.statSync(file);
+                const made = fs.statSync(temporary);
+                if (old.uid === made.uid && old.gid === made.gid) {
+                    fs.chmodSync(temporary, made.mode & (old.mode | 0o600) & 0o777);
+                }
+            } catch {
+                // No file before it: nothing to keep.
+            }
+        }
         fs.renameSync(temporary, file);
     }
 

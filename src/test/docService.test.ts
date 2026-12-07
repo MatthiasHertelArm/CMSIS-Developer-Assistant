@@ -742,6 +742,27 @@ suite('the emulator in CMSIS Solution\'s folder: docs.yml shared, docs.xtra.yml 
         assert.strictEqual(fs.readFileSync(inventory, 'utf-8'), '- just: a list\n');
         assert.ok(!fs.existsSync(path.join(root, 'docs.xtra.yml')));
     });
+
+    test('a write does not widen docs.yml and docs.xtra.yml beyond the group and other bits the user gave them; a file of the default mode keeps it', async function () {
+        const state = path.join(root, 'docs.xtra.yml');
+        const mode = (file: string): number => fs.statSync(file).mode & 0o777;
+        const probe = path.join(root, 'default-mode');
+        fs.writeFileSync(probe, '');
+        const fresh = mode(probe); // what a new file gets under this process's umask
+        fs.rmSync(probe);
+        if (process.platform === 'win32' || process.getuid?.() === 0 || (fresh & 0o077) === 0) {
+            this.skip(); // no POSIX modes on Windows; root reads anything; this umask makes every file private already
+        }
+        await service.addDocument(BOARD, WALL, { title: 'Schematic' });
+        await service.requestDocument(BOARD, WALL, { by: 'agent', reason: 'J3 pinout' });
+        assert.deepStrictEqual([mode(inventory), mode(state)], [fresh, fresh], 'a file of the default mode keeps it');
+        fs.chmodSync(inventory, 0o600);
+        fs.chmodSync(state, 0o600);
+        await service.requestDocument(BOARD, WALL, { by: 'agent', reason: 'J3 pinout and the jumpers' });
+        assert.match(fs.readFileSync(inventory, 'utf-8'), /the jumpers/, 'docs.yml was written');
+        assert.match(fs.readFileSync(state, 'utf-8'), /the jumpers/, 'docs.xtra.yml was written');
+        assert.deepStrictEqual([mode(inventory), mode(state)], [fresh & 0o600, fresh & 0o600]);
+    });
 });
 
 /** A project inventory with more than the service knows: commons, an item's pack, a list and a key of others, text that looks like a number. */
