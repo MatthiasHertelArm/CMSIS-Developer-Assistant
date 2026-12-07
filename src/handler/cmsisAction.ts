@@ -1808,6 +1808,21 @@ function rememberActiveSolution(place: SolutionPlace): boolean {
     }
     const selectionFile = path.join(place.folder, '.vscode', 'cmsis.json');
     try {
+        // A .vscode or cmsis.json that is a link must resolve inside the project: it is not written through
+        // to a file elsewhere. Windows writes as before.
+        if (process.platform !== 'win32') {
+            const root = realPathOf(place.folder) ?? place.folder;
+            for (const entry of [path.dirname(selectionFile), selectionFile]) {
+                if (fs.lstatSync(entry, { throwIfNoEntry: false })?.isSymbolicLink()) {
+                    const real = realPathOf(entry);
+                    if (real === undefined || !liesInside(real, root)) {
+                        logger.warn(`open_solution: could not name ${place.named} as the active solution in ${selectionFile}`,
+                            `${entry} is a link that leads out of ${place.folder}`);
+                        return false;
+                    }
+                }
+            }
+        }
         fs.mkdirSync(path.dirname(selectionFile), { recursive: true });
         const previous = fs.existsSync(selectionFile) ? fs.readFileSync(selectionFile, 'utf8') : '';
         fs.writeFileSync(selectionFile, applyActiveSolution(previous, place.folder, place.named), 'utf8');

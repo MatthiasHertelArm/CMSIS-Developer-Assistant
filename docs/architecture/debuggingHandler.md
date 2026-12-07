@@ -597,7 +597,10 @@ window's CMSIS job tracker (next section):
   extension activates by itself only a csolution directly in the opened
   folder, or the `activeSolution` of its `.vscode/cmsis.json`, so a deeper
   one is named there first (`rememberActiveSolution()`, the extension's own
-  format, `applyActiveSolution()` in `src/core/cmsisTarget.ts`). What the
+  format, `applyActiveSolution()` in `src/core/cmsisTarget.ts`); a
+  `.vscode` or `cmsis.json` that is a link leading out of the project is
+  not written through, and the reply says the solution could not be named
+  (not on Windows). What the
   extension remembers from an earlier opening of the folder still wins;
   the reply says to repeat the call in the new window then, which activates
   through `activateHere()`. A folder path is opened as given.

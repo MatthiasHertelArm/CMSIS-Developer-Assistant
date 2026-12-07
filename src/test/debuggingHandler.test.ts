@@ -3085,6 +3085,84 @@ suite('DebuggingHandler', () => {
                 assert.deepStrictEqual(reloads, [[repo, false]]);
             });
 
+            test('a .vscode or cmsis.json that leads out of the project is not written: the reply says the solution could not be named', async function () {
+                if (process.platform === 'win32' || process.getuid?.() === 0) {
+                    this.skip(); // links need privileges on Windows
+                }
+                const x = new ScriptedExecutor();
+                x.session = false;
+                const elsewhere = path.join(scratch, 'Elsewhere');
+                fs.mkdirSync(elsewhere);
+                const handler = handlerFor(x, { workspaceFolders: () => [asFolder(elsewhere)], openFolder: async () => undefined });
+                /** A repository with a csolution two folders below its root; `link` sets up its `.vscode`. */
+                const repoWith = (name: string, link: (repo: string) => void): { repo: string; solution: string } => {
+                    const repo = path.join(scratch, name);
+                    const board = path.join(repo, 'board', 'B1');
+                    fs.mkdirSync(board, { recursive: true });
+                    fs.writeFileSync(path.join(repo, '.git'), 'gitdir: elsewhere\n');
+                    const solution = path.join(board, 'Demo.csolution.yml');
+                    fs.writeFileSync(solution, 'solution:\n');
+                    link(repo);
+                    return { repo, solution };
+                };
+                const NAMED = /is the project root that holds it; \.vscode\/cmsis\.json there names it as the active solution\./;
+                const NOT_NAMED = /is the project root that holds it; the solution could not be named in its \.vscode\/cmsis\.json, so once the window is there, /;
+                const shell = 'export PATH=/opt/bin:$PATH\n';
+
+                // A .vscode linked to a folder outside the repository, with a cmsis.json that is not JSON.
+                const shared = path.join(scratch, 'shared-vscode');
+                fs.mkdirSync(shared);
+                fs.writeFileSync(path.join(shared, 'cmsis.json'), shell);
+                const one = repoWith('LinkedFolder', (repo) => fs.symlinkSync(shared, path.join(repo, '.vscode')));
+                assert.match(textOf(await open(handler, one.solution)), NOT_NAMED);
+                assert.strictEqual(fs.readFileSync(path.join(shared, 'cmsis.json'), 'utf8'), shell);
+
+                // A cmsis.json linked to a file outside, and one linked to a file that does not exist.
+                const outsideFile = path.join(scratch, 'outside.json');
+                fs.writeFileSync(outsideFile, shell);
+                const two = repoWith('LinkedFile', (repo) => {
+                    fs.mkdirSync(path.join(repo, '.vscode'));
+                    fs.symlinkSync(outsideFile, path.join(repo, '.vscode', 'cmsis.json'));
+                });
+                assert.match(textOf(await open(handler, two.solution)), NOT_NAMED);
+                assert.strictEqual(fs.readFileSync(outsideFile, 'utf8'), shell);
+                const missing = path.join(scratch, 'missing.json');
+                const three = repoWith('DanglingFile', (repo) => {
+                    fs.mkdirSync(path.join(repo, '.vscode'));
+                    fs.symlinkSync(missing, path.join(repo, '.vscode', 'cmsis.json'));
+                });
+                assert.match(textOf(await open(handler, three.solution)), NOT_NAMED);
+                assert.ok(!fs.existsSync(missing), 'nothing is created where the link pointed');
+
+                // A .vscode linked to a folder inside the same repository is written as before.
+                const four = repoWith('LinkedInside', (repo) => {
+                    fs.mkdirSync(path.join(repo, 'config', 'vscode'), { recursive: true });
+                    fs.symlinkSync(path.join(repo, 'config', 'vscode'), path.join(repo, '.vscode'));
+                });
+                assert.match(textOf(await open(handler, four.solution)), NAMED);
+                assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(four.repo, 'config', 'vscode', 'cmsis.json'), 'utf8')),
+                    { activeSolution: '../board/B1/Demo.csolution.yml' });
+
+                // A repository reached through a linked path is written as before.
+                const five = repoWith('Real', () => undefined);
+                const via = path.join(scratch, 'Via');
+                fs.symlinkSync(five.repo, via);
+                assert.match(textOf(await open(handler, path.join(via, 'board', 'B1', 'Demo.csolution.yml'))), NAMED);
+                assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(five.repo, '.vscode', 'cmsis.json'), 'utf8')),
+                    { activeSolution: '../board/B1/Demo.csolution.yml' });
+
+                // Both: reached through a linked path, with a .vscode linked to a folder inside it.
+                const six = repoWith('RealInside', (repo) => {
+                    fs.mkdirSync(path.join(repo, 'config', 'vscode'), { recursive: true });
+                    fs.symlinkSync(path.join(repo, 'config', 'vscode'), path.join(repo, '.vscode'));
+                });
+                const viaSix = path.join(scratch, 'ViaInside');
+                fs.symlinkSync(six.repo, viaSix);
+                assert.match(textOf(await open(handler, path.join(viaSix, 'board', 'B1', 'Demo.csolution.yml'))), NAMED);
+                assert.deepStrictEqual(JSON.parse(fs.readFileSync(path.join(six.repo, 'config', 'vscode', 'cmsis.json'), 'utf8')),
+                    { activeSolution: '../board/B1/Demo.csolution.yml' });
+            });
+
             test('a csolution without a project root above it opens its own folder, and no cmsis.json is written', async () => {
                 const x = new ScriptedExecutor();
                 x.session = false;
