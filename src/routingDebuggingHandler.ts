@@ -207,6 +207,8 @@ interface Resolved {
     reason: ResolutionReason;
     /** One line the answer gets about the choice, if any. */
     note?: string;
+    /** Taken on a tie by `resolveAnyWindow`: no rung chose the window. */
+    tie?: true;
 }
 
 /** What a window answered: its outcome, a failure included, and its journal counters when it sent them. */
@@ -231,6 +233,17 @@ class ChannelFailure extends Error {
 /** The answer with one more line at the end of its text. */
 function withLine(answer: ToolText, line: string): ToolText {
     return isToolReply(answer) ? { ...answer, text: `${answer.text}\n${line}` } : `${textOf(answer)}\n${line}`;
+}
+
+/**
+ * A `cmsis_query` of the catalog that a tie sent to some window: the reply
+ * says which, in its text and as `windowPid`, since installed packs and
+ * settings such as the web catalog can differ per window.
+ */
+function withQueryWindow(result: ToolText, entry: WindowRegistration): ToolText {
+    const answered = withLine(result, `Answered by window ${windowLabel(entry)}: no window is this session's target, `
+        + 'and installed packs and settings can differ per window.');
+    return isToolReply(answered) ? { ...answered, data: { ...answered.data, windowPid: entry.pid } } : answered;
 }
 
 /** How a window is named in the watchdog's texts: pid, and the workspace name when it has one. */
@@ -619,6 +632,9 @@ export class RoutingDebuggingHandler implements IDebuggingHandler {
         if (op === KNOWLEDGE_SEARCH_OP) {
             return withKnowledgeWindow(answered, entry, reason, this.registry.list().length);
         }
+        if (op === QUERY_OP && resolved.tie === true) {
+            return withQueryWindow(answered, entry);
+        }
         return routed?.action === OPEN_SOLUTION ? this.followOpened(answered) : answered;
     }
 
@@ -824,7 +840,8 @@ export class RoutingDebuggingHandler implements IDebuggingHandler {
      * For a call any window can run (`open_solution` of a folder no window
      * has open, `install_pack`, `cmsis_query` of the catalog, `serial_list_ports`): this
      * session's target as for any call, and on a tie the router's own
-     * window, or the first listed, without making it the session's target.
+     * window, or the first listed, without making it the session's target,
+     * marked as `tie`.
      */
     private resolveAnyWindow(hint: TargetHint | undefined): Resolved {
         try {
@@ -837,7 +854,7 @@ export class RoutingDebuggingHandler implements IDebuggingHandler {
             if (any === undefined) {
                 throw failure;
             }
-            return { entry: any, reason: 'only-window' };
+            return { entry: any, reason: 'only-window', tie: true };
         }
     }
 

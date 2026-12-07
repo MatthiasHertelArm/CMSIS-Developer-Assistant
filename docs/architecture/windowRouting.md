@@ -192,7 +192,8 @@ folder; nothing is followed afterwards. `cmsis_query` of the catalog
 (boards, devices, examples, debuggers, all or installed packs) is answered
 alike by every window, so it takes the ladder and, where the ladder would
 refuse a tie, the router's own window (`resolveAnyWindow()`, which
-`open_solution` uses for its tie too); the packs a context uses or misses,
+`open_solution` uses for its tie too), and the reply then names that window
+(`withQueryWindow()`); the packs a context uses or misses,
 the toolchains and the environment are one window's, so they take the ladder
 and its refusal (`describesWindow()`, `resolveForWindowQuery()`), whose ways
 to choose program no board: a pin, or `cmsis_action status` with `window`.
