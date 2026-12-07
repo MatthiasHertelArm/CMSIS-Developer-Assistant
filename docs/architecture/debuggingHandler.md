@@ -598,8 +598,8 @@ window's CMSIS job tracker (next section):
   folder, or the `activeSolution` of its `.vscode/cmsis.json`, so a deeper
   one is named there first (`rememberActiveSolution()`, the extension's own
   format, `applyActiveSolution()` in `src/core/cmsisTarget.ts`); a
-  `.vscode` or `cmsis.json` that is a link leading out of the project is
-  not written through, and the reply says the solution could not be named
+  `.vscode` or `cmsis.json` that is a link leading out of the project, or
+  one that does not resolve, is not written through, and the reply says the solution could not be named
   (not on Windows). What the
   extension remembers from an earlier opening of the folder still wins;
   the reply says to repeat the call in the new window then, which activates
@@ -735,7 +735,9 @@ starts in an empty VS Code, so the refusal says which part is missing
 (`whyNoSolution()`, texts in `src/core/bootstrapState.ts`): no folder open is
 `NO_WORKSPACE`; the CMSIS Solution extension not installed, no csolution file
 in the workspace, or a file the extension has not loaded are
-`CMSIS_NO_SOLUTION`, each with its own next step. `flash` answers
+`CMSIS_NO_SOLUTION`, each with its own next step; an extension too old to
+be asked, or one whose API version 3 lacks `getSolutionFile`, is
+`TOOL_DISABLED` with the hint to update. `flash` answers
 `NO_WORKSPACE` likewise, and `get_session_status` adds the same finding as
 lines while no session runs in a window without a folder. The steps from
 there are the `bootstrap` topic of the agent guide and the knowledge
