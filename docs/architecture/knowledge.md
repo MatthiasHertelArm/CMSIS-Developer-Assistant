@@ -183,7 +183,8 @@ that a project needs no Python tool.
   read links are among the lines. The quotes of a read link, which say why
   it is there, are shown for one relation only: under every line of a
   mixed list they would double the reply, and `neighbours()` reads them
-  only when asked. `knowledge_get` names the read links of a unit by their
+  only when asked; a quote over 300 characters is cut, in the text and in
+  the structured reply alike. `knowledge_get` names the read links of a unit by their
   counts, because the stated relations of the frontmatter are all that it
   shows, and a section of a manual has none: nothing else would point from
   it to `knowledge_expand`. The browser draws a read link dashed, in the

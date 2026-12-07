@@ -1434,6 +1434,29 @@ suite('knowledge tools', () => {
             }
         });
 
+        test('knowledge_expand cuts a quote over 300 characters in its data as in its text, and returns a shorter one as it is', async () => {
+            const long = path.join(dir, 'read-links-long.db');
+            const exact = `  ${'ab\n\t'.repeat(74)}  `; // 300 characters, white space at both ends and inside
+            const longHere = `${'y'.repeat(299)}\n${'z'.repeat(700)}`;
+            const longThere = 'w'.repeat(301);
+            writeEdgeIndex(long, [['lq-hub', 'concept'], ['lq-long', 'concept'], ['lq-exact', 'concept']], [],
+                [['lq-hub', 'about', 'lq-long', { quote: longHere, other: longThere }], ['lq-hub', 'about', 'lq-exact', { quote: exact, other: 'short' }]]);
+            const handler = handlerOn(long);
+            try {
+                assert.strictEqual(exact.length, 300);
+                const reply = await handler.handleKnowledgeExpand({ id: 'lq-hub', relation: 'about' });
+                assert.ok(isToolReply(reply));
+                const quotes = Object.fromEntries((reply.data?.neighbours as { id: string; quote?: unknown }[]).map((neighbour) => [neighbour.id, neighbour.quote]));
+                assert.deepStrictEqual(quotes['lq-exact'], { here: exact, there: 'short' });
+                assert.deepStrictEqual(quotes['lq-long'], { here: `${longHere.slice(0, 300)}…`, there: `${'w'.repeat(300)}…` });
+                // The text as before: white space made one space, then cut.
+                assert.ok(textOf(reply).includes(`\n      this text: "${'y'.repeat(299)} …"\n      its text: "${'w'.repeat(300)}…"`), textOf(reply));
+                assert.ok(textOf(reply).includes(`\n      this text: "${exact.replace(/\s+/g, ' ').trim()}"\n      its text: "short"`), textOf(reply));
+            } finally {
+                handler.dispose();
+            }
+        });
+
         test('knowledge_get says that a unit has read links, with the counts that knowledge_expand lists', async () => {
             const handler = handlerOn(readFile);
             try {

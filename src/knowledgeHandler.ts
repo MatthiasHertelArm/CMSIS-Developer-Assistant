@@ -127,6 +127,20 @@ function quoteLine(where: string, quote: string): string {
     return `\n      ${where}: "${flat.length > QUOTE_CHARS ? `${flat.slice(0, QUOTE_CHARS)}…` : flat}"`;
 }
 
+/**
+ * A neighbour for the structured reply: a quote over {@link QUOTE_CHARS}
+ * characters is cut as in the text; a neighbour without one is returned as it is.
+ */
+function neighbourData(neighbour: Neighbour): Neighbour {
+    const quote = neighbour.quote;
+    if (!quote || !Object.values(quote).some((text) => typeof text === 'string' && text.length > QUOTE_CHARS)) {
+        return neighbour;
+    }
+    const clipped = Object.fromEntries(Object.entries(quote).map(([where, text]) =>
+        [where, typeof text === 'string' && text.length > QUOTE_CHARS ? `${text.slice(0, QUOTE_CHARS)}…` : text]));
+    return { ...neighbour, quote: clipped };
+}
+
 /** One relation as a line; under it the neighbour's summary and, when the neighbour carries them, the quotes of a read link. */
 function neighbourLine(neighbour: Neighbour): string {
     const arrow = neighbour.direction === 'out' ? `${neighbour.relation} →` : `← ${neighbour.relation}`;
@@ -273,7 +287,7 @@ export class KnowledgeHandler {
                 }
             }
             const data: JsonObject = {
-                id: node.id, total, neighbours: asJson(neighbours),
+                id: node.id, total, neighbours: asJson(neighbours.map(neighbourData)),
                 ...(counts.length > 0 ? { byRelation: asJson(Object.fromEntries(counts.map((entry) => [entry.relation, entry.count]))) } : {}),
             };
             return { text: lines.join('\n'), status: 'ok', data };
