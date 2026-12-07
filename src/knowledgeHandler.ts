@@ -33,7 +33,7 @@ import { describeFacts, ProjectFactsResult } from './core/knowledge/projectFacts
 import {
     contextEntities, DEFAULT_RESULTS, isIncomplete, knownMessages, ProjectFacts, searchKnowledge, SearchHit, tokensOf,
 } from './core/knowledge/search';
-import { discoverIndexes, PackFolder } from './core/knowledge/packIndexes';
+import { discoverIndexes, PackFolder, sameIndexFile } from './core/knowledge/packIndexes';
 import { KnowledgeNode, KnowledgeReader, KnowledgeSet, Neighbour, readRank } from './core/knowledge/store';
 import type { PackDocsLog } from './core/packDocs/host';
 import { JsonObject, JsonValue, ToolError, ToolText } from './core/toolResult';
@@ -367,7 +367,7 @@ export class KnowledgeHandler {
             const [packRoot, packFolders] = where ?? [undefined, []];
             const others = discoverIndexes(packRoot, [], packFolders, withUser ? this.userFolder() : undefined)
                 .map((found) => found.file);
-            return [...(base === undefined ? [] : [base]), ...others.filter((file) => file !== base)];
+            return [...(base === undefined ? [] : [base]), ...others.filter((file) => base === undefined || !sameIndexFile(file, base))];
         } catch (caught) {
             this.host.log.debug(`knowledge: no known indexes: ${caught instanceof Error ? caught.message : String(caught)}`);
             return [];
@@ -421,7 +421,7 @@ export class KnowledgeHandler {
                 'Ask the user to set cmsis-developer-assistant.knowledge.indexPath to a knowledge.db.');
         }
         const files = [{ label: 'base', file }, ...discoverIndexes(packRoot, this.host.workspaceFolders(), packFolders, this.userFolder())
-            .filter((found) => found.file !== file)];
+            .filter((found) => !sameIndexFile(found.file, file))];
         const key = files.map(({ label, file: each }) => {
             try {
                 const stat = fs.statSync(each);

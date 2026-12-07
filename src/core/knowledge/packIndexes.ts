@@ -170,6 +170,25 @@ function sameFileKey(file: string): string {
 }
 
 /**
+ * Whether two names are one index file: the same spelling, or the same
+ * real path when both resolve. A name that does not resolve is compared by
+ * its spelling only; so is every name on Windows.
+ */
+export function sameIndexFile(a: string, b: string): boolean {
+    if (a === b) {
+        return true;
+    }
+    if (process.platform === 'win32') {
+        return false;
+    }
+    try {
+        return fs.realpathSync(a) === fs.realpathSync(b);
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Every index besides the base one, without a file twice: the packs first,
  * then the user's own (`home`), then the workspace's. A pack folder that
  * lies in the pack root keeps the label of the installed pack, and a

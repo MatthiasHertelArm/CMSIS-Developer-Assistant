@@ -29,7 +29,7 @@ import { DatabaseSync } from 'node:sqlite';
 import { componentsOf, packsOf } from '../core/knowledge/projectFacts';
 import { appliesIn, contextEntities, inScope, isIncomplete, knownMessages, messageLines, ProjectFacts, searchKnowledge, sectionOf, unitsNamed } from '../core/knowledge/search';
 import { detailOf, graphAround, overviewOf, renderMarkdown, TYPE_ORDER, unitRows } from '../core/knowledge/browse';
-import { discoverIndexes, installedPackIndexes, localRepositoryIndexes, userIndexes, workspaceIndexes } from '../core/knowledge/packIndexes';
+import { discoverIndexes, installedPackIndexes, localRepositoryIndexes, sameIndexFile, userIndexes, workspaceIndexes } from '../core/knowledge/packIndexes';
 import { interleaveByRank, KnowledgeIndex, KnowledgeSet, packScopeOf, READ_RELATIONS, readRank, safeSymptomPattern } from '../core/knowledge/store';
 import type { KnowledgeNode } from '../core/knowledge/store';
 import { isKnowledgeOp, isKnownOp, isPackDocsDocOp, isPackDocsOp, KNOWLEDGE_OPS } from '../core/opTable';
@@ -1082,6 +1082,35 @@ suite('knowledge tools', () => {
                 assert.deepStrictEqual(await live.knownIndexFiles(), [file]);
                 live.dispose();
             }
+        });
+
+        test('the setting naming the user\'s own index through a link: the index is opened once, and its relations are counted once', async function () {
+            if (process.platform === 'win32') {
+                this.skip();
+            }
+            const home = path.join(dir, 'linked-home');
+            fs.mkdirSync(path.join(home, '.cmsis'), { recursive: true });
+            const userFile = path.join(home, '.cmsis', 'knowledge.db');
+            writePackIndex(userFile);
+            const link = path.join(dir, 'linked-index.db');
+            fs.symlinkSync(userFile, link);
+            const live = new KnowledgeHandler({
+                indexPath: () => link, includeIncomplete: () => false, packRoot: async () => undefined, userFolder: () => home,
+                workspaceFolders: () => [], projectFacts: async () => ({ note: 'no folder is open' }), log: silentLog,
+            }, { timeoutMs: 5_000 });
+            try {
+                assert.match(textOf(await live.handleKnowledgeExpand({ id: 'pk-errata-dma', relation: 'applies_to' })), /\n1 relation of kind applies_to:\n/);
+                assert.doesNotMatch(textOf(await live.handleKnowledgeSearch({ query: 'image not signed' })), /Indexes:/);
+                assert.deepStrictEqual(await live.knownIndexFiles(), [link]);
+            } finally {
+                live.dispose();
+            }
+            assert.strictEqual(sameIndexFile(link, userFile), true);
+            assert.strictEqual(sameIndexFile(userFile, packFile), false);
+            // A file that cannot be resolved is compared by its spelling, as before.
+            const gone = path.join(dir, 'no-such-index.db');
+            assert.strictEqual(sameIndexFile(gone, gone), true);
+            assert.strictEqual(sameIndexFile(gone, `${dir}/./no-such-index.db`), false);
         });
 
         test('the index of the active target\'s pack in a folder outside the pack root is read, labelled like a local pack', async () => {
