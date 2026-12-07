@@ -16130,7 +16130,7 @@
         },
         {
           "ev": "warning",
-          "message": "CMSIS Developer Assistant: the CMSIS Solution extension 1.72.0 is too old. Build, load, run and target selection by an agent (cmsis_action, cmsis_query) need its API version 3, which a release after 1.72.0 brings; update CMSIS Solution to use them.",
+          "message": "CMSIS Developer Assistant: the CMSIS Solution extension 1.72.0 is too old. Build, load, run and target selection by an agent (cmsis_action, cmsis_query) need its API version 3, which CMSIS Solution 1.74.0 and later offer; update CMSIS Solution to use them.",
           "items": [
             "Show CMSIS Solution",
             "Don't Show Again"

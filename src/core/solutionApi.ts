@@ -451,7 +451,7 @@ export function solutionTooOldLine(handle: SolutionExtensionHandle | undefined):
         return undefined;
     }
     return `CMSIS Solution${versionText(handle)} is too old: it offers no API version ${SOLUTION_API_VERSION}, so cmsis_query and cmsis_action are refused `
-        + 'until the user updates it (a release after 1.72.0); only cmsis_action status, and open_solution for a folder that is not open yet, '
+        + 'until the user updates it (to 1.74.0 or later); only cmsis_action status, and open_solution for a folder that is not open yet, '
         + 'still answer. flash and the debugging, documentation and build-artefact tools work as before.';
 }
 
@@ -466,7 +466,7 @@ export function solutionTooOldNotice(handle: SolutionExtensionHandle | undefined
         return undefined;
     }
     return `the CMSIS Solution extension${versionText(handle)} is too old. Build, load, run and target selection by an agent `
-        + `(cmsis_action, cmsis_query) need its API version ${SOLUTION_API_VERSION}, which a release after 1.72.0 brings; `
+        + `(cmsis_action, cmsis_query) need its API version ${SOLUTION_API_VERSION}, which CMSIS Solution 1.74.0 and later offer; `
         + 'update CMSIS Solution to use them.';
 }
 

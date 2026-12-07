@@ -211,7 +211,7 @@ function noticeWindow(extension: SolutionExtensionHandle | undefined, answer?: s
 }
 
 const TOO_OLD_NOTICE = 'CMSIS Developer Assistant: the CMSIS Solution extension 1.72.0 is too old. Build, load, run and target selection by an agent '
-    + '(cmsis_action, cmsis_query) need its API version 3, which a release after 1.72.0 brings; update CMSIS Solution to use them.';
+    + '(cmsis_action, cmsis_query) need its API version 3, which CMSIS Solution 1.74.0 and later offer; update CMSIS Solution to use them.';
 
 suite('CMSIS Solution API version 3 (2.9.1)', () => {
     suite('the notice of a CMSIS Solution that is too old (2.9.4)', () => {
@@ -344,7 +344,7 @@ suite('CMSIS Solution API version 3 (2.9.1)', () => {
             assert.strictEqual(solutionApiTooOld(old), true);
             assert.strictEqual(solutionTooOldLine(old),
                 'CMSIS Solution 1.72.0 is too old: it offers no API version 3, so cmsis_query and cmsis_action are refused until the user updates it '
-                + '(a release after 1.72.0); only cmsis_action status, and open_solution for a folder that is not open yet, still answer. '
+                + '(to 1.74.0 or later); only cmsis_action status, and open_solution for a folder that is not open yet, still answer. '
                 + 'flash and the debugging, documentation and build-artefact tools work as before.');
             assert.strictEqual(solutionTooOldLine(installed({ 3: v3() })), undefined);
             assert.strictEqual(solutionTooOldLine(installed({ 2: v2() }, { active: false })), undefined, 'not active yet: its API is not known');
