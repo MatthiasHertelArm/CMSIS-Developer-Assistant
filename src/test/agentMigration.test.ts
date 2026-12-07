@@ -114,6 +114,32 @@ suite('agent configuration: a server switched off in the agent stays off when on
                 present: { disabled: true, type: 'streamableHttp', url: OLD }, wanted: ROO_WANTED,
                 others: { manual: { type: 'streamableHttp', url: OLD, disabled: true } }, expected: ROO_WANTED,
             },
+            {
+                name: 'Kilo, disabled, with a local mcp-remote bridge at the old port in its command array (j2-2a)',
+                present: { type: 'remote', url: OLD, enabled: false }, wanted: KILO_WANTED,
+                others: { manual: { type: 'local', command: ['npx', '-y', 'mcp-remote', OLD] } }, expected: KILO_WANTED,
+            },
+            {
+                name: 'Antigravity, disabled, with an alias in the serverUrl form at the old port (d1)',
+                present: { disabled: true, type: 'streamableHttp', url: OLD }, wanted: ROO_WANTED,
+                others: { manual: { serverUrl: OLD } }, expected: ROO_WANTED,
+            },
+            {
+                name: 'Kilo, disabled, with an alias at the old port spelt /MCP (j2-2b)',
+                present: { type: 'remote', url: OLD, enabled: false }, wanted: KILO_WANTED,
+                others: { manual: { type: 'remote', url: 'http://LOCALHOST:3001/MCP', enabled: true } }, expected: KILO_WANTED,
+            },
+            {
+                name: 'Roo, disabled, with a stdio alias whose command is one string naming 127.0.0.1 at the old port',
+                present: { disabled: true, type: 'streamableHttp', url: OLD }, wanted: ROO_WANTED,
+                others: { manual: { type: 'stdio', command: 'npx -y mcp-remote http://127.0.0.1:3001/mcp' } }, expected: ROO_WANTED,
+            },
+            {
+                name: 'Cline, disabled, with a stdio alias passing the old endpoint as --url=',
+                present: { disabled: true, type: 'streamableHttp', url: OLD }, wanted: ROO_WANTED,
+                others: { manual: { type: 'stdio', command: 'npx', args: ['-y', 'some-bridge', '--url=http://localhost:3001/mcp'] } }, expected: ROO_WANTED,
+            },
+            { name: 'Roo, disabled, at an old URL without a scheme', present: { disabled: true, type: 'streamableHttp', url: 'localhost:3001/mcp' }, wanted: ROO_WANTED, expected: ROO_WANTED },
             { name: 'Kilo at the SSE route with a trailing slash', present: { type: 'remote', url: 'http://localhost:3001/sse/', enabled: false }, wanted: KILO_WANTED, expected: KILO_WANTED },
             { name: 'Kilo at the SSE route with a query', present: { type: 'remote', url: 'http://localhost:3001/sse?x=1', enabled: false }, wanted: KILO_WANTED, expected: KILO_WANTED },
             { name: 'Cline with the transportType sse selector', present: { transportType: 'sse', url: OLD, disabled: true }, wanted: ROO_WANTED, expected: ROO_WANTED },

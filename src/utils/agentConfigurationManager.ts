@@ -493,8 +493,12 @@ export function migrateServers(servers: unknown, wanted: MCPServerConfig): Entry
  * `disabled` or `enabled` may be kept: it names the transport of `wanted` in
  * `type` (an entry without it may be SSE by an agent's default), carries no
  * other `transportType` (Cline's older selector), is at a parseable URL that
- * is not the retired `/sse` route, and no other entry of the table reaches
- * this server at the same old port, so that one working entry stays.
+ * is not the retired `/sse` route and names a loopback host, and no other
+ * entry of the table names a loopback host at that old port in any string
+ * of any field (`url`, `serverUrl`, a `command` array or string, an `args`
+ * flag, in any letter case): such an entry is a connection the user had,
+ * and our entry is then switched on as before, so that one working entry
+ * stays.
  */
 function movedOnly(table: Record<string, unknown>, present: MCPServerConfig, wanted: MCPServerConfig): boolean {
     const own = present as Record<string, unknown>;
@@ -514,9 +518,42 @@ function movedOnly(table: Record<string, unknown>, present: MCPServerConfig, wan
     if (route === '/sse') {
         return false;
     }
-    const oldPort = serverPortOf(url);
-    return oldPort === undefined || !Object.keys(table).some((key) => key !== SERVER_KEY
-        && isJsonObject(table[key]) && serverPortOf(entryUrl(table[key] as Record<string, unknown>)) === oldPort);
+    const oldPort = loopbackPort(url ?? '');
+    if (oldPort === undefined) {
+        return false;
+    }
+    // A loopback host at the old port; a default port may also be left out.
+    const host = '(?:localhost|127(?:\\.\\d{1,3}){3}|\\[?::1\\]?|0\\.0\\.0\\.0)';
+    const portless = oldPort === '80' || oldPort === '443' ? `|${host}(?![:\\d])` : '';
+    const namesOldEndpoint = new RegExp(`${host}:${oldPort}(?!\\d)${portless}`, 'i');
+    return !Object.keys(table).some((key) => key !== SERVER_KEY
+        && stringsIn(table[key]).some((text) => namesOldEndpoint.test(text)));
+}
+
+/** The port of a URL on a loopback host (`localhost`, 127.x.x.x, `[::1]`, 0.0.0.0); undefined for any other or unparseable URL. */
+function loopbackPort(url: string): string | undefined {
+    let parsed: URL;
+    try {
+        parsed = new URL(url);
+    } catch {
+        return undefined;
+    }
+    const loopback = LOOPBACK_HOSTS.has(parsed.hostname) || /^127(\.\d{1,3}){3}$/.test(parsed.hostname) || parsed.hostname === '0.0.0.0';
+    if (!loopback || !/^https?:$/.test(parsed.protocol)) {
+        return undefined;
+    }
+    return parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+}
+
+/** Every string in a JSON value, at any depth of arrays and objects. */
+function stringsIn(value: unknown): string[] {
+    if (typeof value === 'string') {
+        return [value];
+    }
+    if (Array.isArray(value)) {
+        return value.flatMap(stringsIn);
+    }
+    return isJsonObject(value) ? Object.values(value).flatMap(stringsIn) : [];
 }
 
 /** A JSON object, not an array or null. */
