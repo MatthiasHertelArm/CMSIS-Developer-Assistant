@@ -118,8 +118,10 @@ the parsed values of its parent key and `name`, the edited text must parse
 to the old data with that one field changed, the file is compared again
 right before a temporary file is renamed over it. The view redraws on its
 next own write (no watcher yet, gap G1a). With the emulator the document
-service writes the same line into `error` itself (below), and only with
-the setting on; the request itself is always recorded in `docs.xtra.yml`
+service writes the same line into `error` itself (below) when the setting
+is on as a request is made, or made again, and takes it off when that
+request ends or is made again with the setting off; the request itself is
+always recorded in `docs.xtra.yml`
 for **Target Documents**.
 
 ### The document service (`src/docService/`)
@@ -207,7 +209,9 @@ part of it: they stay in this extension.
     deletes it, wherever it lies: the service's own copy picked again, or a
     file below the copy's folder, reached through a link or in another
     spelling of the path, keeps the folder as it is (`copyInto` compares the
-    places as the file system spells them).
+    places as the file system spells them). Any other import empties the
+    copy's folder first: the old copy, its index and whatever else lies
+    there go.
   Downloads go through `documentEngine.ts`: this extension's resolvers and
   guarded downloader, failures classified (G8). A download runs outside the
   lock, so a long one blocks no other window, and into a partial file of
@@ -218,8 +222,12 @@ part of it: they stay in this extension.
   and `cores`, `packs`, `vendors`, `all`): paths relative to the csolution
   folder, or URLs, with title and category. Only what can be shared goes
   there; copies, errors and requests of project entries stay in the user's
-  folder (`docs.xtra.yml`, `docs/projects/`). A path that leaves the project
-  is not read; a file of another layout is never written. The file is
+  folder (`docs.xtra.yml`, `docs/projects/`). A path whose spelling leaves
+  the project (absolute, or with `..`) is not read; a link inside the
+  project is followed. A file whose top level is of another layout (`docs`
+  not a map) is never written; a list of the layout that holds something
+  else, such as a map, is replaced by a list when a document is added
+  under it. The file is
   changed in place, read with every scalar as text like the user's: what
   the service does not know stays (`commons`, an item's `pack`, lists and
   keys of others), an item that carries more than its key stays when its
