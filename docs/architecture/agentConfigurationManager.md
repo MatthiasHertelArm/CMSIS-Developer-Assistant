@@ -78,8 +78,11 @@ false` and `timeout`. Both get the tool-call limit `TOOL_CALL_TIMEOUT_MS`
 (630 s), as Kimi Code does: Kilo would end a call after the MCP SDK's 60 s,
 and Gemini at exactly the 600 s a long call may take. A `kilo.jsonc`, or any
 other file, with comments or trailing commas is read as JSONC, and the write
-replaces only the top-level keys that changed (`rewriteJsonFile()`), so the
-comments elsewhere stay.
+edits only the deepest keys that changed (`rewriteJsonFile()`), so the
+comments elsewhere, also inside the server table, stay; the edited text is
+parsed again and written only when it gives the intended object, else the
+edit of the whole top-level values is tried the same way, and a file that
+neither edit can place (a key written twice) is left as it is.
 
 ### Migration of earlier entries
 
