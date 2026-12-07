@@ -17,17 +17,17 @@
 /**
  * The knowledge of a workspace folder in the window: which Problems entries
  * belong to a folder's units, so that a build clears its earlier findings;
- * and the notification of a build whose `.cmsis` is a link, captured from
- * `showInformationMessage`.
+ * and the text of the notification of a build whose `.cmsis` is a link,
+ * built from the build's own result.
  */
 
-import * as vscode from 'vscode';
 import * as assert from 'assert';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { isUnitFileIn, WorkspaceKnowledge } from '../workspaceKnowledge';
+import { buildWorkspaceIndex } from '../core/knowledge/indexer';
+import { builtNotice, isUnitFileIn } from '../workspaceKnowledge';
 
 suite('Workspace knowledge in the window', () => {
     test('a Problems entry is a unit\'s of the folder also when Windows spells the drive letter in lower case; the home folder\'s workspaces are not', () => {
@@ -63,29 +63,11 @@ interface Folder {
     user: boolean;
 }
 
-/** The text of the notification one build shows. */
+/** The text of the notification of one build of the folder: the build's result through the function the window shows. */
 async function noticeOf(folder: Folder, home: string | undefined): Promise<string[]> {
-    const window = vscode.window as unknown as { showInformationMessage: unknown; showWarningMessage: unknown };
-    const info = window.showInformationMessage;
-    const warn = window.showWarningMessage;
-    const shown: string[] = [];
-    window.showInformationMessage = async (text: string) => {
-        shown.push(text);
-        return undefined;
-    };
-    window.showWarningMessage = async (text: string) => {
-        shown.push(`warning: ${text}`);
-        return undefined;
-    };
-    const knowledge = new WorkspaceKnowledge(undefined, '0', 0, home);
-    try {
-        await (knowledge as unknown as { build(folder: Folder): Promise<void> }).build(folder);
-        return shown;
-    } finally {
-        window.showInformationMessage = info;
-        window.showWarningMessage = warn;
-        knowledge.dispose();
-    }
+    const result = buildWorkspaceIndex(folder.root, { builderVersion: '0' });
+    assert.strictEqual(result.written, true);
+    return [builtNotice(folder, home, result)];
 }
 
 suite('Workspace knowledge: the notification of a build', () => {

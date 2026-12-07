@@ -50,7 +50,7 @@ import {
 } from './core/knowledge/indexer';
 import { logger } from './utils/logger';
 
-import type { IndexDiagnostic, IndexState } from './core/knowledge/indexer';
+import type { BuildIndexResult, IndexDiagnostic, IndexState } from './core/knowledge/indexer';
 import type { KnowledgeHandler } from './knowledgeHandler';
 
 const PRODUCT = 'CMSIS Developer Assistant';
@@ -89,13 +89,17 @@ function plainPath(file: string): string {
 }
 
 /**
- * The notification of a written index. `linkedTo`, the real place of an
- * index written through a `.cmsis` link out of the folder, is named as
- * plain text.
+ * The notification of a written index. The real place of an index written
+ * through a `.cmsis` link out of the folder (`result.linkedTo`) is named as
+ * plain text; not for the user's own `~/.cmsis`, under whatever name the
+ * folder is reached: a link there is the user's own set-up.
  */
-export function builtNotice(folder: KnowledgeFolder, units: number, warnings: number, linkedTo?: string): string {
+export function builtNotice(folder: KnowledgeFolder, home: string | undefined, result: BuildIndexResult): string {
+    const units = result.counts.units;
+    const warnings = result.diagnostics.filter((item) => item.severity === 'warning').length;
+    const own = folder.user || (home !== undefined && sameInode(folder.root, home));
     return `${PRODUCT}: built ${indexName(folder)}: ${units} unit${units === 1 ? '' : 's'}${warnings > 0 ? `, ${warnings} warning${warnings === 1 ? '' : 's'}` : ''}.`
-        + (linkedTo === undefined ? '' : ` Its .cmsis folder is a link: the index lies in ${plainPath(linkedTo)}.`);
+        + (own || result.linkedTo === undefined ? '' : ` Its .cmsis folder is a link: the index lies in ${plainPath(result.linkedTo)}.`);
 }
 
 /** Whether two paths are one folder by device and inode; false when either cannot be read. */
@@ -430,9 +434,7 @@ export class WorkspaceKnowledge implements vscode.Disposable {
                 const after = indexState(root);
                 this.setAsked(folder, after.kind === 'current' ? undefined : stateKey(after));
                 outcome = {
-                    // The user's own ~/.cmsis, under whatever name, kept as a link is the user's own set-up: not named.
-                    text: builtNotice(folder, result.counts.units, warnings,
-                        folder.user || (this.home !== undefined && sameInode(root, this.home)) ? undefined : result.linkedTo),
+                    text: builtNotice(folder, this.home, result),
                     failed: false, problems: warnings > 0,
                 };
             } else {
