@@ -188,10 +188,14 @@ window runs the command.
 CMSIS Solution opens the project it created in the window that created it,
 and only such a window stays as it is. Without one the call goes where
 `open_solution` would, and the worker refuses a window that would lose its
-folder; nothing is followed afterwards. `cmsis_query` reads CMSIS Solution's
-catalog, which every window answers alike, so it takes the ladder and, where
-the ladder would refuse a tie, the router's own window
-(`resolveAnyWindow()`, which `open_solution` uses for its tie too).
+folder; nothing is followed afterwards. `cmsis_query` of the catalog
+(boards, devices, examples, debuggers, all or installed packs) is answered
+alike by every window, so it takes the ladder and, where the ladder would
+refuse a tie, the router's own window (`resolveAnyWindow()`, which
+`open_solution` uses for its tie too); the packs a context uses or misses,
+the toolchains and the environment are one window's, so they take the ladder
+and its refusal (`describesWindow()`, `resolveForWindowQuery()`), whose ways
+to choose program no board: a pin, or `cmsis_action status` with `window`.
 `serial_list_ports` goes the same way: the serial ports belong to the
 machine, and every window lists the same ones. Since 2.9.6 its last line is
 the state of the port the answering window owns, and the call restarts that

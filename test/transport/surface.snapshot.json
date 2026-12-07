@@ -1093,7 +1093,7 @@
         },
         {
           "name": "cmsis_query",
-          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
+          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Those packs, toolchains and environment are one window's: on AMBIGUOUS_WINDOW, choose a window as its hint says. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "type": "object",
@@ -1293,8 +1293,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60957,
-          "sha256": "227b4e4ba4a254a24991cbea34fe3a22ab4c5f73bc036dede3951caa08046c7c"
+          "bytes": 61050,
+          "sha256": "d3b0b7a94588bc82c539b96b51b1043dbb19e61d8ac63a542e4bee9916b3073a"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -2496,7 +2496,7 @@
         },
         {
           "name": "cmsis_query",
-          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
+          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Those packs, toolchains and environment are one window's: on AMBIGUOUS_WINDOW, choose a window as its hint says. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "type": "object",
@@ -2696,8 +2696,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60957,
-          "sha256": "227b4e4ba4a254a24991cbea34fe3a22ab4c5f73bc036dede3951caa08046c7c"
+          "bytes": 61050,
+          "sha256": "d3b0b7a94588bc82c539b96b51b1043dbb19e61d8ac63a542e4bee9916b3073a"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -4480,7 +4480,7 @@
         },
         {
           "name": "cmsis_query",
-          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
+          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Those packs, toolchains and environment are one window's: on AMBIGUOUS_WINDOW, choose a window as its hint says. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "type": "object",
@@ -4680,8 +4680,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60957,
-          "sha256": "227b4e4ba4a254a24991cbea34fe3a22ab4c5f73bc036dede3951caa08046c7c"
+          "bytes": 61050,
+          "sha256": "d3b0b7a94588bc82c539b96b51b1043dbb19e61d8ac63a542e4bee9916b3073a"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -6289,7 +6289,7 @@
         },
         {
           "name": "cmsis_query",
-          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
+          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Those packs, toolchains and environment are one window's: on AMBIGUOUS_WINDOW, choose a window as its hint says. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "type": "object",
@@ -6531,8 +6531,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60957,
-          "sha256": "227b4e4ba4a254a24991cbea34fe3a22ab4c5f73bc036dede3951caa08046c7c"
+          "bytes": 61050,
+          "sha256": "d3b0b7a94588bc82c539b96b51b1043dbb19e61d8ac63a542e4bee9916b3073a"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -8171,7 +8171,7 @@
         },
         {
           "name": "cmsis_query",
-          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
+          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Those packs, toolchains and environment are one window's: on AMBIGUOUS_WINDOW, choose a window as its hint says. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "type": "object",
@@ -8413,8 +8413,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60957,
-          "sha256": "227b4e4ba4a254a24991cbea34fe3a22ab4c5f73bc036dede3951caa08046c7c"
+          "bytes": 61050,
+          "sha256": "d3b0b7a94588bc82c539b96b51b1043dbb19e61d8ac63a542e4bee9916b3073a"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,

@@ -817,7 +817,8 @@ environment, the registered toolchains, the debug-adapter catalog, the pack
 lists and their installation. `handleCmsisQuery` serves both: `what` is
 `boards`, `devices` or `examples` (`src/core/catalogQuery.ts`), or `packs`,
 `toolchains`, `debuggers` or `environment` (`src/core/solutionQuery.ts`);
-`QUERY_KINDS` is the union.
+`QUERY_KINDS` is the union, and the packs of a context, the toolchains and
+the environment are the answering window's.
 
 Three pure modules carry it. `src/core/solutionApi.ts` holds the part of the
 API this extension calls, as types of its own, and `acquireSolutionApi()`,
