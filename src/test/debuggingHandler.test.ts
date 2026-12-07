@@ -2848,6 +2848,21 @@ suite('DebuggingHandler', () => {
                 assert.match(refused.message, new RegExp(`^CMSIS '${action}' not attempted: the CMSIS Solution extension 1\\.72\\.0 offers no API version 3`), action);
             }
 
+            // API version 3 without getSolutionFile (m07-12): the getter is named, not "no solution". With it, as before.
+            const v3Handle = (getters: Record<string, unknown>): unknown => ({ isActive: true, version: '1.73.0-dev', activate: async () => undefined, exports: { getApi: (version: number) => {
+                if (version !== 3) { throw new Error(`No API version ${version} found`); }
+                return { getBoards: async () => [], getDevices: async () => [], getDraftProjects: async () => [], createNewSolution: async () => undefined, ...getters };
+            } } });
+            const partial = await refusedBy({ ...opened, ...installed, findFiles: async () => [vscode.Uri.file(file)],
+                solutionExtension: () => v3Handle({ getActiveTarget: async () => 'HP' }) as never }, 'TOOL_DISABLED');
+            assert.strictEqual(errorDetail(partial), 'CMSIS \'stop_run\' not attempted: the CMSIS Solution extension 1.73.0-dev offers API version 3 '
+                + 'without getSolutionFile, so its active solution cannot be read.\n'
+                + 'Ask the user to update the CMSIS Solution extension: this needs its API version 3, which CMSIS Solution 1.74.0 '
+                + 'and later offer.');
+            const whole = await refusedBy({ ...opened, ...installed, findFiles: async () => [vscode.Uri.file(file)],
+                solutionExtension: () => v3Handle({ getSolutionFile: async () => undefined }) as never }, 'CMSIS_NO_SOLUTION');
+            assert.strictEqual(whole.hint, notLoaded.hint);
+
             // The search failed: the general fixes, with the server version.
             const unknown = await refusedBy({ ...opened, ...installed, findFiles: () => Promise.reject(new Error('no search')) }, 'CMSIS_NO_SOLUTION');
             assert.ok(unknown.hint?.includes('(serverVersion=9.8.7)'), unknown.hint);

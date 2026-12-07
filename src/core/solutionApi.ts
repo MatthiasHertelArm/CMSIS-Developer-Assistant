@@ -483,6 +483,18 @@ export function solutionTooOldRefusal(what: string, handle: SolutionExtensionHan
 }
 
 /**
+ * The refusal of a call that needs the extension's active solution, for a
+ * CMSIS Solution that offers API version 3 without the getter `getter`:
+ * its answer cannot be read, which is not the same as no active solution.
+ */
+export function solutionGetterMissingRefusal(what: string, handle: SolutionExtensionHandle, getter: string): ToolError {
+    return new ToolError('TOOL_DISABLED',
+        `${what} not attempted: the CMSIS Solution extension${versionText(handle)} offers API version ${SOLUTION_API_VERSION} `
+            + `without ${getter}, so its active solution cannot be read.`,
+        V3_UPDATE_HINT);
+}
+
+/**
  * A method of version 3, bound to its API object; undefined when there is
  * no API object or it does not offer that method.
  */

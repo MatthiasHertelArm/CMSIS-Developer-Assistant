@@ -147,7 +147,7 @@ import { failedResponseMessage } from '../core/problemFeed';
 import type { ProblemJournal } from '../core/problemJournal';
 import { activeTargetSetOf, solutionAnswerOf } from '../core/solutionAnswers';
 import {
-    acquireSolutionApi, peekSolutionApi, requireV3Method, solutionApiTooOld, solutionTooOldRefusal, V3_UPDATE_HINT, v3Method,
+    acquireSolutionApi, peekSolutionApi, requireV3Method, solutionApiTooOld, solutionGetterMissingRefusal, solutionTooOldRefusal, V3_UPDATE_HINT, v3Method,
     type ApiConvertResult, type SolutionApi,
 } from '../core/solutionApi';
 import { ErrorCode, ToolError, ToolText } from '../core/toolResult';
@@ -1674,6 +1674,11 @@ async function whyNoSolution(what: string, queried: string, host: HandlerHost, s
     const extension = host.solutionExtension();
     if (extension !== undefined && solutionApiTooOld(extension)) {
         return solutionTooOldRefusal(what, extension);
+    }
+    const api = extension !== undefined ? peekSolutionApi(extension) : undefined;
+    if (extension !== undefined && api !== undefined && v3Method(api, 'getSolutionFile') === undefined) {
+        // A version 3 without the getter: its "no answer" is no "no solution".
+        return solutionGetterMissingRefusal(what, extension, 'getSolutionFile');
     }
     return noSolutionRefusal(what, queried, await workspaceSolutionFiles(host), folders.map((folder) => folder.name), serverVersion);
 }
