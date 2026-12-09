@@ -408,6 +408,11 @@ export class KnowledgeHandler {
         }
     }
 
+    /** The `*.csolution.yml` the host has active (the builder offers the units beside it); none without an answer. Never throws. */
+    public activeSolutionFiles(): Promise<readonly string[]> {
+        return this.solutionFiles();
+    }
+
     /** Close the index file; the next call opens it again. */
     public dispose(): void {
         this.open?.index.close();

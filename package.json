@@ -157,13 +157,8 @@
         "category": "CMSIS Developer Assistant"
       },
       {
-        "command": "cmsis-developer-assistant.buildWorkspaceKnowledgeIndex",
-        "title": "Build Workspace Knowledge Index",
-        "category": "CMSIS Developer Assistant"
-      },
-      {
-        "command": "cmsis-developer-assistant.buildUserKnowledgeIndex",
-        "title": "Build User Knowledge Index",
+        "command": "cmsis-developer-assistant.buildLocalKnowledgeIndexes",
+        "title": "Build Local Knowledge Indexes",
         "category": "CMSIS Developer Assistant"
       },
       {

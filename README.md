@@ -205,8 +205,7 @@ name is prefixed with **CMSIS Developer Assistant:**.
 | **Import Document for Current Target** | Add a document that is not supplied by a software pack (a file or a URL) to the target's documents, for you or, when it is a URL or a file inside the project, for the project; or in the CMSIS view's documents (CMSIS Solution 1.74.0 or later). |
 | **Open Pack Docs Panel** | Inspect target documents, SVD peripherals, index state, and documentation tools. |
 | **Open Knowledge Browser** | Search the knowledge base and explore relationships between topics. |
-| **Build Workspace Knowledge Index** | Check the knowledge units of a project (`.cmsis/kb/` in a workspace folder) and build their index. |
-| **Build User Knowledge Index** | Check your own knowledge units (`.cmsis/kb/` in your home folder) and build their index, which every workspace uses. |
+| **Build Local Knowledge Indexes** | Check the knowledge units of the solution (`.cmsis/kb/` beside the `*.csolution.yml`, or at the root of the workspace folder) and your own (`.cmsis/kb/` in your home folder, used by every workspace), and build their indexes. |
 | **Copy Recent Problems** | Copy recent errors and warnings, with their source and suggested next step. |
 
 ## Explore the knowledge base
@@ -241,7 +240,7 @@ own work. Write it as Markdown files, one knowledge unit per file:
 
 | Scope | Folder | Used |
 |-------|--------|------|
-| Project | `.cmsis/kb/` in a workspace folder | By everyone who works on the project |
+| Project | `.cmsis/kb/` beside the `*.csolution.yml`, where csolution keeps its `.cmsis/` folder (the workspace folder when the solution is at its root) | By everyone who works on the project |
 | User | `.cmsis/kb/` in your home folder (`~/.cmsis/kb/`) | In every workspace that you open |
 
 A unit starts with a front matter block that has five required fields. The text
@@ -272,14 +271,14 @@ A unit should also name the license of its text (`license`, an SPDX
 identifier); a build warns when it is missing.
 
 When units are new or have changed, the extension offers to build their index.
-You can also run **CMSIS Developer Assistant: Build Workspace Knowledge Index**
-or **CMSIS Developer Assistant: Build User Knowledge Index** at any time. Each
+You can also run **CMSIS Developer Assistant: Build Local Knowledge Indexes**
+at any time; it builds every index whose folder has units. Each
 build checks all units and lists errors and warnings in the **Problems** view
 with file and line. The index is written when no unit has an error, and the
 agent finds the new units with its next search.
 
 Commit a project's units in `.cmsis/kb/` and add `.cmsis/knowledge.db` to
-the `.gitignore` of the workspace folder that holds `.cmsis/kb/`: the index
+the `.gitignore` of the folder that holds `.cmsis/kb/`: the index
 is built from the units, and when that folder of a clone is opened, the
 extension offers to build it.
 
