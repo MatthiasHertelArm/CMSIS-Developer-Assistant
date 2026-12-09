@@ -43,7 +43,12 @@ active target, which reach a pack a csolution names with `path:` outside
 the pack root (`KnowledgeHost.packFolders`, filled by `namedPackFolders` in
 `src/core/packDocs/targetDocs.ts`); the user's own index,
 `~/.cmsis/knowledge.db` (`KnowledgeHost.userFolder`), which every window
-reads whatever its workspace; each workspace folder's `.cmsis/knowledge.db`.
+reads whatever its workspace; each workspace folder's `.cmsis/knowledge.db`;
+the `.cmsis/knowledge.db` beside the active `*.csolution.yml`
+(`KnowledgeHost.solutionFiles`, from `getSolutionFile` of CMSIS Solution's
+API; `solutionIndexes`), since csolution keeps its `.cmsis/` folder there,
+which may lie deeper than the workspace folder. A solution at the root of
+its folder keeps the folder's label.
 An id is looked up in that order, so the index asked first answers for an id
 that two of them have. A file found twice is opened once.
 

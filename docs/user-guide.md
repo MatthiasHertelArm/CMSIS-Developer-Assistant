@@ -188,7 +188,7 @@ Deterministic reads of the current target's build output — no debug session ne
 
 ### Knowledge (always on)
 
-The CMSIS procedures, rules, concepts and the causes and fixes of tool messages, from the core index the extension ships (`resources/knowledge/core.db`), the `.knowledge/knowledge.db` of the installed packs, your own `~/.cmsis/knowledge.db` and a workspace folder's `.cmsis/knowledge.db`. See [Agent Skills](#agent-skills) for the procedures and [How It Works](#how-it-works) for the scoping.
+The CMSIS procedures, rules, concepts and the causes and fixes of tool messages, from the core index the extension ships (`resources/knowledge/core.db`), the `.knowledge/knowledge.db` of the installed packs, your own `~/.cmsis/knowledge.db`, a workspace folder's `.cmsis/knowledge.db` and the one beside the active `*.csolution.yml`. See [Agent Skills](#agent-skills) for the procedures and [How It Works](#how-it-works) for the scoping.
 
 A project and a user add their own knowledge as Markdown units, in `.cmsis/kb/` of a workspace folder and of the home folder, and the extension builds their indexes: [Your own knowledge](#your-own-knowledge) has the layout, the unit format and the checks. The indexes are asked in a fixed order (the core index, the packs, your own, the workspace), so when two of them have a unit with the same id, the first answers.
 
@@ -283,6 +283,7 @@ The knowledge tools read the core index the extension ships and the indexes of t
 | Whose | Units | Index | Read |
 |-------|-------|-------|------|
 | A project | `.cmsis/kb/**/*.md` of a workspace folder | `.cmsis/knowledge.db` of that folder | In a window that has the folder open |
+| A solution in a subfolder | `.cmsis/kb/**/*.md` beside the `*.csolution.yml`, where csolution keeps its `.cmsis/` folder | `.cmsis/knowledge.db` beside the `*.csolution.yml`, built with `cmsis-knowledge build --workspace` | While CMSIS Solution has that solution active |
 | You | `.cmsis/kb/**/*.md` of your home folder: `~/.cmsis/kb/`, on Windows `%USERPROFILE%\.cmsis\kb\` | `~/.cmsis/knowledge.db`, beside your documents | In every window, with or without a workspace |
 
 A unit is one Markdown file about one thing: how a task is done on your board, a rule of your team, the cause and the fix of an error message. Sub-folders are for your own order and mean nothing to the index (`.cmsis/kb/segger/`); a `README.md` and a folder whose name starts with a dot are not read. The units of a project hold for every project their `applies_to` fits, and those without `applies_to` for every project. The previews 2.9.5 and 2.9.6-preview1 named the folder of a workspace `.cmsis/units/`: a workspace folder that still has it, and no `.cmsis/kb/`, is told to rename it, and nothing is read from the old folder.
@@ -606,7 +607,7 @@ knowledge engine with the **Knowledge Browser**. It combines the bundled core
 index (`resources/knowledge/core.db`), the index a pack ships
 (`.knowledge/knowledge.db` next to its PDSC), your own
 (`~/.cmsis/knowledge.db`) and the index of a workspace
-folder (`.cmsis/knowledge.db`) over procedures, rules, concepts and
+folder or of the active solution's folder (`.cmsis/knowledge.db`) over procedures, rules, concepts and
 troubleshooting knowledge. When a target is active, its board, device, packs
 and compiler scope `knowledge_search` to the units that apply; the browser's
 search opts into the same context with its "active project" box. Units can
