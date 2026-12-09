@@ -60,7 +60,7 @@ knowledge tools already read for a workspace. The extension builds it, so
 that a project needs no Python tool.
 
 - **One format, two builders.** `src/core/knowledge/indexer.ts` writes what
-  `cmsis-knowledge build --workspace` (cmsis-developer-assistant-tools 0.2.1,
+  `cmsis-knowledge build --workspace` (cmsis-developer-assistant-tools 0.2.2,
   format 2, schema 1) writes: the same tables and rows for the units both
   accept. The fixture `src/test/fixtures/knowledge/workspace` carries an index
   the Python tool built, and a test compares the rows of both. The checks

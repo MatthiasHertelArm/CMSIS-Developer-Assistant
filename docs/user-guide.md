@@ -299,7 +299,7 @@ Whoever clones the project has the units and no index; when they open the folder
 
 - **By the question.** When an index is missing or older than its units, a notification offers **Build Index**. It asks once for each change of the units; _Not Now_ holds until a unit changes or, for a workspace folder, until the window is reloaded, whichever comes first. The question about your own units appears in one window only, the one you are working in, however many are open.
 - **By command.** **CMSIS Developer Assistant: Build Local Knowledge Indexes** builds at any time, one after the other, every index whose folder has units: yours, each workspace folder's and the active solution's.
-- **Outside VS Code.** `cmsis-knowledge build --workspace <folder>` writes the same index, for CI. The tool is part of [cmsis-developer-assistant-tools](https://github.com/MatthiasHertelArm/cmsis-developer-assistant-tools), from 0.2.1.
+- **Outside VS Code.** `cmsis-knowledge build --workspace <folder>` writes the same index, for CI. The tool is part of [cmsis-developer-assistant-tools](https://github.com/MatthiasHertelArm/cmsis-developer-assistant-tools), from 0.2.1; `status: user` from 0.2.2.
 
 Every build checks every unit and reports what it finds, each time it runs: in the Problems view with the file and the line, in the _CMSIS Developer Assistant_ output channel, and as a count in the notification that ends the build, whose **Show Problems** opens the view. An index is written only when no unit has an error; until then the index of the last good build stays in use. Warnings do not hold a build back. The agent finds the new units with its next `knowledge_search`, which names the indexes it read in its `Indexes:` line (`user`, `workspace`, `solution:<name>`); nothing has to be restarted.
 
@@ -359,7 +359,7 @@ Every unit has these fields:
 | `type` | `concept` (what something is or how it works), `procedure` (the steps of a task), `rule` (what has to be done, or must not), `pattern` (a solution to reuse) or `troubleshooting` (a message or a symptom with its cause and its fix). |
 | `title` | One line. Put it in double quotes when it has a colon with a space after it; that holds for every value. |
 | `summary` | What a search shows of the unit, so it says what the unit answers. At most 40 words; more gets a warning. |
-| `status` | `draft` or `reviewed`, shown with the unit. |
+| `status` | `draft` (not yet read by a person; what an agent writes), `reviewed` (a person read it) or `user` (a person wrote it; an agent never sets it), shown with the unit. Any other value is an error. |
 
 These are optional:
 

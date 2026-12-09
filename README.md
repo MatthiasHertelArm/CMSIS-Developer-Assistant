@@ -265,7 +265,7 @@ Allocate buffers statically, or take them from an RTOS memory pool.
 | `type` | `concept`, `procedure`, `rule`, `pattern`, or `troubleshooting` |
 | `title` | One line |
 | `summary` | Up to 40 words; a search returns the summary |
-| `status` | `draft` or `reviewed` |
+| `status` | `draft`, `reviewed` or `user` (you wrote it yourself) |
 
 A unit should also name the license of its text (`license`, an SPDX
 identifier); a build warns when it is missing.
