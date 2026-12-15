@@ -1079,7 +1079,7 @@ export function windowJobTracker(): CmsisJobTracker {
         windowDiagnosis = attachBuildDiagnosis(windowTracker, vscodeDiagnosisHost(SYSTEM_CLOCK));
         windowJournal = attachJobJournal(windowTracker, problemJournal());
         windowRunOutput = attachRunOutput(windowTracker, vscodeShellSource(), SYSTEM_CLOCK,
-            (execution) => v3Method(peekSolutionApi(vscode.extensions.getExtension(SOLUTION_EXTENSION_ID)), 'getTaskResult')?.(execution));
+            (execution) => v3Method(peekSolutionApi(vscode.extensions.getExtension(SOLUTION_EXTENSION_ID)), 'getPyocdTaskResult')?.(execution));
     }
     return windowTracker;
 }

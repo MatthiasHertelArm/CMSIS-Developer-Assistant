@@ -40,7 +40,7 @@
  * job, so a reply waits for it (`runOutputsOf`, at most `OUTPUT_SETTLE_MS`).
  *
  * The managed pyOCD tasks are CMSIS Solution's own: where its API version 3
- * has `getTaskResult` (vscode-cmsis-solution #758, after 1.74.0), the capture
+ * has `getPyocdTaskResult` (vscode-cmsis-solution #758, after 1.74.0), the capture
  * asks it for every Load and Run that starts, and the result, the task's
  * exit code and the end of what it wrote to its pseudoterminal, comes when
  * the task has ended. A stopped task ends up to `TASK_RESULT_SETTLE_MS` after
@@ -77,7 +77,7 @@ export interface ShellExecutionSource {
 }
 
 /**
- * CMSIS Solution's result of a task execution (`getTaskResult` of its API version 3, #756): a promise of
+ * CMSIS Solution's result of a task execution (`getPyocdTaskResult` of its API version 3, #756): a promise of
  * `{ exitCode, output }`, or undefined when it has no such method.
  */
 export type TaskResultLookup = (execution: ExecutionLike) => PromiseLike<unknown> | undefined;

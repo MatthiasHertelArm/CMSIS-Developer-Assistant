@@ -1201,7 +1201,7 @@ terminated task, delays no later reply.
 CMSIS Solution's managed pyOCD tasks, CMSIS Load and CMSIS Run of the
 CMSIS-DAP and ST-Link templates, run in its pseudoterminal, so no terminal
 command is reported for them; their output comes from CMSIS Solution
-instead (#756). Where its API version 3 has `getTaskResult`
+instead (#756). Where its API version 3 has `getPyocdTaskResult`
 (vscode-cmsis-solution #758, after 1.74.0), the capture asks it for every
 Load and Run the tracker sees start (`TaskResultLookup`, wired in
 `windowJobTracker()`), and keeps the end of the output it hands over once

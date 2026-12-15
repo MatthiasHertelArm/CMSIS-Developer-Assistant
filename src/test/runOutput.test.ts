@@ -415,7 +415,7 @@ suite('CMSIS Run output', () => {
         });
         const LOAD = managed('CMSIS Load', ['load', '--cbuild-run', 'x.cbuild-run.yml']);
 
-        /** CMSIS Solution's `getTaskResult` over a hand-held promise per execution, or a refusal. */
+        /** CMSIS Solution's `getPyocdTaskResult` over a hand-held promise per execution, or a refusal. */
         class FakeResults {
             readonly asked: ExecutionLike[] = [];
             private readonly pending = new Map<ExecutionLike, { resolve(value: unknown): void; reject(reason: unknown): void }>();
