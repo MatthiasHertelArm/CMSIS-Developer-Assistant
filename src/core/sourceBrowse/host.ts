@@ -88,8 +88,13 @@ export interface SourceBrowseHost {
      * the client uses for it, its language and its text as the editor has it.
      */
     openDocument(file: string): Promise<OpenedDocument>;
-    /** The text of `file`: the editor's when the document is open there, else the file's; undefined when it cannot be read. */
-    readText(file: string): Promise<string | undefined>;
+    /**
+     * The text of `file`: the editor's when the document is open there, else
+     * the file's; undefined when it cannot be read. With `maxChars`, a file
+     * that is not open and is larger than that is read only as far as
+     * `readTextWithin` reads it.
+     */
+    readText(file: string, maxChars?: number): Promise<string | undefined>;
     /**
      * CMSIS Solution's clangd-context methods (API version 3, after 1.74.0),
      * as the active extension offers them at this moment; each is undefined

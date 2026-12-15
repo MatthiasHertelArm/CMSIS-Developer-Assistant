@@ -1098,7 +1098,7 @@
         },
         {
           "name": "cmsis_query",
-          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs); API v3 adds packs, toolchains, debuggers (debug adapters), environment. No project needed. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
+          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Those packs, toolchains and environment are one window's: on AMBIGUOUS_WINDOW, choose a window as its hint says. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "type": "object",
@@ -1298,8 +1298,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60911,
-          "sha256": "bfdb8d32fcb04674e3f1d1456735bde17de70603f93721750a2527507c14ca3e"
+          "bytes": 61271,
+          "sha256": "12e276e3ff35a962729ce3591570cc69dd5f4ad8909d9436f277c50a9938b525"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -1310,8 +1310,8 @@
           "sha256": "77ab0e155ab8a38d8a066c46a42c94685a7ae7395e56fa3503a24906b81a8682"
         },
         "cmsis-developer-assistant://docs/cmsis-embedded-guide": {
-          "bytes": 7437,
-          "sha256": "655abc509e10f0e1571f5e6eea9ed40b1502b4b717266ada2e197c27badb99fd"
+          "bytes": 7448,
+          "sha256": "1cdf9f83132593a625f5cdb12c9612b8b89e6c094dcdce97d3ee7ba9ba0064c3"
         },
         "cmsis-developer-assistant://docs/troubleshooting/embedded": {
           "bytes": 8634,
@@ -2506,7 +2506,7 @@
         },
         {
           "name": "cmsis_query",
-          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs); API v3 adds packs, toolchains, debuggers (debug adapters), environment. No project needed. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
+          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Those packs, toolchains and environment are one window's: on AMBIGUOUS_WINDOW, choose a window as its hint says. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "type": "object",
@@ -2706,8 +2706,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60911,
-          "sha256": "bfdb8d32fcb04674e3f1d1456735bde17de70603f93721750a2527507c14ca3e"
+          "bytes": 61271,
+          "sha256": "12e276e3ff35a962729ce3591570cc69dd5f4ad8909d9436f277c50a9938b525"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -2718,8 +2718,8 @@
           "sha256": "77ab0e155ab8a38d8a066c46a42c94685a7ae7395e56fa3503a24906b81a8682"
         },
         "cmsis-developer-assistant://docs/cmsis-embedded-guide": {
-          "bytes": 7437,
-          "sha256": "655abc509e10f0e1571f5e6eea9ed40b1502b4b717266ada2e197c27badb99fd"
+          "bytes": 7448,
+          "sha256": "1cdf9f83132593a625f5cdb12c9612b8b89e6c094dcdce97d3ee7ba9ba0064c3"
         },
         "cmsis-developer-assistant://docs/troubleshooting/embedded": {
           "bytes": 8634,
@@ -4183,7 +4183,7 @@
         },
         {
           "name": "get_build_diagnostics",
-          "description": "Errors and warnings of the newest build log (GCC/Clang/armclang/armlink/CMake/ninja/cbuild) with file:line, and the final build status. Logs come from the diagnostic re-run of cmsis_action build; pass file for one saved elsewhere.",
+          "description": "Errors and warnings of the newest build log (GCC/Clang/armclang/armlink/CMake/ninja/cbuild) with file:line, and the final build status. Logs come from cmsis_action build (cbuild's output, or its diagnostic re-run); pass file for one saved elsewhere.",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "type": "object",
@@ -4495,7 +4495,7 @@
         },
         {
           "name": "cmsis_query",
-          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs); API v3 adds packs, toolchains, debuggers (debug adapters), environment. No project needed. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
+          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Those packs, toolchains and environment are one window's: on AMBIGUOUS_WINDOW, choose a window as its hint says. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "type": "object",
@@ -4695,8 +4695,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60911,
-          "sha256": "bfdb8d32fcb04674e3f1d1456735bde17de70603f93721750a2527507c14ca3e"
+          "bytes": 61271,
+          "sha256": "12e276e3ff35a962729ce3591570cc69dd5f4ad8909d9436f277c50a9938b525"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -4707,8 +4707,8 @@
           "sha256": "77ab0e155ab8a38d8a066c46a42c94685a7ae7395e56fa3503a24906b81a8682"
         },
         "cmsis-developer-assistant://docs/cmsis-embedded-guide": {
-          "bytes": 7437,
-          "sha256": "655abc509e10f0e1571f5e6eea9ed40b1502b4b717266ada2e197c27badb99fd"
+          "bytes": 7448,
+          "sha256": "1cdf9f83132593a625f5cdb12c9612b8b89e6c094dcdce97d3ee7ba9ba0064c3"
         },
         "cmsis-developer-assistant://docs/troubleshooting/embedded": {
           "bytes": 8634,
@@ -5009,7 +5009,7 @@
           "text": "No *.cbuild-run.yml found in the workspace — no build output yet. Build first: cmsis_action build (the Build button of the CMSIS Solution view) builds the active solution; the build writes out/<solution>+<target>.cbuild-run.yml and the images."
         },
         "get_build_diagnostics": {
-          "text": "No build log found (searched **/out/**/*.log, **/build*.log). The CMSIS Solution extension runs cbuild in a terminal and keeps no log file. cmsis_action build shows the error lines of a failed build itself: it re-runs cbuild with --log into out/cmsis-developer-assistant/build-diagnostic.log, which this tool then reads. Pass file: <path> for a log the user saved elsewhere. Do not run cbuild yourself."
+          "text": "No build log found (searched **/out/**/*.log, **/build*.log). The CMSIS Solution extension runs cbuild in a terminal and keeps no log file. cmsis_action build shows the error lines of a failed build itself and writes the log this tool reads: cbuild's output into out/cmsis-developer-assistant/build-<target>.log when CMSIS Solution hands it out, else, after a failed build, a re-run of cbuild with --log into out/cmsis-developer-assistant/build-diagnostic.log. Pass file: <path> for a log the user saved elsewhere. Do not run cbuild yourself."
         },
         "knowledge_search": {
           "isError": true,
@@ -6309,7 +6309,7 @@
         },
         {
           "name": "cmsis_query",
-          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs); API v3 adds packs, toolchains, debuggers (debug adapters), environment. No project needed. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
+          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Those packs, toolchains and environment are one window's: on AMBIGUOUS_WINDOW, choose a window as its hint says. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "type": "object",
@@ -6551,8 +6551,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60911,
-          "sha256": "bfdb8d32fcb04674e3f1d1456735bde17de70603f93721750a2527507c14ca3e"
+          "bytes": 61271,
+          "sha256": "12e276e3ff35a962729ce3591570cc69dd5f4ad8909d9436f277c50a9938b525"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -6563,8 +6563,8 @@
           "sha256": "77ab0e155ab8a38d8a066c46a42c94685a7ae7395e56fa3503a24906b81a8682"
         },
         "cmsis-developer-assistant://docs/cmsis-embedded-guide": {
-          "bytes": 7437,
-          "sha256": "655abc509e10f0e1571f5e6eea9ed40b1502b4b717266ada2e197c27badb99fd"
+          "bytes": 7448,
+          "sha256": "1cdf9f83132593a625f5cdb12c9612b8b89e6c094dcdce97d3ee7ba9ba0064c3"
         },
         "cmsis-developer-assistant://docs/troubleshooting/embedded": {
           "bytes": 8634,
@@ -8196,7 +8196,7 @@
         },
         {
           "name": "cmsis_query",
-          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs); API v3 adds packs, toolchains, debuggers (debug adapters), environment. No project needed. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
+          "description": "Boards, devices, examples of a board or device (CMSIS Solution catalog: web, installed packs), packs, toolchains, debuggers (debug adapters), environment; all need API v3. No project needed, but packs used or missing take a context of the loaded solution. Those packs, toolchains and environment are one window's: on AMBIGUOUS_WINDOW, choose a window as its hint says. Patterns: case-insensitive regex or text, separators ignored (micro:bit finds microbit-v2).",
           "inputSchema": {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "type": "object",
@@ -8438,8 +8438,8 @@
       "templates": [],
       "resourceText": {
         "cmsis-developer-assistant://docs/debug_instructions": {
-          "bytes": 60911,
-          "sha256": "bfdb8d32fcb04674e3f1d1456735bde17de70603f93721750a2527507c14ca3e"
+          "bytes": 61271,
+          "sha256": "12e276e3ff35a962729ce3591570cc69dd5f4ad8909d9436f277c50a9938b525"
         },
         "cmsis-developer-assistant://docs/troubleshooting/python": {
           "bytes": 9562,
@@ -8450,8 +8450,8 @@
           "sha256": "77ab0e155ab8a38d8a066c46a42c94685a7ae7395e56fa3503a24906b81a8682"
         },
         "cmsis-developer-assistant://docs/cmsis-embedded-guide": {
-          "bytes": 7437,
-          "sha256": "655abc509e10f0e1571f5e6eea9ed40b1502b4b717266ada2e197c27badb99fd"
+          "bytes": 7448,
+          "sha256": "1cdf9f83132593a625f5cdb12c9612b8b89e6c094dcdce97d3ee7ba9ba0064c3"
         },
         "cmsis-developer-assistant://docs/troubleshooting/embedded": {
           "bytes": 8634,
