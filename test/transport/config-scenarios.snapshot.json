@@ -13018,6 +13018,12 @@
             "default": true
           },
           {
+            "key": "cmsis-developer-assistant.serial.useCmsisSerialMonitor",
+            "type": "boolean",
+            "default": true,
+            "scope": "window"
+          },
+          {
             "key": "cmsis-developer-assistant.serial.idleCloseSeconds",
             "type": "number",
             "default": 300,
