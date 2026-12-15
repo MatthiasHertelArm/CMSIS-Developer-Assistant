@@ -30,13 +30,7 @@
  */
 
 import { clipValue } from './textBudget';
-import type { CmsisTaskKind } from './cmsisTasks';
 import type { JsonObject } from './toolResult';
-
-/** The kinds of task whose output CMSIS Solution hands over (#756): its managed pyOCD Load and Run. */
-export const RESULT_TASK_KINDS: ReadonlySet<CmsisTaskKind> = new Set<CmsisTaskKind>(['load', 'run']);
-/** The exit code CMSIS Solution reports for a managed pyOCD task that was stopped (#756). */
-export const STOPPED_TASK_EXIT_CODE = 130;
 
 /** A Run's output is kept up to this many characters as received; the oldest are dropped and counted. */
 export const OUTPUT_KEPT_CHARS = 64 * 1024;
@@ -146,11 +140,15 @@ export class TerminalOutput {
         return this.ended;
     }
 
-    /** The last lines that fit `maxLines` and `maxChars`, and the counts; the first kept line is left out once data was dropped, as it is cut. */
-    view(maxLines: number, maxChars: number): OutputView {
+    /** Every kept line as a reader of the terminal sees it; the first is left out once data was dropped, as it is cut. */
+    lines(): string[] {
         const lines = terminalLines(this.kept);
-        const whole = this.dropped > 0 ? lines.slice(1) : lines;
-        const shown = lastLines(whole, maxLines, maxChars);
+        return this.dropped > 0 ? lines.slice(1) : lines;
+    }
+
+    /** The last lines that fit `maxLines` and `maxChars`, and the counts. */
+    view(maxLines: number, maxChars: number): OutputView {
+        const shown = lastLines(this.lines(), maxLines, maxChars);
         const totalLines = this.breaks + (this.received > 0 && !this.endsWithBreak ? 1 : 0);
         return { lines: shown, totalLines: Math.max(totalLines, shown.length), receivedChars: this.received, droppedChars: this.dropped, complete: this.ended };
     }

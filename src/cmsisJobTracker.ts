@@ -35,8 +35,9 @@
  *   - a build, rebuild, clean, load or erase started elsewhere while no job
  *     of that action is open is adopted, so a repeated call waits for it
  *     instead of starting a second one;
- *   - `requestStop` marks the executions `cmsis_action stop_build` ends, so
- *     that their jobs count as stopped however the task closes;
+ *   - `requestStop` marks the executions `cmsis_action stop_build` and
+ *     `stop_run` end, so that their jobs count as stopped however the task
+ *     closes;
  *   - the latest settled job of each action is kept until a newer one of
  *     that action settles; older settled jobs are kept 10 minutes; all in
  *     memory only.
@@ -630,9 +631,10 @@ export class CmsisJobTracker {
     }
 
     /**
-     * `cmsis_action stop_build` is about to end these executions: each counts
-     * as stopped in its job (state `cancelled`), whatever exit code its task
-     * closes with. Returns the open jobs they are bound to.
+     * `cmsis_action stop_build` or `stop_run` is about to end these
+     * executions: each counts as stopped in its job (state `cancelled` for an
+     * open one; a settled one keeps its state and records the stop), whatever
+     * exit code its task closes with. Returns the open jobs they are bound to.
      */
     requestStop(executions: readonly ExecutionLike[]): Job[] {
         const keys = executions.map((execution) => this.liveKeyOf(execution)).filter((key): key is number => key !== undefined);

@@ -28,10 +28,14 @@
  * exit 0 for failed builds too): ✅, ❌ with the error lines, or ⚠️ when an
  * image was not rewritten and the check could not decide. A rebuild reads
  * like a build; a clean says what it removed, or ⚠️ when an image is left. A
- * task that was stopped says so, and that its outputs are incomplete. The
- * hint after a failed Load or Erase follows the program the task ran:
- * pyOCD, J-Link — missing from the tasks' PATH when it failed at once — or
- * another one.
+ * task that was stopped says so, and what the stop left behind
+ * (`stoppedTask`): a build's outputs are incomplete, a Load may have
+ * programmed a part of the image, a Run hosts no GDB server any more. A
+ * stop is no failure: `status` lists it as stopped. The hint after a failed
+ * Load or Erase follows the program the task ran: pyOCD, J-Link — missing
+ * from the tasks' PATH when it failed at once — or another one. A Load that
+ * exited 0 adds what pyOCD warned of (`loadWarnings`, #756), and is ⚠️ when
+ * pyOCD left out a data chunk of the image.
  *
  * A run or load_and_run whose CMSIS Run, the FVP model, ended by itself with
  * exit 0 is a completed run (#134), not a GDB server that went away; one
@@ -49,6 +53,7 @@
 
 import {
     ACTION_PHASES,
+    BUILD_TASK_KINDS,
     BuildMessage,
     bystanders,
     completedRun,
@@ -62,11 +67,13 @@ import {
     JobExecution,
     NOTHING_STARTED_MS,
     ProbeOwner,
+    RESULT_TASK_KINDS,
     runtimeOf,
     SETUP_TASK_KINDS,
     wasStopped,
 } from '../core/cmsisTasks';
 import { DIAGNOSTIC_RERUN_CAP_TEXT } from '../core/buildFailure';
+import { parsePyocdLoadOutput } from '../core/flashController';
 import { PROBE_SOFTWARE_STEPS, ProgramFacts, RESTART_VS_CODE } from '../core/programLookup';
 import {
     OutputView,
@@ -74,12 +81,11 @@ import {
     renderOutput,
     RESULT_CHARS,
     RESULT_LINES,
-    RESULT_TASK_KINDS,
     STATUS_CHARS,
     STATUS_LINES,
-    STOPPED_TASK_EXIT_CODE,
     TerminalOutput,
 } from '../core/runOutput';
+import { clipValue } from '../core/textBudget';
 import { JsonObject, ToolError, ToolReply, ToolText } from '../core/toolResult';
 import type { LiveExecution } from '../cmsisJobTracker';
 
@@ -490,12 +496,13 @@ function runOutputView(run: JobExecution, context: ResultContext): OutputView | 
 }
 
 /**
- * How a failed Load ended: CMSIS Solution reports 130 for a managed task
- * that was stopped (#756), and that is no failure of the task's own.
+ * How a Load that did not succeed ended. One that was stopped (`wasStopped`:
+ * a stop was asked for, or it closed with 130, CMSIS Solution's code for a
+ * managed task that was stopped, #756) did not fail by itself.
  */
 function loadEnded(load: JobExecution, now: number): string {
-    const how = load.exitCode === undefined ? 'ended without an exit code'
-        : load.exitCode === STOPPED_TASK_EXIT_CODE && RESULT_TASK_KINDS.has(load.kind) ? `was stopped (exit code ${STOPPED_TASK_EXIT_CODE})`
+    const how = wasStopped(load) ? `was stopped${load.exitCode !== undefined ? ` (exit code ${load.exitCode})` : ''}`
+        : load.exitCode === undefined ? 'ended without an exit code'
         : `exited with code ${load.exitCode}`;
     return `${how} after ${ranFor(load, now)}`;
 }
@@ -526,6 +533,113 @@ export function loadFailure(job: Job, context: ResultContext, load: JobExecution
 /** A Run as `data` carries it: its task, its exit code and how long it ran. */
 function runData(run: JobExecution, now: number): JsonObject {
     return { task: run.name, exitCode: run.exitCode ?? null, ranMs: runtimeOf(run, now) };
+}
+
+/** What a stop left behind, by the kind of the task that was stopped. */
+function afterStop(stopped: JobExecution): string {
+    if (BUILD_TASK_KINDS.has(stopped.kind)) {
+        return ', so its outputs are incomplete: cmsis_action build before load or flash.';
+    }
+    switch (stopped.kind) {
+        case 'load':
+            return ', so the flash may hold only a part of the image: cmsis_action load programs it again.';
+        case 'loadRun':
+            return ', so nothing of it runs now, and the flash may hold only a part of the image.';
+        case 'erase':
+            return ', so the flash may be erased only in part.';
+        case 'run':
+            return ', so no GDB server or model of it runs now.';
+        default:
+            return '.';
+    }
+}
+
+/**
+ * A job whose task was stopped — `cmsis_action stop_build` or `stop_run`
+ * asked for it, or the task closed with the code of a stop in the CMSIS
+ * view or its terminal (`wasStopped`): no failure of the task's own, so no
+ * ❌, and what the stop left behind (`afterStop`). A Load or Run shows its
+ * last lines when CMSIS Solution handed them over (#756): "Waiting for a
+ * debug probe" there is why the Load never ended.
+ */
+function stoppedTask(job: Job, context: ResultContext, stopped: JobExecution): ToolError {
+    const { tag, now } = context;
+    const build = BUILD_TASK_KINDS.has(stopped.kind);
+    const code = !build && stopped.exitCode !== undefined ? `, exit code ${stopped.exitCode}` : '';
+    const view = RESULT_TASK_KINDS.has(stopped.kind) ? runOutputView(stopped, context) : undefined;
+    const message = `${context.preface ?? ''}CMSIS '${job.action}'${tag} — task '${stopped.name}' was stopped after ${ranFor(stopped, now)} `
+        + `(job ${job.id}${code})${afterStop(stopped)}${meanwhile(job)}${view ? `\n${renderOutput(stopped.name, view, false)}` : ''}`;
+    const again = `cmsis_action ${job.action} starts it again.`;
+    if (!view) {
+        return new ToolError('TASK_FAILED', message, again);
+    }
+    // A Load's lines are read as after a failed one: "Waiting for a debug probe" is why it never ended.
+    const hint = stopped.kind === 'load' ? flashFailedHint(stopped.name, context.program?.(stopped), true) : `Its last lines are above. ${again}`;
+    return new ToolError('TASK_FAILED', message, hint,
+        { job: jobData(job, now), [stopped.kind === 'load' ? 'load' : 'run']: runData(stopped, now), output: outputData(stopped.name, view) });
+}
+
+/** What pyOCD warned of in a Load that exited 0. */
+export interface LoadWarnings {
+    /** Its error and warning log lines, the last of each, as `parsePyocdLoadOutput` picks them. */
+    lines: string[];
+    /** How many data chunks of the image it could not add, and so left out. */
+    droppedChunks: number;
+}
+
+/** A warning line longer than this is clipped. */
+const WARNING_LINE_CHARS = 300;
+
+/**
+ * What pyOCD warned of in `load`, a managed Load that exited 0, when CMSIS
+ * Solution handed its output over (#756); undefined when it warned of
+ * nothing, and for any other task. Exit 0 says only that pyOCD ended well: it
+ * also ends so after it left out a data chunk of the image that no memory
+ * region of the target takes, as `flash` reports for its own run.
+ */
+export function loadWarnings(load: JobExecution | undefined, output?: (execution: JobExecution) => TerminalOutput | undefined): LoadWarnings | undefined {
+    if (!load || load.kind !== 'load' || load.exitCode !== 0) {
+        return undefined;
+    }
+    const captured = output?.(load);
+    if (!captured) {
+        return undefined;
+    }
+    const parsed = parsePyocdLoadOutput(captured.lines().join('\n'), '');
+    const lines = [...parsed.errorLines, ...parsed.warningLines].map((line) => clipValue(line, WARNING_LINE_CHARS));
+    return lines.length > 0 ? { lines, droppedChunks: parsed.droppedChunks } : undefined;
+}
+
+/** `a data chunk`, `3 data chunks`. */
+function chunkCount(count: number): string {
+    return count === 1 ? 'a data chunk' : `${count} data chunks`;
+}
+
+/** The lines pyOCD warned with in `task`, and what a data chunk it left out means for the image on the target. */
+export function loadWarningsBlock(task: string, warned: LoadWarnings): string {
+    const list = `pyOCD warned in '${task}':\n  ${warned.lines.join('\n  ')}`;
+    if (warned.droppedChunks === 0) {
+        return list;
+    }
+    return `${list}\npyOCD could not add ${chunkCount(warned.droppedChunks)} of the image, so the target does not hold the image as built. `
+        + 'Check which sections load at the addresses pyOCD names, for example with get_section_layout or lookup_symbol {address}, before you debug it.';
+}
+
+/** `text`, the result of a job whose Load exited 0, with what pyOCD warned of in that Load, when it warned. */
+function withLoadWarnings(text: string, job: Job, load: JobExecution | undefined, context: ResultContext): ToolText {
+    const warned = loadWarnings(load, context.output);
+    if (!load || !warned) {
+        return text;
+    }
+    return {
+        text: `${text}\n${loadWarningsBlock(load.name, warned)}`,
+        status: 'ok',
+        data: {
+            job: jobData(job, context.now),
+            load: runData(load, context.now),
+            warnings: { task: load.name, lines: warned.lines.length, droppedChunks: warned.droppedChunks },
+        },
+    };
 }
 
 /**
@@ -711,6 +825,14 @@ export function jobResult(job: Job, context: ResultContext): ToolText {
             const ran = task ? `task '${task.name}' exited 0 after ${ranFor(task, now)}${own}, ` : '';
             const upToDate = (check === 'up-to-date' || check === 'cleaned') && job.diagnosis?.text ? ` ${job.diagnosis.text}` : '';
             const text = `${preface}✅ CMSIS '${job.action}' succeeded${tag} (${ran}job ${job.id}).${upToDate}${AFTER_SUCCESS[job.action]}${meanwhile(job)}`;
+            if (task?.kind === 'load') {
+                // Exit 0 is pyOCD's, which also ends so after it left out a part of the image (#756).
+                const warned = loadWarnings(task, context.output);
+                return warned && warned.droppedChunks > 0
+                    ? withLoadWarnings(`${preface}⚠️ CMSIS '${job.action}'${tag}: task '${task.name}' exited 0 after ${ranFor(task, now)} (job ${job.id}), `
+                        + `but a part of the image is not on the target.${meanwhile(job)}`, job, task, context)
+                    : withLoadWarnings(text, job, task, context);
+            }
             if (check !== 'succeeded' || !job.diagnosis) {
                 return text;
             }
@@ -740,9 +862,9 @@ export function jobResult(job: Job, context: ResultContext): ToolText {
                     + `cmsis_action stop_run frees the probe.${meanwhile(job)}`;
             }
             const flashed = load ? `flashed ('${load.name}' exited 0 after ${ranFor(load, now)}); ` : '';
-            return `${preface}✅ CMSIS 'load_and_run'${tag}: ${flashed}'${run?.name ?? 'CMSIS Run'}' started and stays active — `
+            return withLoadWarnings(`${preface}✅ CMSIS 'load_and_run'${tag}: ${flashed}'${run?.name ?? 'CMSIS Run'}' started and stays active — `
                 + `with a probe adapter it hosts the GDB server (job ${job.id}); an FVP runs the image without one. `
-                + `cmsis_action attach to debug; cmsis_action stop_run frees the probe.${meanwhile(job)}`;
+                + `cmsis_action attach to debug; cmsis_action stop_run frees the probe.${meanwhile(job)}`, job, load, context);
         }
         case 'ended': {
             // Only a CMSIS Run whose command line says neither model nor GDB server settles so (#134).
@@ -768,10 +890,7 @@ export function jobResult(job: Job, context: ResultContext): ToolText {
                 throw heldNotStarted(job, context);
             }
             if (decided && wasStopped(decided)) {
-                throw new ToolError('TASK_FAILED',
-                    `${preface}CMSIS '${job.action}'${tag} — task '${decided.name}' was stopped after ${ranFor(decided, now)} (job ${job.id}), `
-                        + `so its outputs are incomplete: cmsis_action build before load or flash.${meanwhile(job)}`,
-                    `cmsis_action ${job.action} starts it again.`);
+                throw stoppedTask(job, context, decided);
             }
             const task = decided ? `task '${decided.name}' ended without an exit code after ${ranFor(decided, now)}` : 'its task ended without an exit code';
             // A CMSIS Run's or a managed Load's lines show what it did before it was stopped (#134, #756).
@@ -871,8 +990,15 @@ function latestRunLines(recent: readonly Job[], now: number, output?: (execution
     const lines: string[] = [];
     const endedAt = run.processEndedAt ?? run.endedAt;
     if (job.state === 'running-ok' && endedAt !== undefined) {
-        const how = run.exitCode === undefined ? 'without an exit code (it was stopped or cancelled)' : `with exit code ${run.exitCode}`;
-        lines.push(`'${run.name}' of ${job.action} job ${job.id} ended ${formatDuration(now - endedAt)} ago after ${ranFor(run, now)}, ${how}.`);
+        const whose = `'${run.name}' of ${job.action} job ${job.id}`;
+        if (wasStopped(run)) {
+            // A stop that was asked for, or CMSIS Solution's code for one (#756): the GDB server did not go away by itself.
+            const code = run.exitCode !== undefined ? ` (exit code ${run.exitCode})` : '';
+            lines.push(`${whose} was stopped ${formatDuration(now - endedAt)} ago after ${ranFor(run, now)}${code}.`);
+        } else {
+            const how = run.exitCode === undefined ? 'without an exit code (it was stopped or cancelled)' : `with exit code ${run.exitCode}`;
+            lines.push(`${whose} ended ${formatDuration(now - endedAt)} ago after ${ranFor(run, now)}, ${how}.`);
+        }
     }
     const captured = output?.(run);
     if (captured) {
@@ -881,13 +1007,24 @@ function latestRunLines(recent: readonly Job[], now: number, output?: (execution
     return lines;
 }
 
-/** The last lines of the newest failed or stopped Load among `recent`, when CMSIS Solution handed them over (#756). */
+/**
+ * What `status` adds about the newest Load among `recent`, when CMSIS
+ * Solution handed its output over (#756): the last lines of one that failed
+ * or was stopped, and what pyOCD warned of in one that exited 0.
+ */
 function latestLoadLines(recent: readonly Job[], output?: (execution: JobExecution) => TerminalOutput | undefined): string[] {
     // The newest job with a Load says; an older failure that a later Load followed is no news.
     const job = recent.find((candidate) => candidate.executions.some((execution) => execution.kind === 'load'));
-    const load = job?.executions.find((execution) => execution.kind === 'load' && execution.key === job.decidedBy);
-    const captured = load && job?.state !== 'ok' ? output?.(load) : undefined;
-    return load && captured ? [renderOutput(load.name, captured.view(STATUS_LINES, STATUS_CHARS), false)] : [];
+    const load = job?.executions.find((execution) => execution.kind === 'load' && execution.role !== undefined);
+    if (!job || !load) {
+        return [];
+    }
+    if (load.key === job.decidedBy && job.state !== 'ok') {
+        const captured = output?.(load);
+        return captured ? [renderOutput(load.name, captured.view(STATUS_LINES, STATUS_CHARS), false)] : [];
+    }
+    const warned = loadWarnings(load, output);
+    return warned ? [loadWarningsBlock(load.name, warned)] : [];
 }
 
 /**

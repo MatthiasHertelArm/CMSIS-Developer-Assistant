@@ -90,6 +90,18 @@ export const SETUP_WAIT_MS = 10 * 60_000;
  * stopped: its task runner's `terminateProcess`, behind Stop Build.
  */
 export const BUILD_STOPPED_EXIT_CODE = 130;
+/** The kinds of task whose result CMSIS Solution hands over (#756): its managed pyOCD Load and Run. */
+export const RESULT_TASK_KINDS: ReadonlySet<CmsisTaskKind> = new Set<CmsisTaskKind>(['load', 'run']);
+/** The kinds of CMSIS Solution's managed pyOCD tasks (task type `cmsis-csolution.pyocd`): Load, Run and Erase. */
+export const PYOCD_TASK_KINDS: ReadonlySet<CmsisTaskKind> = new Set<CmsisTaskKind>(['load', 'run', 'erase']);
+/**
+ * The exit code CMSIS Solution closes a managed pyOCD task with when it was
+ * stopped (#756), by its Stop command, which `cmsis_action stop_run` issues,
+ * or in its terminal: whatever pyOCD returned, which may be 0 after it caught
+ * the interrupt (its `pyocd-task-provider.ts`). A shell closes a command that
+ * Ctrl-C ended with the same code.
+ */
+export const STOPPED_TASK_EXIT_CODE = 130;
 /** The single Load+Run task of the Arm Debugger adapter templates. */
 export const ARM_DEBUGGER_FLASH_TYPE = 'arm-debugger.flash';
 /** The source VS Code gives tasks from tasks.json. */
@@ -241,7 +253,7 @@ export interface JobExecution {
     processEndedAt?: number;
     exitCode?: number;
     endedAt?: number;
-    /** `cmsis_action stop_build` asked for its end: however it ends, it was stopped. */
+    /** `cmsis_action stop_build` or `stop_run` asked for its end: however it ends, it was stopped. */
     stopRequested?: boolean;
     /** For a CMSIS Run, what its command line says it runs; unset when it says neither, and for any other execution. */
     runKind?: RunKind;
@@ -557,11 +569,19 @@ function judged(job: Job, now: number): Job {
 }
 
 /**
- * Whether an execution that ended was stopped: `cmsis_action stop_build` asked
- * for it, or a build task closed with the code of CMSIS Solution's Stop Build.
+ * Whether an execution that ended was stopped: `cmsis_action stop_build` or
+ * `stop_run` asked for it, a build task closed with the code of CMSIS
+ * Solution's Stop Build, or a Load, Run or Erase closed with the code of a
+ * stopped pyOCD task (#756). A stop is no failure of the task's own. A task
+ * that a stop was asked for counts as stopped whatever code it closes with:
+ * a Load that ended with 0 at that moment is loaded again, which costs
+ * seconds, while a Load cut short and taken as done leaves a part of an
+ * image.
  */
 export function wasStopped(execution: JobExecution): boolean {
-    return execution.stopRequested === true || (BUILD_TASK_KINDS.has(execution.kind) && execution.exitCode === BUILD_STOPPED_EXIT_CODE);
+    return execution.stopRequested === true
+        || (BUILD_TASK_KINDS.has(execution.kind) && execution.exitCode === BUILD_STOPPED_EXIT_CODE)
+        || (PYOCD_TASK_KINDS.has(execution.kind) && execution.exitCode === STOPPED_TASK_EXIT_CODE);
 }
 
 /** ok for exit 0, failed for another code, cancelled when the task ended without one or was stopped. */
@@ -603,15 +623,16 @@ function verdictOf(job: Job, now: number): Verdict {
 }
 
 /**
- * A CMSIS Run that ended before its grace was over. Without an exit code it
- * was stopped or cancelled; another code than 0 is a failure, and so is any
- * end of a GDB server, which must stay up (#73). Exit 0 is a run that
- * completed only for the FVP model, which ends when the application stops
- * it (#134); for a command line that says neither it is `ended`: a launcher
- * whose GDB server went away exits 0 just as a model shim does.
+ * A CMSIS Run that ended before its grace was over. Without an exit code,
+ * or stopped (`wasStopped`), it was stopped or cancelled; another code than
+ * 0 is a failure, and so is any other end of a GDB server, which must stay
+ * up (#73). Exit 0 is a run that completed only for the FVP model, which
+ * ends when the application stops it (#134); for a command line that says
+ * neither it is `ended`: a launcher whose GDB server went away exits 0 just
+ * as a model shim does.
  */
 function runEnded(run: JobExecution): Verdict {
-    if (run.exitCode === undefined) {
+    if (run.exitCode === undefined || wasStopped(run)) {
         return { state: 'cancelled', by: run.key };
     }
     if (run.exitCode !== 0 || run.runKind === 'gdbServer') {
@@ -657,7 +678,7 @@ function loadThenRun(job: Job, now: number): Verdict {
     if (main && main.processStartedAt !== undefined) {
         return hasEnded(main) ? byExitCode(main) : { state: 'started' };
     }
-    if (load && hasEnded(load) && load.exitCode !== 0) {
+    if (load && hasEnded(load) && (load.exitCode !== 0 || wasStopped(load))) {
         return byExitCode(load);
     }
     if (run && hasEnded(run)) {

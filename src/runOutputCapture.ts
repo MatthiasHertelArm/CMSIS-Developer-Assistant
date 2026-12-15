@@ -57,8 +57,9 @@
 
 import * as vscode from 'vscode';
 import { capturedResultOf } from './core/buildResult';
+import { RESULT_TASK_KINDS } from './core/cmsisTasks';
 import type { Job, JobExecution } from './core/cmsisTasks';
-import { commandLineMatches, RESULT_TASK_KINDS, TerminalOutput } from './core/runOutput';
+import { commandLineMatches, TerminalOutput } from './core/runOutput';
 import { logger } from './utils/logger';
 import type { CmsisJobTracker, ExecutionLike, LiveExecution, TrackerClock } from './cmsisJobTracker';
 

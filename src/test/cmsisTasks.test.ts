@@ -37,7 +37,9 @@ import {
     reduceJob,
     RUN_GRACE_MS,
     settleJob,
+    STOPPED_TASK_EXIT_CODE,
     TaskFacts,
+    wasStopped,
 } from '../core/cmsisTasks';
 import { loadTaskFixtures, replayThroughReducer } from './cmsisTaskFixtures';
 
@@ -194,8 +196,6 @@ suite('cmsisTasks', () => {
             assert.strictEqual(stopped.state, 'cancelled');
             assert.strictEqual(stopped.decidedBy, 1);
             assert.strictEqual(reduceJob(running, { type: 'processEnd', key: 1, exitCode: 2, at: 9 }).state, 'failed');
-            const load = fold(armed('load'), start(2, 'CMSIS Load', 'load', 1), { type: 'processEnd', key: 2, exitCode: BUILD_STOPPED_EXIT_CODE, at: 2 });
-            assert.strictEqual(load.state, 'failed', 'only build-type tasks close with 130 when stopped');
 
             const asked = reduceJob(running, { type: 'stopRequested', key: 1, at: 5 });
             assert.strictEqual(asked.state, 'started', 'a stop request alone decides nothing');
@@ -204,6 +204,42 @@ suite('cmsisTasks', () => {
                 'a terminated task may close with 0; it was stopped all the same');
             assert.strictEqual(reduceJob(asked, { type: 'processEnd', key: 1, exitCode: undefined, at: 9 }).state, 'cancelled');
             assert.strictEqual(reduceJob(running, { type: 'stopRequested', key: 42, at: 5 }), running, 'a stop for an execution the job does not know changes nothing');
+        });
+
+        test(`a Load, Run or Erase that closes with ${STOPPED_TASK_EXIT_CODE}, CMSIS Solution's code for a stopped pyOCD task (#756), is stopped, not failed`, () => {
+            const loading = fold(armed('load'), { type: 'issued', at: 0 }, start(1, 'CMSIS Load', 'load', 1));
+            const stopped = reduceJob(loading, { type: 'processEnd', key: 1, exitCode: STOPPED_TASK_EXIT_CODE, at: 9 });
+            assert.strictEqual(stopped.state, 'cancelled', 'stopped in the CMSIS view or its terminal: no stop request, the code says it');
+            assert.strictEqual(stopped.decidedBy, 1);
+            assert.strictEqual(wasStopped(stopped.executions[0]), true);
+            assert.strictEqual(reduceJob(loading, { type: 'processEnd', key: 1, exitCode: 1, at: 9 }).state, 'failed', 'a Load that fails by itself stays a failure');
+
+            const asked = reduceJob(loading, { type: 'stopRequested', key: 1, at: 5 });
+            assert.strictEqual(asked.state, 'started', 'a stop request alone decides nothing');
+            assert.strictEqual(reduceJob(asked, { type: 'processEnd', key: 1, exitCode: undefined, at: 9 }).state, 'cancelled');
+            assert.strictEqual(reduceJob(asked, { type: 'processEnd', key: 1, exitCode: 0, at: 9 }).state, 'cancelled',
+                'a Load that a stop was asked for is loaded again rather than taken as done');
+
+            const erase = fold(armed('erase'), start(2, 'CMSIS Erase', 'erase', 1), { type: 'processEnd', key: 2, exitCode: STOPPED_TASK_EXIT_CODE, at: 2 });
+            assert.strictEqual(erase.state, 'cancelled', 'CMSIS Solution closes every managed pyOCD task with the code');
+            const build = fold(armed('build'), start(5, 'cbuild x', 'build', 1), { type: 'processEnd', key: 5, exitCode: 1, at: 2 });
+            assert.strictEqual(build.state, 'failed');
+
+            // A GDB server that a stop ended within its grace did not fail to stay up.
+            const server = fold(armed('run'), { type: 'issued', at: 0 }, serverStart(3, 1));
+            assert.strictEqual(reduceJob(server, { type: 'processEnd', key: 3, exitCode: STOPPED_TASK_EXIT_CODE, at: 2 }).state, 'cancelled');
+            assert.strictEqual(reduceJob(server, { type: 'processEnd', key: 3, exitCode: 1, at: 2 }).state, 'failed');
+            const up = reduceJob(server, { type: 'tick', at: 1 + RUN_GRACE_MS });
+            assert.strictEqual(up.state, 'running-ok');
+            const ended = fold(up, { type: 'stopRequested', key: 3, at: 9_000 }, { type: 'processEnd', key: 3, exitCode: STOPPED_TASK_EXIT_CODE, at: 9_100 });
+            assert.strictEqual(ended.state, 'running-ok', 'a settled job keeps its state');
+            assert.strictEqual(executionIn(ended, 'run')?.stopRequested, true, 'and records the stop of its Run');
+
+            // The Load of a load_and_run: stopped, so its Run never starts.
+            const both = fold(armed('load_and_run'), { type: 'issued', at: 0 }, start(4, 'CMSIS Load', 'load', 1),
+                { type: 'processEnd', key: 4, exitCode: STOPPED_TASK_EXIT_CODE, at: 3 });
+            assert.strictEqual(both.state, 'cancelled');
+            assert.strictEqual(both.decidedBy, 4);
         });
 
         test('isBuildAction and hasCmsisTasks', () => {

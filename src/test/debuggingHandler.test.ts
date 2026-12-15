@@ -5824,6 +5824,29 @@ suite('DebuggingHandler', () => {
                 assert.strictEqual(stubborn?.terminateCalls, 2);
             });
 
+            test('a Load that stop_run ends is stopped, not failed, whatever code its task closes with (#756)', async () => {
+                // CMSIS Solution closes a managed pyOCD task that was stopped with 130; a shell task closes without a code.
+                for (const code of [130, 0, undefined]) {
+                    let load: FakeExecution | undefined;
+                    const w = guarded((tasks) => {
+                        load = tasks.start(tasks.execution(shellTask('CMSIS Load')));
+                    });
+                    const states: string[] = [];
+                    w.tracker.onDidFinishJob((job) => states.push(job.state));
+                    again();
+                    solutionOn('HE', { 'cmsis-csolution.cmsisStopRun': () => w.tasks.finish(load as FakeExecution, code) });
+                    assert.match(await textAnswer(w.handler.handleCmsisCommand({ action: 'stop_run' })),
+                        /^CMSIS 'stop_run' on HE: stopped 'CMSIS Load' \(ended [\d.]+ s after the stop request\); the probe is free\.$/);
+                    assert.deepStrictEqual(states, ['cancelled'], `exit code ${code}`);
+                    const status = await textAnswer(w.handler.handleCmsisCommand({ action: 'status' }));
+                    assert.match(status, /Last results: load(?: on HE)? stopped [\d.]+ s ago \(job l-1, 'CMSIS Load'\)\./);
+                    assert.ok(!status.includes('❌'), status);
+                    const session = await textAnswer(w.handler.handleGetSessionStatus());
+                    assert.match(session, /CMSIS tasks: last load stopped [\d.]+ s ago/);
+                    again();
+                }
+            });
+
             test('get_session_status adds one line on the CMSIS tasks, before the hint', async () => {
                 const w = guarded((tasks) => {
                     tasks.start(tasks.execution(shellTask('CMSIS Run')));

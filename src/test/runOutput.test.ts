@@ -26,7 +26,7 @@ import {
     TerminalOutput,
     terminalLines,
 } from '../core/runOutput';
-import { flashFailedHint, idleStatus, jobResult } from '../handler/jobText';
+import { flashFailedHint, idleStatus, jobResult, loadWarnings, sessionTaskLine } from '../handler/jobText';
 import {
     attachRunOutput,
     KEPT_RESULTS,
@@ -513,13 +513,18 @@ suite('CMSIS Run output', () => {
             }
             assert.ok(error instanceof ToolError);
             assert.strictEqual(error.message,
-                `❌ CMSIS 'load' FAILED — task 'CMSIS Load' was stopped (exit code 130) after 0.0 s (job ${job.id}).\n`
+                `CMSIS 'load' — task 'CMSIS Load' was stopped after 0.0 s (job ${job.id}, exit code 130), `
+                + 'so the flash may hold only a part of the image: cmsis_action load programs it again.\n'
                 + 'Output of \'CMSIS Load\' (1 line):\nWaiting for a debug probe matching unique ID \'stlink:\' to be connected...');
             assert.strictEqual(error.hint, flashFailedHint('CMSIS Load', { kind: 'pyocd' }, true));
             assert.ok(error.hint?.startsWith('Its last lines are above. "Waiting for a debug probe" there means'), error.hint);
             assert.strictEqual((error.data?.output as { shownLines?: number } | undefined)?.shownLines, 1);
-            assert.ok(idleStatus(tracker.recent(), [], clock.now(), outputs).includes('Output of \'CMSIS Load\' (1 line):'),
-                'status shows the last lines of the newest failed Load');
+            assert.strictEqual((error.data?.load as { exitCode?: number } | undefined)?.exitCode, 130);
+            const status = idleStatus(tracker.recent(), [], clock.now(), outputs);
+            assert.ok(status.includes('Output of \'CMSIS Load\' (1 line):'), 'status shows the last lines of the newest stopped Load');
+            assert.ok(status.includes(`Last results: load stopped 2 s ago (job ${job.id}, 'CMSIS Load').`), status);
+            assert.ok(!status.includes('❌'), 'a stop is no failure');
+            assert.strictEqual(sessionTaskLine(tracker.recent(), [], clock.now()), 'CMSIS tasks: last load stopped 2 s ago');
 
             for (let index = 0; index < KEPT_RESULTS; index++) {
                 const next = tasks.start(tasks.execution(LOAD));
@@ -529,6 +534,99 @@ suite('CMSIS Run output', () => {
             await settle();
             assert.strictEqual(outputs?.(execution), undefined, 'the oldest result went');
             attached.dispose();
+        });
+
+        test('a Run that stop_run ended reads as stopped in status, with its last lines; one that ended by itself keeps its exit code', async () => {
+            const RUN = managed('CMSIS Run', ['gdbserver', '--persist', '--cbuild-run', 'x.cbuild-run.yml']);
+            const SERVER = '0000742 I Server 0: Listening on port 3334 [gdbserver]\r\n0007935 I Ctrl-C received; shutting down all GDB servers [gdbserver_cmd]\r\n';
+            const { tasks, clock, tracker, shell, results } = world();
+            const attached = attachRunOutput(tracker, shell, clock, results.lookup);
+            const job = tracker.begin('run', undefined);
+            tracker.issued(job.id);
+            const run = tasks.start(tasks.execution(RUN));
+            clock.advance(clock.now() + 8_000);
+            assert.strictEqual(tracker.job(job.id)?.state, 'running-ok');
+            tracker.requestStop([run]);
+            tasks.finish(run, 130);
+            results.answer(run, { exitCode: 130, output: SERVER });
+            await settle();
+            const outputs = await runOutputsOf(tracker, tracker.recent(), clock.now(), 1_000);
+            const status = idleStatus(tracker.recent(), [], clock.now(), outputs);
+            assert.ok(status.includes(`'CMSIS Run' of run job ${job.id} was stopped 0.0 s ago after 8 s (exit code 130).`), status);
+            assert.ok(status.includes('Output of \'CMSIS Run\' (2 lines):\n0000742 I Server 0: Listening on port 3334 [gdbserver]'), status);
+
+            const other = world();
+            const second = other.tracker.begin('run', undefined);
+            other.tracker.issued(second.id);
+            const gone = other.tasks.start(other.tasks.execution(RUN));
+            other.clock.advance(other.clock.now() + 8_000);
+            other.tasks.finish(gone, 1);
+            assert.ok(idleStatus(other.tracker.recent(), [], other.clock.now())
+                .includes(`'CMSIS Run' of run job ${second.id} ended 0.0 s ago after 8 s, with exit code 1.`));
+            attached.dispose();
+        });
+
+        test('a Load that exited 0 says what pyOCD warned of, and is ⚠️ when pyOCD left out a data chunk of the image', async () => {
+            const INFO = '0000295 I Target device: nRF52833_xxAA [cbuild_run]\r\n'
+                + '0001203 I Erased 4096 bytes (1 sector), programmed 4096 bytes (1 page), skipped 0 bytes (0 pages) at 3.83 kB/s [loader]\r\n';
+            const CONFIG = '0000210 W Error attempting to access config file \'/proj/pyocd.yaml\': [Errno 13] Permission denied [session]';
+            const CHUNK = '0000420 W Failed to add data chunk: no memory region defined for address 0x90000000 [file_programmer]';
+            const loaded = async (output: string): Promise<{ text: unknown; status: string; job: string; warned: ReturnType<typeof loadWarnings> }> => {
+                const { tasks, clock, tracker, shell, results } = world();
+                const attached = attachRunOutput(tracker, shell, clock, results.lookup);
+                const job = tracker.begin('load', 'microbit-v2');
+                tracker.issued(job.id);
+                const load = tasks.start(tasks.execution(LOAD));
+                tasks.finish(load, 0);
+                results.answer(load, { exitCode: 0, output });
+                await settle();
+                const settled = tracker.job(job.id) ?? job;
+                const outputs = await runOutputsOf(tracker, [settled], clock.now(), 1_000);
+                const reply = { text: jobResult(settled, { tag: ' on microbit-v2', now: clock.now(), output: outputs }),
+                    status: idleStatus(tracker.recent(), [], clock.now(), outputs), job: job.id, warned: loadWarnings(settled.executions[0], outputs) };
+                attached.dispose();
+                return reply;
+            };
+
+            const quiet = await loaded(INFO);
+            assert.strictEqual(quiet.text, `✅ CMSIS 'load' succeeded on microbit-v2 (task 'CMSIS Load' exited 0 after 0.0 s, job ${quiet.job}). `
+                + 'Firmware flashed. Use cmsis_action attach or load_and_debug to start a debug session.', 'info lines are no news: the text is as without an output');
+            assert.strictEqual(quiet.warned, undefined);
+            assert.ok(!quiet.status.includes('pyOCD warned'), quiet.status);
+
+            const warned = await loaded(`${CONFIG}\r\n${INFO}`);
+            assert.deepStrictEqual(warned.text, {
+                text: `✅ CMSIS 'load' succeeded on microbit-v2 (task 'CMSIS Load' exited 0 after 0.0 s, job ${warned.job}). `
+                    + `Firmware flashed. Use cmsis_action attach or load_and_debug to start a debug session.\npyOCD warned in 'CMSIS Load':\n  ${CONFIG}`,
+                status: 'ok',
+                data: (warned.text as { data: unknown }).data,
+            });
+            assert.deepStrictEqual((warned.text as { data: { warnings: unknown } }).data.warnings, { task: 'CMSIS Load', lines: 1, droppedChunks: 0 });
+            assert.ok(warned.status.endsWith(`pyOCD warned in 'CMSIS Load':\n  ${CONFIG}`), warned.status);
+
+            const dropped = await loaded(`${INFO}\x1b[33m${CHUNK}\x1b[0m\r\n`);
+            const text = (dropped.text as { text: string }).text;
+            assert.strictEqual(text, `⚠️ CMSIS 'load' on microbit-v2: task 'CMSIS Load' exited 0 after 0.0 s (job ${dropped.job}), `
+                + `but a part of the image is not on the target.\npyOCD warned in 'CMSIS Load':\n  ${CHUNK}\n`
+                + 'pyOCD could not add a data chunk of the image, so the target does not hold the image as built. Check which sections load at the '
+                + 'addresses pyOCD names, for example with get_section_layout or lookup_symbol {address}, before you debug it.');
+            assert.deepStrictEqual(dropped.warned, { lines: [CHUNK], droppedChunks: 1 });
+            assert.ok(dropped.status.includes(`load on microbit-v2 ✅ 0.0 s ago (job ${dropped.job}, 'CMSIS Load')`), 'the mark stays the task\'s exit code');
+            assert.ok(dropped.status.includes('pyOCD could not add a data chunk of the image'), dropped.status);
+        });
+
+        test('what pyOCD warned of is read only of a Load that exited 0 and whose output CMSIS Solution handed over', () => {
+            const output = new TerminalOutput();
+            output.append('0000420 W Failed to add data chunk: no memory region defined for address 0x90000000 [file_programmer]\r\n');
+            output.finish();
+            const load = { key: 1, name: 'CMSIS Load', kind: 'load' as const, role: 'main' as const, startedAt: 0, exitCode: 0 };
+            assert.strictEqual(loadWarnings(load, () => output)?.droppedChunks, 1);
+            assert.strictEqual(loadWarnings(load, () => undefined), undefined, 'no output: nothing is known');
+            assert.strictEqual(loadWarnings(load), undefined);
+            assert.strictEqual(loadWarnings({ ...load, exitCode: 1 }, () => output), undefined, 'a failed Load shows its last lines instead');
+            assert.strictEqual(loadWarnings({ ...load, kind: 'run' }, () => output), undefined);
+            assert.strictEqual(loadWarnings(undefined, () => output), undefined);
+            assert.deepStrictEqual(output.lines(), ['0000420 W Failed to add data chunk: no memory region defined for address 0x90000000 [file_programmer]']);
         });
 
         test('without a captured output a failed Load keeps the flash hint and its text', () => {

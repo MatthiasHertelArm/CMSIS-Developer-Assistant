@@ -183,6 +183,8 @@ import {
     idleStatus,
     jobResult,
     loadFailure,
+    loadWarnings,
+    loadWarningsBlock,
     missingLaunchSetupRefusal,
     MissingTasksNote,
     missingTaskRefusal,
@@ -732,8 +734,10 @@ function followStartJob(issue: Issue, job: Job): { dispose(): void } {
         }
         // A Run that completed or ended by itself (#134) holds no port any more, as little as a failed one.
         const runGone = (ended.action === 'run' || ended.action === 'load_and_run') && (ended.state === 'ok' || ended.state === 'ended');
-        // After a pre-launch Load that exited non-zero, VS Code may still "Debug Anyway" (#127).
-        const mayDebugAnyway = ended.action === 'load_and_debug' && ended.state === 'failed'
+        // After a pre-launch Load that exited non-zero, VS Code may still "Debug Anyway" (#127): one that was stopped closes with a code too (#756).
+        const loadCode = executionIn(ended, 'load')?.exitCode;
+        const loadExitedNonZero = ended.state === 'failed' || (ended.state === 'cancelled' && loadCode !== undefined && loadCode !== 0);
+        const mayDebugAnyway = ended.action === 'load_and_debug' && loadExitedNonZero
             && !LAUNCH_ENDS_ON_TASK_ERRORS.has(issue.context.host.debugTaskErrors());
         if ((ended.state === 'failed' || ended.state === 'cancelled' || runGone) && !mayDebugAnyway) {
             // The tracker announces the result before removing the live
@@ -1043,12 +1047,16 @@ function stopPending(issue: Issue, action: 'stop_run' | 'stop_build', alive: rea
  * give CMSIS Solution's terminate 3 s, terminate what is left ourselves, and
  * report only what has ended within 10 s. A shorter caller deadline returns
  * a pending stop without prematurely terminating again or claiming failure.
+ * The executions count as stopped in their jobs, whatever code they close
+ * with (`requestStop`): CMSIS Solution closes a managed pyOCD task with 130
+ * then (#756), which is no failed Load and no GDB server that went away.
  */
 async function stopRun(issue: Issue): Promise<ToolText> {
     const { tracker } = issue;
     const { executor, host } = issue.context;
     const snapshot = tracker.stoppableExecutions();
     const builds = tracker.buildExecutions();
+    tracker.requestStop(snapshot);
     await issueCommand(issue, 'stop_run');
     const requestedAt = host.now();
     const totalMs = stopWaitMs(issue, requestedAt);
@@ -1630,7 +1638,11 @@ async function loadAndDebug(issue: Issue, loadFirst: boolean, servers: readonly 
             `; no debug session was started (job ${outcome.id}).`);
     }
     const loadNote = `'${load.name}' exited 0 after ${formatDuration(runtimeOf(load, host.now()))} (job ${outcome.id})`;
-    return sessionPhase(issue, 'load_and_debug', loadNote, false, launch);
+    // What pyOCD warned of in the Load (#756) comes while the session starts, and goes under a final result.
+    const outputs = runOutputsOf(tracker, [outcome], host.now(), Math.max(0, answerBy(issue) - host.now()));
+    const result = await sessionPhase(issue, 'load_and_debug', loadNote, false, launch);
+    const warned = loadWarnings(load, await outputs);
+    return withNote(result, warned ? loadWarningsBlock(load.name, warned) : undefined);
 }
 
 /** The csolution files of the open workspace, at most five, or undefined when the search failed or took too long. */

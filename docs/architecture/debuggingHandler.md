@@ -521,7 +521,10 @@ window's CMSIS job tracker (next section):
   The reply points to `status` and a longer stop call if needed. Builds are
   not its tasks, but CMSIS Solution's Stop Running can end one: the reply
   names a build that ended during the wait
-  and one that runs on, which `stop_build` ends. `detach` returns at once.
+  and one that runs on, which `stop_build` ends. It marks the tasks' jobs
+  first (`CmsisJobTracker.requestStop`), as `stop_build` does, so a Load or
+  Run it ends reads as stopped, whatever code the task closes with.
+  `detach` returns at once.
 - `stop_build` ends a build that hangs, its own first (`stopOwnBuilds`): a
   build, rebuild or clean that a `cmsis_action` call started is ended by
   terminating its task execution, and one still held back behind a setup
@@ -953,8 +956,8 @@ the panel are seen too. It keeps the live CMSIS executions and the jobs:
   earlier is `failed` with its exit code when it hosts a GDB server, which
   must stay up — exit 0 included (#73) — and so is any other Run that exits
   with another code than 0. The FVP model that exits 0 completed its run
-  (#134, `completedRun()`); one without an exit code was stopped
-  (`cancelled`). A Run whose command line says neither, such as a model
+  (#134, `completedRun()`); one without an exit code, or that was stopped
+  (`wasStopped()`), is `cancelled`. A Run whose command line says neither, such as a model
   shim or a launcher that starts a GDB server elsewhere, is `ended` when it
   exits 0: the exit code cannot tell a run that completed from a server
   that went away, so the job is settled, but neither a success nor a
@@ -1213,8 +1216,31 @@ so a reply waits up to 10 s after the end for a result
 (`TASK_RESULT_SETTLE_MS`), and a later `status` shows one that came after
 the reply. A failed or stopped Load then shows its last lines, and its hint
 reads them instead of pointing at `flash` or the user (`loadFailure()` in
-`src/handler/jobText.ts`); exit 130, CMSIS Solution's code for a stopped
-task, reads as stopped. Without the method everything stays as above.
+`src/handler/jobText.ts`). Without the method everything stays as above.
+
+A stop is no failure. CMSIS Solution closes a managed pyOCD task that was
+stopped — Load, Run or Erase, by its Stop command or in its terminal — with
+130, whatever pyOCD returned, and `stop_run` marks the tasks it ends. Either
+makes the execution stopped (`wasStopped()` in `src/core/cmsisTasks.ts`), as
+a build that Stop Build ended is: the job is `cancelled`, not `failed`, so
+`status` and the task line of `get_session_status` list it as stopped, the
+problem journal records nothing, and the reply of a call that waited for it
+says what the stop left behind (`stoppedTask()`): a flash that may hold a
+part of the image, no GDB server. A Run that was stopped after its job
+counted it as running reads so in `status` instead of "ended with exit code
+130". A task a stop was asked for counts as stopped whatever code it closes
+with: a Load that ended with 0 at that moment is loaded again, which costs
+seconds, while a Load cut short and taken as done would leave a part of an
+image behind a ✅.
+
+Exit 0 of a Load is pyOCD's, and pyOCD also exits 0 after it left out a data
+chunk of the image that no memory region of the target takes. So a Load
+that exited 0 has its output read for pyOCD's warning and error lines
+(`loadWarnings()`, with `parsePyocdLoadOutput()`, the parser of `flash`):
+`load`, `load_and_run`, `load_and_debug` and `status` list them under the
+result, and `load` answers ⚠️ instead of ✅ when a data chunk was left out,
+with the check `flash` names for its own run. A Load that warned of nothing
+reads as before.
 
 The texts are in `src/handler/jobText.ts`: a completed run, and an `ended`
 one, show the last 30 lines (3 000 characters) of the Run's output — for
@@ -1224,8 +1250,9 @@ the latest Run's last 20 lines, so far or to its end, and how a Run that
 the job counted as running ended since. Truncation is named; without a
 captured terminal the text says where the output is. Neither the FVP model
 nor an `ended` Run is sent to probe troubleshooting: the model's failure
-hint says that no probe or GDB port is involved. The output of Load,
-Erase and builds is not reported (#69).
+hint says that no probe or GDB port is involved. The output of Erase, of
+a Load that is no managed pyOCD task, and of a Load that exited 0 without a
+warning is not reported (#69).
 
 ## The problem journal
 
