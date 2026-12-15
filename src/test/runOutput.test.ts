@@ -26,7 +26,7 @@ import {
     TerminalOutput,
     terminalLines,
 } from '../core/runOutput';
-import { flashFailedHint, idleStatus, jobResult, loadWarnings, sessionTaskLine } from '../handler/jobText';
+import { flashFailedHint, idleStatus, jobResult, loadWarnings, sessionTaskLine, stopConsequences } from '../handler/jobText';
 import {
     attachRunOutput,
     KEPT_RESULTS,
@@ -523,6 +523,10 @@ suite('CMSIS Run output', () => {
             const status = idleStatus(tracker.recent(), [], clock.now(), outputs);
             assert.ok(status.includes('Output of \'CMSIS Load\' (1 line):'), 'status shows the last lines of the newest stopped Load');
             assert.ok(status.includes(`Last results: load stopped 2 s ago (job ${job.id}, 'CMSIS Load').`), status);
+            assert.ok(status.includes(`\n'CMSIS Load' of load job ${job.id} was stopped 2 s ago after 0.0 s (exit code 130), `
+                + 'so the flash may hold only a part of the image: cmsis_action load programs it again.\nOutput of \'CMSIS Load\' (1 line):'), status);
+            assert.ok(!idleStatus(tracker.recent(), [], clock.now()).includes('Output of'), 'without the output the line on the stop stays');
+            assert.ok(idleStatus(tracker.recent(), [], clock.now()).includes('so the flash may hold only a part of the image'));
             assert.ok(!status.includes('❌'), 'a stop is no failure');
             assert.strictEqual(sessionTaskLine(tracker.recent(), [], clock.now()), 'CMSIS tasks: last load stopped 2 s ago');
 
@@ -564,6 +568,40 @@ suite('CMSIS Run output', () => {
             assert.ok(idleStatus(other.tracker.recent(), [], other.clock.now())
                 .includes(`'CMSIS Run' of run job ${second.id} ended 0.0 s ago after 8 s, with exit code 1.`));
             attached.dispose();
+        });
+
+        test('stop_run names what a Load or Erase that it cut short left in the flash; a Run it ends adds nothing', () => {
+            const ERASE = managed('CMSIS Erase', ['erase', '--chip', '--cbuild-run', 'x.cbuild-run.yml']);
+            const RUN = managed('CMSIS Run', ['gdbserver', '--persist', '--cbuild-run', 'x.cbuild-run.yml']);
+            const { tasks, clock, tracker } = world();
+            const erasing = tracker.begin('erase', undefined);
+            const erase = tasks.start(tasks.execution(ERASE));
+            clock.advance(clock.now() + 2_000);
+            const cut = tracker.requestStop([erase]);
+            assert.deepStrictEqual(cut.map((job) => job.id), [erasing.id], 'the open job of the Erase');
+            tasks.finish(erase, 130);
+            assert.strictEqual(stopConsequences(cut.map((job) => tracker.job(job.id) ?? job), clock.now()),
+                ` 'CMSIS Erase' of erase job ${erasing.id} was stopped after 2 s (exit code 130), so the flash may be erased only in part.`);
+
+            const loading = tracker.begin('load', undefined);
+            const load = tasks.start(tasks.execution(LOAD));
+            const cutLoad = tracker.requestStop([load]);
+            tasks.finish(load, undefined);
+            assert.strictEqual(stopConsequences(cutLoad.map((job) => tracker.job(job.id) ?? job), clock.now()),
+                ` 'CMSIS Load' of load job ${loading.id} was stopped after 0.0 s, `
+                + 'so the flash may hold only a part of the image: cmsis_action load programs it again.',
+                'no exit code came with the end of the task: none is named');
+
+            // The image of a finished load_and_run is programmed; the job of a Run that stays up is settled.
+            const running = tracker.begin('load_and_run', undefined);
+            tracker.issued(running.id);
+            tasks.finish(tasks.start(tasks.execution(LOAD)), 0);
+            const run = tasks.start(tasks.execution(RUN));
+            clock.advance(clock.now() + 8_000);
+            assert.strictEqual(tracker.job(running.id)?.state, 'running-ok');
+            assert.deepStrictEqual(tracker.requestStop([run]), []);
+            tasks.finish(run, 130);
+            assert.strictEqual(stopConsequences([tracker.job(running.id) ?? running], clock.now()), '', 'a stopped Run leaves the flash as it was');
         });
 
         test('a Load that exited 0 says what pyOCD warned of, and is ⚠️ when pyOCD left out a data chunk of the image', async () => {

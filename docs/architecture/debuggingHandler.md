@@ -1226,7 +1226,14 @@ a build that Stop Build ended is: the job is `cancelled`, not `failed`, so
 `status` and the task line of `get_session_status` list it as stopped, the
 problem journal records nothing, and the reply of a call that waited for it
 says what the stop left behind (`stoppedTask()`): a flash that may hold a
-part of the image, no GDB server. A Run that was stopped after its job
+part of the image, no GDB server. The agent that stops a Load with
+`stop_run` is seldom that caller, since one session's calls run one after
+the other: its `load` answered `running` before. So `stop_run` itself names
+each Load or Erase it cut short, with the exit code when the task's end
+brought one and what the stop left in the flash (`stopConsequences()`, for
+the jobs that were open at the stop request: a Run of a finished
+`load_and_run` adds nothing), and `status` says the same of the newest Load
+until another Load follows. A Run that was stopped after its job
 counted it as running reads so in `status` instead of "ended with exit code
 130". A task a stop was asked for counts as stopped whatever code it closes
 with: a Load that ended with 0 at that moment is loaded again, which costs
@@ -1293,7 +1300,9 @@ once when errors arrived that the agent has not seen, and
   `info`, since the views repeat theirs at every stop;
   `customRequestWithTimeout` announces the tools' requests to tell them
   apart. `src/windowProblems.ts` journals a
-  failed CMSIS job as `TASK_FAILED` and the error lines of a failed build
+  failed CMSIS job as `TASK_FAILED` (its hint names `status` for the last
+  lines of a task whose output CMSIS Solution hands over, and `flash` for
+  pyOCD's lines otherwise) and the error lines of a failed build
   (#15) as `BUILD_ERROR` with a workspace-relative file, and reads the
   Problems panel's errors on demand, diffed against the last reading and
   without the IntelliSense sources. `src/utils/notify.ts` journals this

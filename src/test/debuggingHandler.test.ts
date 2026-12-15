@@ -5835,11 +5835,16 @@ suite('DebuggingHandler', () => {
                     w.tracker.onDidFinishJob((job) => states.push(job.state));
                     again();
                     solutionOn('HE', { 'cmsis-csolution.cmsisStopRun': () => w.tasks.finish(load as FakeExecution, code) });
-                    assert.match(await textAnswer(w.handler.handleCmsisCommand({ action: 'stop_run' })),
-                        /^CMSIS 'stop_run' on HE: stopped 'CMSIS Load' \(ended [\d.]+ s after the stop request\); the probe is free\.$/);
+                    // The caller of the stop gets no other result of the Load: the reply says what the stop left in the flash.
+                    const ended = code === undefined ? '' : ` \\(exit code ${code}\\)`;
+                    const left = ', so the flash may hold only a part of the image: cmsis_action load programs it again\\.';
+                    assert.match(await textAnswer(w.handler.handleCmsisCommand({ action: 'stop_run' })), new RegExp(
+                        '^CMSIS \'stop_run\' on HE: stopped \'CMSIS Load\' \\(ended [\\d.]+ s after the stop request\\); the probe is free\\. '
+                        + `'CMSIS Load' of load job l-1 was stopped after [\\d.]+ s${ended}${left}$`));
                     assert.deepStrictEqual(states, ['cancelled'], `exit code ${code}`);
                     const status = await textAnswer(w.handler.handleCmsisCommand({ action: 'status' }));
                     assert.match(status, /Last results: load(?: on HE)? stopped [\d.]+ s ago \(job l-1, 'CMSIS Load'\)\./);
+                    assert.match(status, new RegExp(`\\n'CMSIS Load' of load job l-1 was stopped [\\d.]+ s ago after [\\d.]+ s${ended}${left}(\\n|$)`));
                     assert.ok(!status.includes('❌'), status);
                     const session = await textAnswer(w.handler.handleGetSessionStatus());
                     assert.match(session, /CMSIS tasks: last load stopped [\d.]+ s ago/);

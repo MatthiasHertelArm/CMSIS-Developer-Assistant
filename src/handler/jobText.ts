@@ -579,6 +579,36 @@ function stoppedTask(job: Job, context: ResultContext, stopped: JobExecution): T
         { job: jobData(job, now), [stopped.kind === 'load' ? 'load' : 'run']: runData(stopped, now), output: outputData(stopped.name, view) });
 }
 
+/** The kinds of task that write the flash: a stop that cuts one short may leave it programmed or erased in part. */
+const FLASH_TASK_KINDS: ReadonlySet<string> = new Set(['load', 'loadRun', 'erase']);
+
+/** `'CMSIS Load' of load job l-3 was stopped 7 s ago after 19 s (exit code 130)`; without `endedAt`, without the `ago`. */
+function stoppedLine(job: Job, stopped: JobExecution, now: number, endedAt?: number): string {
+    const ago = endedAt !== undefined ? ` ${formatDuration(now - endedAt)} ago` : '';
+    const code = stopped.exitCode !== undefined ? ` (exit code ${stopped.exitCode})` : '';
+    return `'${stopped.name}' of ${job.action} job ${job.id} was stopped${ago} after ${ranFor(stopped, now)}${code}`;
+}
+
+/**
+ * What `stop_run` adds to its reply for the tasks it cut short: one sentence
+ * for each Load, Erase or single Load+Run task of `jobs` that the stop was
+ * asked for, with what it left in the flash (`afterStop`). `jobs` are the
+ * jobs that were open at the stop request, so a Run of a finished
+ * load_and_run, whose image is programmed, adds nothing. The exit code is
+ * named when the task's end brought one.
+ */
+export function stopConsequences(jobs: readonly Job[], now: number): string {
+    const sentences: string[] = [];
+    for (const job of jobs) {
+        for (const execution of job.executions) {
+            if (execution.role !== undefined && execution.stopRequested === true && FLASH_TASK_KINDS.has(execution.kind)) {
+                sentences.push(` ${stoppedLine(job, execution, now)}${afterStop(execution)}`);
+            }
+        }
+    }
+    return sentences.join('');
+}
+
 /** What pyOCD warned of in a Load that exited 0. */
 export interface LoadWarnings {
     /** Its error and warning log lines, the last of each, as `parsePyocdLoadOutput` picks them. */
@@ -990,14 +1020,12 @@ function latestRunLines(recent: readonly Job[], now: number, output?: (execution
     const lines: string[] = [];
     const endedAt = run.processEndedAt ?? run.endedAt;
     if (job.state === 'running-ok' && endedAt !== undefined) {
-        const whose = `'${run.name}' of ${job.action} job ${job.id}`;
         if (wasStopped(run)) {
             // A stop that was asked for, or CMSIS Solution's code for one (#756): the GDB server did not go away by itself.
-            const code = run.exitCode !== undefined ? ` (exit code ${run.exitCode})` : '';
-            lines.push(`${whose} was stopped ${formatDuration(now - endedAt)} ago after ${ranFor(run, now)}${code}.`);
+            lines.push(`${stoppedLine(job, run, now, endedAt)}.`);
         } else {
             const how = run.exitCode === undefined ? 'without an exit code (it was stopped or cancelled)' : `with exit code ${run.exitCode}`;
-            lines.push(`${whose} ended ${formatDuration(now - endedAt)} ago after ${ranFor(run, now)}, ${how}.`);
+            lines.push(`'${run.name}' of ${job.action} job ${job.id} ended ${formatDuration(now - endedAt)} ago after ${ranFor(run, now)}, ${how}.`);
         }
     }
     const captured = output?.(run);
@@ -1008,11 +1036,13 @@ function latestRunLines(recent: readonly Job[], now: number, output?: (execution
 }
 
 /**
- * What `status` adds about the newest Load among `recent`, when CMSIS
- * Solution handed its output over (#756): the last lines of one that failed
+ * What `status` adds about the newest Load among `recent`: that one was
+ * stopped, with its exit code and what the stop left in the flash (a later
+ * `flash` is no job, so the line stays until the next Load); and, when CMSIS
+ * Solution handed its output over (#756), the last lines of one that failed
  * or was stopped, and what pyOCD warned of in one that exited 0.
  */
-function latestLoadLines(recent: readonly Job[], output?: (execution: JobExecution) => TerminalOutput | undefined): string[] {
+function latestLoadLines(recent: readonly Job[], now: number, output?: (execution: JobExecution) => TerminalOutput | undefined): string[] {
     // The newest job with a Load says; an older failure that a later Load followed is no news.
     const job = recent.find((candidate) => candidate.executions.some((execution) => execution.kind === 'load'));
     const load = job?.executions.find((execution) => execution.kind === 'load' && execution.role !== undefined);
@@ -1020,8 +1050,16 @@ function latestLoadLines(recent: readonly Job[], output?: (execution: JobExecuti
         return [];
     }
     if (load.key === job.decidedBy && job.state !== 'ok') {
+        const lines: string[] = [];
+        const endedAt = load.processEndedAt ?? load.endedAt;
+        if (wasStopped(load) && endedAt !== undefined) {
+            lines.push(`${stoppedLine(job, load, now, endedAt)}${afterStop(load)}`);
+        }
         const captured = output?.(load);
-        return captured ? [renderOutput(load.name, captured.view(STATUS_LINES, STATUS_CHARS), false)] : [];
+        if (captured) {
+            lines.push(renderOutput(load.name, captured.view(STATUS_LINES, STATUS_CHARS), false));
+        }
+        return lines;
     }
     const warned = loadWarnings(load, output);
     return warned ? [loadWarningsBlock(load.name, warned)] : [];
@@ -1084,7 +1122,7 @@ export function idleStatus(
             lines.push(stuckFlashText(stuck));
         }
     }
-    lines.push(...latestLoadLines(recent, output), ...latestRunLines(recent, now, output));
+    lines.push(...latestLoadLines(recent, now, output), ...latestRunLines(recent, now, output));
     return lines.join('\n');
 }
 

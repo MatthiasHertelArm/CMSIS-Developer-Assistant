@@ -37,7 +37,7 @@
 
 import * as vscode from 'vscode';
 import type { CmsisJobTracker } from './cmsisJobTracker';
-import { isBuildAction, type Job } from './core/cmsisTasks';
+import { isBuildAction, type Job, type JobExecution } from './core/cmsisTasks';
 import { formatProblemLine, problemJournal, type ProblemInput, type ProblemJournal, type ProblemRecord } from './core/problemJournal';
 import { shortenPath } from './core/textBudget';
 import { logger, type ErrorSink } from './utils/logger';
@@ -213,8 +213,14 @@ export function syncProblemsPanel(journal: ProblemJournal, read: () => Diagnosti
 
 // ── CMSIS jobs ──────────────────────────────────────────────────────────────
 
-/** A failed CMSIS job as a `TASK_FAILED` record; undefined for a job that did not fail. */
-export function failedJobProblem(job: Job): ProblemInput | undefined {
+/**
+ * A failed CMSIS job as a `TASK_FAILED` record; undefined for a job that did
+ * not fail. `handedOver` says whether CMSIS Solution hands the output of the
+ * task that decided over (a managed pyOCD Load or Run, #756): `status` shows
+ * its last lines then, and the hint no longer sends the agent to `flash` for
+ * them.
+ */
+export function failedJobProblem(job: Job, handedOver?: (execution: JobExecution) => boolean): ProblemInput | undefined {
     const decided = job.executions.find((execution) => execution.key === job.decidedBy);
     if (job.state !== 'failed' || !decided) {
         return undefined;
@@ -228,7 +234,9 @@ export function failedJobProblem(job: Job): ProblemInput | undefined {
         message: `'${decided.name}' ${ended}${job.target ? ` on ${job.target}` : ''} (job ${job.id})`,
         hint: isBuildAction(job.action)
             ? 'cmsis_action {action:\'status\'} shows its error lines.'
-            : 'cmsis_action {action:\'status\'} shows the job; flash answers with pyOCD\'s own error lines.',
+            : handedOver?.(decided)
+                ? `cmsis_action {action:'status'} shows the job and the last lines of '${decided.name}'.`
+                : 'cmsis_action {action:\'status\'} shows the job; flash answers with pyOCD\'s own error lines.',
     };
 }
 
@@ -271,14 +279,16 @@ export function buildMessageProblems(job: Job, roots: readonly string[]): Proble
 /**
  * Journals the failed jobs of `tracker` and the error lines of its failed
  * builds into `journal`; after a failed build the Problems panel is read too.
+ * `handedOver`: see `failedJobProblem`.
  */
 export function attachJobJournal(
     tracker: CmsisJobTracker,
     journal: ProblemJournal,
     roots: () => readonly string[] = workspaceRoots,
+    handedOver?: (execution: JobExecution) => boolean,
 ): { dispose(): void } {
     const finished = tracker.onDidFinishJob((job) => {
-        const failed = failedJobProblem(job);
+        const failed = failedJobProblem(job, handedOver);
         if (!failed) {
             return;
         }

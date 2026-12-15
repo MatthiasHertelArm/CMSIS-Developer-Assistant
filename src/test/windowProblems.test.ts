@@ -70,6 +70,18 @@ suite('Window problem sources', () => {
             executions: [{ key: 4, name: 'CMSIS Load', kind: 'load', role: 'main', startedAt: 1, exitCode: 1 }],
         }));
         assert.deepStrictEqual([load?.source, load?.message], ['task', '\'CMSIS Load\' exited with code 1 (job l-2)']);
+        assert.strictEqual(load?.hint, 'cmsis_action {action:\'status\'} shows the job; flash answers with pyOCD\'s own error lines.',
+            'no output of the task is handed over: flash is where pyOCD\'s lines come from');
+        const failedLoad = job({
+            id: 'l-2', action: 'load', decidedBy: 4,
+            executions: [{ key: 4, name: 'CMSIS Load', kind: 'load', role: 'main', startedAt: 1, exitCode: 1 }],
+        });
+        assert.strictEqual(failedJobProblem(failedLoad, (execution) => execution.key === 4)?.hint,
+            'cmsis_action {action:\'status\'} shows the job and the last lines of \'CMSIS Load\'.',
+            'CMSIS Solution hands the last lines of the Load over (#756): status has them');
+        assert.strictEqual(failedJobProblem(failedLoad, () => false)?.hint, load?.hint);
+        assert.strictEqual(failedJobProblem(job({ target: 'HE' }), () => true)?.hint, 'cmsis_action {action:\'status\'} shows its error lines.',
+            'a build keeps its hint');
         assert.strictEqual(failedJobProblem(job({ state: 'ok' })), undefined);
         assert.strictEqual(failedJobProblem(job({ state: 'cancelled' })), undefined);
         assert.strictEqual(failedJobProblem(job({ decidedBy: undefined })), undefined);

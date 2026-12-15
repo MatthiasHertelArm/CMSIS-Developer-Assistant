@@ -93,7 +93,7 @@ import {
 } from './core/cmsisTasks';
 import { runTaskKind, taskCommandWords } from './core/gdbServerPorts';
 import { peekSolutionApi, v3Method } from './core/solutionApi';
-import { attachRunOutput, vscodeShellSource } from './runOutputCapture';
+import { attachRunOutput, runOutputOf, vscodeShellSource } from './runOutputCapture';
 import { logger } from './utils/logger';
 
 /** A task's definition: `type`, and for a build the fields cbuild's command line is made from. */
@@ -1077,9 +1077,12 @@ let windowRunOutput: { dispose(): void } | undefined;
  */
 export function windowJobTracker(): CmsisJobTracker {
     if (!windowTracker) {
-        windowTracker = new CmsisJobTracker(vscodeTaskSource(), SYSTEM_CLOCK, (message) => logger.info(message));
+        const tracker = new CmsisJobTracker(vscodeTaskSource(), SYSTEM_CLOCK, (message) => logger.info(message));
+        windowTracker = tracker;
         windowDiagnosis = attachBuildDiagnosis(windowTracker, vscodeDiagnosisHost(SYSTEM_CLOCK));
-        windowJournal = attachJobJournal(windowTracker, problemJournal());
+        // A failed Load whose last lines CMSIS Solution hands over (#756) is read in `status`, not through `flash`.
+        windowJournal = attachJobJournal(windowTracker, problemJournal(), undefined,
+            (execution) => runOutputOf(tracker)?.handsOver(execution.key) === true);
         windowRunOutput = attachRunOutput(windowTracker, vscodeShellSource(), SYSTEM_CLOCK,
             (execution) => v3Method(peekSolutionApi(vscode.extensions.getExtension(SOLUTION_EXTENSION_ID)), 'getPyocdTaskResult')?.(execution));
     }

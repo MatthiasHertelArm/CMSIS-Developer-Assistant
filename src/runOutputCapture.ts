@@ -91,6 +91,8 @@ export interface RunOutputSource {
     whenComplete(key: number, ms: number): Promise<void>;
     /** How long after its task's end the output of this key may still come. */
     settleMs(key: number): number;
+    /** Whether CMSIS Solution took the request for this task's result (#756), so its last lines come with its end. */
+    handsOver(key: number): boolean;
 }
 
 /** A shell execution is paired with a CMSIS Run that the tracker sees within this long of it, before or after. */
@@ -169,6 +171,10 @@ export class RunOutputCapture implements RunOutputSource {
 
     settleMs(key: number): number {
         return this.results.has(key) ? TASK_RESULT_SETTLE_MS : OUTPUT_SETTLE_MS;
+    }
+
+    handsOver(key: number): boolean {
+        return this.results.has(key);
     }
 
     whenComplete(key: number, ms: number): Promise<void> {

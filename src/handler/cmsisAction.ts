@@ -190,6 +190,7 @@ import {
     missingTaskRefusal,
     probeRefusal,
     stillRunning,
+    stopConsequences,
     stuckFlashTask,
 } from './jobText';
 import { runInstallPack } from './installPack';
@@ -1050,13 +1051,16 @@ function stopPending(issue: Issue, action: 'stop_run' | 'stop_build', alive: rea
  * The executions count as stopped in their jobs, whatever code they close
  * with (`requestStop`): CMSIS Solution closes a managed pyOCD task with 130
  * then (#756), which is no failed Load and no GDB server that went away.
+ * A Load or Erase that the stop cut short is named with what it left in the
+ * flash (`stopConsequences`): the caller of the stop gets no other result
+ * of that task.
  */
 async function stopRun(issue: Issue): Promise<ToolText> {
     const { tracker } = issue;
     const { executor, host } = issue.context;
     const snapshot = tracker.stoppableExecutions();
     const builds = tracker.buildExecutions();
-    tracker.requestStop(snapshot);
+    const cut = tracker.requestStop(snapshot);
     await issueCommand(issue, 'stop_run');
     const requestedAt = host.now();
     const totalMs = stopWaitMs(issue, requestedAt);
@@ -1098,8 +1102,9 @@ async function stopRun(issue: Issue): Promise<ToolText> {
     const probe = executor.hasDebugSession()
         ? 'a debug session is still active — stop_debugging frees the probe'
         : 'the probe is free';
+    const left = stopConsequences(cut.map((job) => tracker.job(job.id) ?? job), host.now());
     return `CMSIS 'stop_run'${tag}: stopped ${nameList(snapshot)} (ended ${formatDuration(endedLast - requestedAt)} `
-        + `after the stop request${pushed}); ${probe}.${buildNote}`;
+        + `after the stop request${pushed}); ${probe}.${left}${buildNote}`;
 }
 
 /**
