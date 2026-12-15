@@ -215,6 +215,27 @@ export function activeLaunchConfigurations(
     return onPorts.length > 0 ? onPorts : candidates;
 }
 
+/**
+ * What a launch.json lacks for a Load & Debug (`launch`) or an Attach
+ * (`attach`) of the active target: `none` when it has no configuration of
+ * CMSIS Solution with that request, `debugger` when it has some but none of
+ * the kind of the active target's debugger (a board's kept beside an Arm
+ * FVP's, or the reverse); undefined when one is there. Stricter than
+ * `activeLaunchConfigurations`, which keeps what is there so that a start
+ * has a port to reserve.
+ */
+export function missingLaunchConfiguration(
+    configurations: readonly CmsisLaunchConfiguration[],
+    request: 'launch' | 'attach',
+    debuggerName: string | undefined,
+): 'none' | 'debugger' | undefined {
+    const ofRequest = configurations.filter((config) => config.request === request);
+    if (ofRequest.length === 0) {
+        return 'none';
+    }
+    return debuggerName !== undefined && !ofRequest.some((config) => config.fvp === isFvpDebugger(debuggerName)) ? 'debugger' : undefined;
+}
+
 /** The configuration of a launch.json text with this `name`; undefined when there is none. */
 export function launchConfigurationNamed(launchJson: string, name: string): unknown {
     return launchConfigurationsOf(launchJson).find((entry) => (entry as { name?: unknown } | undefined)?.name === name);

@@ -156,6 +156,14 @@ const CLEAN_UNVERIFIED_NEXT = 'Ask the user whether the clean in the cbuild term
 const CHOOSE_DEBUGGER_HINT = 'Ask the user to open Manage Solution Settings (command cmsis-csolution.manageSolution) and choose a debugger '
     + 'on its Debugger page; CMSIS Solution then writes the CMSIS tasks. Until then, flash programs the target.';
 
+/** The next step when the solution's launch.json lacks the configuration CMSIS Solution starts: its own command writes it again. */
+const UPDATE_LAUNCH_HINT = 'Ask the user to run "Update Debug Tasks and Launch Configurations" from the Command Palette (command '
+    + 'cmsis-csolution.updateDebugTasks): CMSIS Solution then writes its launch configurations again. Then repeat the call.';
+
+/** The next step after a start that CMSIS Solution's API declined for a reason the window did not record. */
+const DECLINED_START_HINT = 'get_recent_problems {sources:[\'task\',\'dap\',\'ui\']} lists a failed pre-launch task or an error of the debug adapter '
+    + 'when one was recorded; a start that VS Code or the user cancelled leaves no record, so ask the user what VS Code showed.';
+
 /** Messages of a diagnosis that go into `data`, of each kind. */
 const DATA_MESSAGES = 10;
 
@@ -420,6 +428,63 @@ export function missingLaunchSetupRefusal(action: string, tag: string, missing?:
         `CMSIS '${action}'${tag} not started: CMSIS Solution has no launch configuration to start for this target`
             + `${missing ? `; ${missing.reason}` : ''}.`,
         missing?.hint ?? CHOOSE_DEBUGGER_HINT);
+}
+
+/** What a declined start knows besides the API's answer. */
+export interface DeclinedStartFacts {
+    /**
+     * What the solution's launch.json lacks, when it was read: no configuration
+     * of the request (`none`), or none for the debugger of the active target
+     * (`debugger`, with its name).
+     */
+    missing?: { kind: 'none' | 'debugger'; debuggerName?: string };
+    /** The pre-launch Load that exited 0 before the answer, and its job: the image is programmed. */
+    loaded?: { load: JobExecution; jobId: string; now: number };
+}
+
+/**
+ * The refusal of a load_and_debug or attach whose start through CMSIS
+ * Solution's API (`loadAndDebug()`, `attachDebugger()`) answered false within
+ * the kick-off (#757): VS Code did not start the session. The answer carries
+ * no reason, so the text adds what the window knows — the launch.json has
+ * no configuration to start, or the pre-launch Load went through — and the
+ * hint promises no record where none is written.
+ */
+export function declinedStartRefusal(action: 'load_and_debug' | 'attach', tag: string, facts: DeclinedStartFacts = {}): ToolError {
+    const call = action === 'attach' ? 'attachDebugger()' : 'loadAndDebug()';
+    const head = `CMSIS '${action}'${tag} not started: CMSIS Solution's ${call} answered that VS Code did not start the debug session`;
+    if (facts.missing) {
+        const request = action === 'attach' ? 'attach' : 'launch';
+        const forDebugger = facts.missing.kind === 'debugger' ? ` for the active target's debugger '${facts.missing.debuggerName ?? '?'}'` : '';
+        return new ToolError('TASK_FAILED',
+            `${head}, and the solution's .vscode/launch.json has no ${request} configuration of CMSIS Solution${forDebugger}.`,
+            UPDATE_LAUNCH_HINT);
+    }
+    const loaded = facts.loaded
+        ? ` Its pre-launch task '${facts.loaded.load.name}' had exited 0 after ${ranFor(facts.loaded.load, facts.loaded.now)} `
+            + `(job ${facts.loaded.jobId}), so the image is programmed.`
+        : '';
+    return new ToolError('TASK_FAILED', `${head}.${loaded}`, DECLINED_START_HINT);
+}
+
+/**
+ * What follows the failed pre-launch Load of a load_and_debug, as the tail
+ * of `loadFailure`. `onTaskErrors` is the value of `debug.onTaskErrors`
+ * when VS Code may still start the session: with `debugAnyway` it goes on
+ * by itself, with any other it asks the user. Undefined when the launch is
+ * over: VS Code ended it, or CMSIS Solution answered that no session
+ * started.
+ */
+export function afterFailedPreLaunchLoad(jobId: string, onTaskErrors?: string): string {
+    if (onTaskErrors === undefined) {
+        return `; no debug session was started (job ${jobId}).`;
+    }
+    if (onTaskErrors === 'debugAnyway') {
+        return `; VS Code starts the debug session without it (debug.onTaskErrors: debugAnyway), so the flash is not confirmed to hold this build's `
+            + `image: get_session_status shows the session (job ${jobId}).`;
+    }
+    return `; no debug session was started yet: VS Code asks the user whether to debug anyway (debug.onTaskErrors: ${onTaskErrors}), and a `
+        + `session starts only when the user chooses "Debug Anyway": get_session_status shows it then (job ${jobId}).`;
 }
 
 /** A build message as `data` carries it. */
@@ -1067,8 +1132,10 @@ function latestLoadLines(recent: readonly Job[], now: number, output?: (executio
 
 /**
  * The `status` answer when no job is open: recent results with the error
- * lines of a failed build, the live CMSIS tasks of the window, and how the
- * latest CMSIS Run ended and what it printed, when this window captured it.
+ * lines of a failed build, a debug session that started although the Load
+ * of its load_and_debug had failed, the live CMSIS tasks of the window, and
+ * how the latest CMSIS Run ended and what it printed, when this window
+ * captured it.
  */
 export function idleStatus(
     recent: readonly Job[],
@@ -1109,6 +1176,12 @@ export function idleStatus(
             } else if (diagnosis?.check === 'succeeded' && diagnosis.text) {
                 lines.push(`${capitalized} succeeded: ${diagnosis.text}`);
             }
+            if (job.sessionAfterFailedLoad !== undefined) {
+                // CMSIS Solution answered that the session started (#757) after the reply had gone out with the failed Load.
+                const load = executionIn(job, 'load');
+                lines.push(`${capitalized}: VS Code started the debug session ${formatDuration(now - job.sessionAfterFailedLoad)} ago although `
+                    + `${load ? `'${load.name}'` : 'its pre-launch Load'} had not succeeded, so the flash is not confirmed to hold this build's image.`);
+            }
         }
     }
     if (live.length === 0) {
@@ -1133,7 +1206,8 @@ export function sessionTaskLine(recent: readonly Job[], live: readonly LiveExecu
         return `'${execution.name}'${age}${PROBE_HOLDERS.has(execution.kind) ? ' (holds the probe)' : ''}`;
     });
     for (const job of recent) {
-        parts.push(`last ${job.action} ${verdictMark(job)} ${formatDuration(now - (job.settledAt ?? now))} ago`);
+        const anyway = job.sessionAfterFailedLoad !== undefined ? ', its session started anyway (image not confirmed in the flash)' : '';
+        parts.push(`last ${job.action} ${verdictMark(job)} ${formatDuration(now - (job.settledAt ?? now))} ago${anyway}`);
     }
     if (parts.length === 0) {
         return undefined;

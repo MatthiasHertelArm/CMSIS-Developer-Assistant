@@ -465,13 +465,33 @@ window's CMSIS job tracker (next section):
   `attachDebugger()` of CMSIS Solution's API where it has them
   (`apiDebugStart`, vscode-cmsis-solution #771, after 1.74.0), else through
   their commands. The API answers whether VS Code started the session
-  (#757): `false` within the kick-off refuses the call as `TASK_FAILED`
-  (`declinedStart`) with the job not started, and a later `false` releases
-  the GDB-port reservation at once instead of leaving it pending. A `true`
-  changes nothing: the waits below still decide.
+  (#757): `false` within the kick-off refuses the call as `TASK_FAILED`,
+  and a later `false` releases the GDB-port reservation at once instead of
+  leaving it pending. The answer carries no reason, so the refusal adds what
+  the window knows. A pre-launch Load that ran and did not succeed is the
+  reason, and its result is the answer (`loadOfDeclinedStart()` gives the
+  Load's task events the moment they may need to arrive after the API's
+  answer; `failedPreLaunchLoad()` is the one text for this and for the wait
+  below). Without one the job is settled as not started, and the refusal
+  (`declinedStartRefusal()` in `src/handler/jobText.ts`) says when the
+  solution's `launch.json` has no configuration of the request, or none for
+  the kind of the active target's debugger (`missingLaunchConfiguration()`
+  in `src/core/gdbServerPorts.ts`), with the command of CMSIS Solution that
+  writes it again; its hint promises no record where the window writes
+  none. A `true` changes no wait below. It is kept on a job whose
+  pre-launch Load did not succeed (`CmsisJobTracker.sessionStarted`, the
+  job's `sessionAfterFailedLoad`): the session came all the same, which
+  `status` and `get_session_status` say from then on. The commands of
+  1.74.0 answer nothing, so none of this paragraph applies there.
 - `load_and_debug` waits for its pre-launch `CMSIS Load` when the launch
   configuration has one (a failed Load is the answer, before any session
-  probe); then it and `attach` wait for a live session and probe its threads
+  probe). What VS Code does after a failed pre-launch task is the user's
+  setting `debug.onTaskErrors`, so the answer says it: the launch is over
+  (`abort`, `showErrors`, a Load without an exit code), VS Code asks the user
+  and a session comes only on "Debug Anyway" (`prompt`, the default), or it
+  starts the session without the image (`debugAnyway`). `mayDebugAnyway()`
+  decides this for the text and for the port reservation alike. Then
+  `load_and_debug` and `attach` wait for a live session and probe its threads
   twice (`probeSchedule()`). The CMSIS Solution command returns before the
   session is up, so the wait sees GDB connect: until the adapter takes
   requests the session is `initializing`, not live. A session still

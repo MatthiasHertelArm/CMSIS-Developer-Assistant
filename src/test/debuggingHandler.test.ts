@@ -44,6 +44,7 @@ import type { GdbPortHolder } from '../core/gdbPortGuard';
 import { FLASH_MIN_WAIT_MS } from '../core/flashController';
 import { GdbPortReservations } from '../core/gdbPortReservations';
 import { FENCE_MARGIN_MS, MIN_PROGRAM_MS } from '../handler/flashTool';
+import { sessionTaskLine } from '../handler/jobText';
 import { CmsisJobTracker } from '../cmsisJobTracker';
 import type { JobDiagnosis } from '../core/cmsisTasks';
 import { runInCallContext } from '../core/callContext';
@@ -4742,19 +4743,156 @@ suite('DebuggingHandler', () => {
                         assert.match(await textAnswer(w.handler.handleCmsisCommand({ action: 'load_and_debug' })),
                             /^CMSIS 'load_and_debug' completed on HE — 'CMSIS Load' exited 0 after [\d.]+ s \(job d-1\); debug session survived the connect/);
                         assert.strictEqual(calls, 1);
+                        assert.strictEqual(w.tracker.last('load_and_debug')?.sessionAfterFailedLoad, undefined, 'the answer true after a Load that succeeded is no news');
                     });
 
-                    test('false from loadAndDebug() or attachDebugger() within the kick-off: TASK_FAILED, the job not started', async () => {
-                        const api = { ...V2_METHODS, loadAndDebug: async () => false, attachDebugger: async () => false };
-                        const w = tasksWorld({ solutionExtension: () => handleOf(api) });
+                    /** A world on the solution in `dir`, whose `.vscode/launch.json` holds `configurations` when given. */
+                    const folderWorld = (api: Record<string, unknown>, configurations?: unknown[], more: Partial<HandlerHost> = {}): ReturnType<typeof jobWorld> => {
+                        const w = tasksWorld({
+                            solutionExtension: () => handleOf(api),
+                            workspaceFolders: () => [{ uri: vscode.Uri.file(dir), name: 'demo', index: 0 }],
+                            ...more,
+                        });
                         named = cbuildRun('CMSIS-DAP@pyOCD');
-                        w.tasks.fetched = workspaceTasks('/w', LOAD_LABELS);
-                        solutionOn('HE', NOT_THE_COMMAND);
+                        w.tasks.fetched = workspaceTasks(dir, LOAD_LABELS);
+                        if (configurations) {
+                            fs.mkdirSync(path.join(dir, '.vscode'), { recursive: true });
+                            fs.writeFileSync(path.join(dir, '.vscode', 'launch.json'), JSON.stringify({ version: '0.2.0', configurations }));
+                        }
+                        solutionOn('HE', { ...NOT_THE_COMMAND, 'cmsis-csolution.getSolutionFile': () => path.join(dir, 'demo.csolution.yml') });
+                        return w;
+                    };
+                    const PYOCD_CONFIGURATIONS = [
+                        { name: 'CMSIS-DAP@pyOCD (launch)', type: 'gdbtarget', request: 'launch', preLaunchTask: 'CMSIS Load', cmsis: { cbuildRunFile: 'x' } },
+                        { name: 'CMSIS-DAP@pyOCD (attach)', type: 'gdbtarget', request: 'attach', cmsis: { cbuildRunFile: 'x' } },
+                    ];
+                    const DECLINED_HINT = 'get_recent_problems {sources:[\'task\',\'dap\',\'ui\']} lists a failed pre-launch task or an error of the debug adapter '
+                        + 'when one was recorded; a start that VS Code or the user cancelled leaves no record, so ask the user what VS Code showed.';
+                    const UPDATE_HINT = 'Ask the user to run "Update Debug Tasks and Launch Configurations" from the Command Palette (command '
+                        + 'cmsis-csolution.updateDebugTasks): CMSIS Solution then writes its launch configurations again. Then repeat the call.';
+
+                    test('false from loadAndDebug() or attachDebugger() within the kick-off: TASK_FAILED, the job not started, no record promised', async () => {
+                        const api = { ...V2_METHODS, loadAndDebug: async () => false, attachDebugger: async () => false };
+                        const w = folderWorld(api, PYOCD_CONFIGURATIONS);
                         const launch = await refusalOf(w.handler.handleCmsisCommand({ action: 'load_and_debug' }), 'TASK_FAILED');
-                        assert.match(launch.message, /^CMSIS 'load_and_debug' on HE not started: CMSIS Solution's loadAndDebug\(\) answered that VS Code did not start the debug session\.$/);
+                        assert.strictEqual(launch.message, 'CMSIS \'load_and_debug\' on HE not started: CMSIS Solution\'s loadAndDebug() answered that VS Code did not start the debug session.');
+                        assert.strictEqual(launch.hint, DECLINED_HINT);
                         assert.match(await textAnswer(w.handler.handleCmsisCommand({ action: 'status' })), /load_and_debug on HE ❌ nothing started .* \(job d-1\)/);
                         const attach = await refusalOf(w.handler.handleCmsisCommand({ action: 'attach' }), 'TASK_FAILED');
-                        assert.match(attach.message, /attachDebugger\(\) answered that VS Code did not start the debug session/);
+                        assert.strictEqual(attach.message, 'CMSIS \'attach\' on HE not started: CMSIS Solution\'s attachDebugger() answered that VS Code did not start the debug session.');
+                        assert.strictEqual(attach.hint, DECLINED_HINT);
+                        w.tracker.dispose();
+                    });
+
+                    test('false while launch.json has no configuration to start: the refusal says so, and which command writes it again', async () => {
+                        const api = { ...V2_METHODS, loadAndDebug: async () => false, attachDebugger: async () => false };
+                        // No launch.json at all, as after the file was deleted.
+                        const none = folderWorld(api);
+                        const launch = await refusalOf(none.handler.handleCmsisCommand({ action: 'load_and_debug' }), 'TASK_FAILED');
+                        assert.strictEqual(launch.message, 'CMSIS \'load_and_debug\' on HE not started: CMSIS Solution\'s loadAndDebug() answered that VS Code did not '
+                            + 'start the debug session, and the solution\'s .vscode/launch.json has no launch configuration of CMSIS Solution.');
+                        assert.strictEqual(launch.hint, UPDATE_HINT);
+                        const attach = await refusalOf(none.handler.handleCmsisCommand({ action: 'attach' }), 'TASK_FAILED');
+                        assert.strictEqual(attach.message, 'CMSIS \'attach\' on HE not started: CMSIS Solution\'s attachDebugger() answered that VS Code did not '
+                            + 'start the debug session, and the solution\'s .vscode/launch.json has no attach configuration of CMSIS Solution.');
+                        assert.strictEqual(attach.hint, UPDATE_HINT);
+                        none.tracker.dispose();
+                        again();
+
+                        // Only an Arm FVP's configurations, kept beside a board that is the active target now: nothing for its debugger.
+                        const other = folderWorld(api, [
+                            { name: 'Arm-FVP@GDB (launch)', type: 'gdbtarget', request: 'launch', cmsis: { cbuildRunFile: 'x' } },
+                            { name: 'mine', type: 'gdbtarget', request: 'launch' },
+                        ]);
+                        const fvpOnly = await refusalOf(other.handler.handleCmsisCommand({ action: 'load_and_debug' }), 'TASK_FAILED');
+                        assert.strictEqual(fvpOnly.message, 'CMSIS \'load_and_debug\' on HE not started: CMSIS Solution\'s loadAndDebug() answered that VS Code did not '
+                            + 'start the debug session, and the solution\'s .vscode/launch.json has no launch configuration of CMSIS Solution for the active '
+                            + 'target\'s debugger \'CMSIS-DAP@pyOCD\'.');
+                        assert.strictEqual(fvpOnly.hint, UPDATE_HINT);
+                        other.tracker.dispose();
+                    });
+
+                    test('false after the pre-launch Load failed (debug.onTaskErrors abort, or the user\'s Abort): the Load\'s result is the answer, in either order of the two', async () => {
+                        for (const loadEndsFirst of [true, false]) {
+                            const world: { current?: ReturnType<typeof jobWorld> } = {};
+                            const api = {
+                                ...V2_METHODS,
+                                loadAndDebug: async () => {
+                                    const w = world.current as ReturnType<typeof jobWorld>;
+                                    const load = w.tasks.start(w.tasks.execution(shellTask('CMSIS Load')));
+                                    if (loadEndsFirst) {
+                                        w.tasks.finish(load, 1);
+                                    } else {
+                                        // The API's answer overtakes the end of the task.
+                                        setTimeout(() => w.tasks.finish(load, 1), 20);
+                                    }
+                                    return false;
+                                },
+                            };
+                            const w = folderWorld(api, PYOCD_CONFIGURATIONS, { debugTaskErrors: () => 'abort' });
+                            world.current = w;
+                            const failed = await refusalOf(w.handler.handleCmsisCommand({ action: 'load_and_debug' }), 'TASK_FAILED');
+                            assert.match(failed.message, /^❌ CMSIS 'load_and_debug' FAILED on HE — its pre-launch task 'CMSIS Load' exited with code 1 after [\d.]+ s; no debug session was started \(job d-1\)\.$/,
+                                `the Load ${loadEndsFirst ? 'ended before' : 'ended after'} the answer`);
+                            assert.match(await textAnswer(w.handler.handleCmsisCommand({ action: 'status' })), /load_and_debug on HE ❌ exit 1 .* \(job d-1, 'CMSIS Load'\)/);
+                            w.tracker.dispose();
+                            again();
+                            fs.rmSync(path.join(dir, '.vscode'), { recursive: true, force: true });
+                        }
+                    });
+
+                    test('false although the pre-launch Load exited 0: the refusal says that the image is programmed', async () => {
+                        const world: { current?: ReturnType<typeof jobWorld> } = {};
+                        const api = {
+                            ...V2_METHODS,
+                            loadAndDebug: async () => {
+                                const w = world.current as ReturnType<typeof jobWorld>;
+                                w.tasks.finish(w.tasks.start(w.tasks.execution(shellTask('CMSIS Load'))), 0);
+                                return false;
+                            },
+                        };
+                        const w = folderWorld(api, PYOCD_CONFIGURATIONS);
+                        world.current = w;
+                        const refused = await refusalOf(w.handler.handleCmsisCommand({ action: 'load_and_debug' }), 'TASK_FAILED');
+                        assert.match(refused.message, /^CMSIS 'load_and_debug' on HE not started: CMSIS Solution's loadAndDebug\(\) answered that VS Code did not start the debug session\. Its pre-launch task 'CMSIS Load' had exited 0 after [\d.]+ s \(job d-1\), so the image is programmed\.$/);
+                        assert.strictEqual(refused.hint, DECLINED_HINT);
+                        w.tracker.dispose();
+                    });
+
+                    test('true after a failed pre-launch Load (the user chose "Debug Anyway"): status and the session line say that the session came', async () => {
+                        const world: { current?: ReturnType<typeof jobWorld> } = {};
+                        let debugAnyway: (() => void) | undefined;
+                        const api = {
+                            ...V2_METHODS,
+                            loadAndDebug: () => {
+                                const w = world.current as ReturnType<typeof jobWorld>;
+                                const load = w.tasks.execution(shellTask('CMSIS Load'));
+                                setTimeout(() => {
+                                    w.tasks.start(load);
+                                    w.tasks.finish(load, 1);
+                                }, 5);
+                                // VS Code's dialog stays open until the user answers it.
+                                return new Promise<boolean>((answer) => {
+                                    debugAnyway = () => answer(true);
+                                });
+                            },
+                        };
+                        const w = folderWorld(api, PYOCD_CONFIGURATIONS);
+                        world.current = w;
+                        const failed = await refusalOf(w.handler.handleCmsisCommand({ action: 'load_and_debug' }), 'TASK_FAILED');
+                        assert.match(failed.message, /^❌ CMSIS 'load_and_debug' FAILED on HE — its pre-launch task 'CMSIS Load' exited with code 1 after [\d.]+ s; no debug session was started yet: VS Code asks the user whether to debug anyway \(debug\.onTaskErrors: prompt\), and a session starts only when the user chooses "Debug Anyway": get_session_status shows it then \(job d-1\)\.$/);
+                        const before = await textAnswer(w.handler.handleCmsisCommand({ action: 'status' }));
+                        assert.ok(!before.includes('started the debug session'), before);
+                        assert.strictEqual(sessionTaskLine(w.tracker.recent(), [], w.clock.now())?.includes('anyway'), false);
+
+                        assert.ok(debugAnyway);
+                        debugAnyway();
+                        await delay(0);
+                        const after = await textAnswer(w.handler.handleCmsisCommand({ action: 'status' }));
+                        assert.match(after, /load_and_debug on HE ❌ exit 1 .* \(job d-1, 'CMSIS Load'\)/);
+                        assert.match(after, /\nLoad_and_debug job d-1: VS Code started the debug session [\d.]+ s ago although 'CMSIS Load' had not succeeded, so the flash is not confirmed to hold this build's image\./);
+                        assert.match(sessionTaskLine(w.tracker.recent(), [], w.clock.now()) ?? '',
+                            /^CMSIS tasks: last load_and_debug ❌ exit 1 [\d.]+ s ago, its session started anyway \(image not confirmed in the flash\)$/);
                         w.tracker.dispose();
                     });
 
@@ -5087,8 +5225,28 @@ suite('DebuggingHandler', () => {
                 const w = jobWorld(50);
                 solutionOn('HE', { 'cmsis-csolution.cmsisLoadAndDebug': runs(w.tasks, shellTask('CMSIS Load'), 1) });
                 const failed = await refusalOf(w.handler.handleCmsisCommand({ action: 'load_and_debug' }), 'TASK_FAILED');
-                assert.match(failed.message, /^❌ CMSIS 'load_and_debug' FAILED on HE — its pre-launch task 'CMSIS Load' exited with code 1 after [\d.]+ s; no debug session was started \(job d-1\)\.$/);
+                // debug.onTaskErrors is `prompt` here, VS Code's default: its dialog is open when the call answers.
+                assert.match(failed.message, /^❌ CMSIS 'load_and_debug' FAILED on HE — its pre-launch task 'CMSIS Load' exited with code 1 after [\d.]+ s; no debug session was started yet: VS Code asks the user whether to debug anyway \(debug\.onTaskErrors: prompt\), and a session starts only when the user chooses "Debug Anyway": get_session_status shows it then \(job d-1\)\.$/);
                 assert.deepStrictEqual(w.x.argsOf('getThreads'), [], 'no session probe');
+                again();
+
+                // What VS Code does after the failed Load goes by the setting: it ends the launch, or goes on without asking.
+                const tails: Array<[string, RegExp]> = [
+                    ['abort', /exited with code 1 after [\d.]+ s; no debug session was started \(job d-1\)\.$/],
+                    ['showErrors', /exited with code 1 after [\d.]+ s; no debug session was started \(job d-1\)\.$/],
+                    ['debugAnyway', /exited with code 1 after [\d.]+ s; VS Code starts the debug session without it \(debug\.onTaskErrors: debugAnyway\), so the flash is not confirmed to hold this build's image: get_session_status shows the session \(job d-1\)\.$/],
+                ];
+                for (const [onTaskErrors, tail] of tails) {
+                    const set = jobWorld(50, { debugTaskErrors: () => onTaskErrors });
+                    solutionOn('HE', { 'cmsis-csolution.cmsisLoadAndDebug': runs(set.tasks, shellTask('CMSIS Load'), 1) });
+                    assert.match((await refusalOf(set.handler.handleCmsisCommand({ action: 'load_and_debug' }), 'TASK_FAILED')).message, tail, onTaskErrors);
+                    again();
+                }
+                // A Load without an exit code ends the launch whatever the setting says.
+                const cut = jobWorld(50, { debugTaskErrors: () => 'debugAnyway' });
+                solutionOn('HE', { 'cmsis-csolution.cmsisLoadAndDebug': runs(cut.tasks, shellTask('CMSIS Load'), undefined) });
+                assert.match((await refusalOf(cut.handler.handleCmsisCommand({ action: 'load_and_debug' }), 'TASK_FAILED')).message,
+                    /ended without an exit code after [\d.]+ s; no debug session was started \(job d-1\)\.$/);
                 again();
 
                 const good = jobWorld(50);

@@ -347,6 +347,19 @@ export class CmsisJobTracker {
         return this.openJobs().filter((job) => job.heldBy !== undefined);
     }
 
+    /**
+     * CMSIS Solution answered that VS Code started the session of this
+     * load_and_debug (#757). Kept only on a job whose pre-launch Load did
+     * not succeed: there the session came although the Load failed, which
+     * `status` and `get_session_status` say from then on.
+     */
+    sessionStarted(id: string): void {
+        const job = this.jobs.get(id);
+        if (job && job.sessionAfterFailedLoad === undefined && (job.state === 'failed' || job.state === 'cancelled')) {
+            this.store(job, { ...job, sessionAfterFailedLoad: this.clock.now() });
+        }
+    }
+
     /** Forget an open job that turned out to have no task of its own: a load_and_debug without a pre-launch Load. */
     discard(id: string): void {
         const job = this.jobs.get(id);

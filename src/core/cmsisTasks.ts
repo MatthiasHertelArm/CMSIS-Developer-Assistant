@@ -287,6 +287,12 @@ export interface Job {
      * task ends (#138): the task's name and since when the job waits.
      */
     readonly heldBy?: { readonly name: string; readonly since: number };
+    /**
+     * For a load_and_debug whose pre-launch Load did not succeed: when CMSIS
+     * Solution answered that VS Code started the debug session all the same
+     * (#757) — the user chose "Debug Anyway", or `debug.onTaskErrors` did.
+     */
+    readonly sessionAfterFailedLoad?: number;
 }
 
 /**

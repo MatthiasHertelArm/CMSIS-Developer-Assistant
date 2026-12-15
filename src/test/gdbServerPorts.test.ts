@@ -35,6 +35,7 @@ import {
     isFvpSession,
     launchAttachEndpoints,
     launchCbuildRun,
+    missingLaunchConfiguration,
     runCommandKind,
     runTaskCbuildRun,
     runTaskGdbPorts,
@@ -284,6 +285,23 @@ suite('GDB ports of launch configurations, sessions and CMSIS Run tasks', () => 
      * Tester feedback on preview 4: Load & Debug of an STM32H7 reserved, and asked about, the port of an
      * FVP configuration launch.json kept beside the board's, which CMSIS Solution never starts for that target.
      */
+    test('missingLaunchConfiguration: no configuration of the request, or none of the kind of the active debugger', () => {
+        const board = { name: 'CMSIS-DAP@pyOCD (launch)', request: 'launch' as const, fvp: false };
+        const boardAttach = { name: 'CMSIS-DAP@pyOCD (attach)', request: 'attach' as const, fvp: false };
+        const model = { name: 'Arm-FVP@GDB (launch)', request: 'launch' as const, fvp: true };
+        assert.strictEqual(missingLaunchConfiguration([], 'launch', 'CMSIS-DAP@pyOCD'), 'none');
+        assert.strictEqual(missingLaunchConfiguration([boardAttach], 'launch', 'CMSIS-DAP@pyOCD'), 'none', 'an attach configuration starts no Load & Debug');
+        assert.strictEqual(missingLaunchConfiguration([board], 'attach', 'CMSIS-DAP@pyOCD'), 'none');
+        assert.strictEqual(missingLaunchConfiguration([board, boardAttach], 'launch', 'CMSIS-DAP@pyOCD'), undefined);
+        assert.strictEqual(missingLaunchConfiguration([board, boardAttach], 'attach', 'J-Link Server'), undefined);
+        // A configuration kept for another kind of debugger is none for this one.
+        assert.strictEqual(missingLaunchConfiguration([model], 'launch', 'CMSIS-DAP@pyOCD'), 'debugger');
+        assert.strictEqual(missingLaunchConfiguration([board], 'launch', 'Arm-FVP'), 'debugger');
+        assert.strictEqual(missingLaunchConfiguration([board, model], 'launch', 'Arm-FVP'), undefined);
+        // Without a debugger name the kind is not known: what is there counts.
+        assert.strictEqual(missingLaunchConfiguration([model], 'launch', undefined), undefined);
+    });
+
     test('activeLaunchConfigurations: the configurations of the active debugger on its cbuild-run ports, a filter without a match skipped', () => {
         const launches = cmsisLaunchConfigurations(JSON.stringify({ configurations: [
             { ...FVP_LAUNCH, target: { ...FVP_LAUNCH.target, serverParameters: ['-C', 'GDBServer.port=3334'] } },

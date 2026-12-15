@@ -113,6 +113,7 @@ import {
     isSettled,
     Job,
     JobAction,
+    JobExecution,
     NOTHING_STARTED_MS,
     runtimeOf,
     SETUP_WAIT_MS,
@@ -161,6 +162,7 @@ import {
     isFvpDebugger,
     isFvpSession,
     launchAttachEndpoints,
+    missingLaunchConfiguration,
     runCommandKind,
     runTaskCbuildRun,
     runTaskGdbPorts,
@@ -179,6 +181,9 @@ import { failureText, LONG_LIMIT_CAP_MS } from './fence';
 import { createSolution, CreateRequest } from './createSolution';
 import type { HandlerHost } from './host';
 import {
+    afterFailedPreLaunchLoad,
+    DeclinedStartFacts,
+    declinedStartRefusal,
     formatDuration,
     idleStatus,
     jobResult,
@@ -628,27 +633,25 @@ function apiDebugStart(action: 'load_and_debug' | 'attach', host: HandlerHost): 
 /**
  * Issues load_and_debug or attach, through the API when CMSIS Solution has it. When the API answers false
  * — VS Code did not start the session — the GDB-port reservation goes at once instead of staying pending, and
- * an answer within the kick-off refuses the call; `declined` reads whether it came.
+ * an answer within the kick-off refuses the call; `declined` reads whether it came. `sessionStarted` hears the
+ * API's true, early or long after the call has answered: VS Code started the session.
  */
-async function issueDebugStart(issue: Issue, action: 'load_and_debug' | 'attach'): Promise<{ declined: () => boolean; viaApi: boolean }> {
+async function issueDebugStart(
+    issue: Issue,
+    action: 'load_and_debug' | 'attach',
+    sessionStarted?: () => void,
+): Promise<{ declined: () => boolean; viaApi: boolean }> {
     const start = apiDebugStart(action, issue.context.host);
     let declined = false;
     await issueCommand(issue, action, (value) => {
         if (start && value === false) {
             declined = true;
             releaseFailedStart(issue);
+        } else if (start && value === true) {
+            sessionStarted?.();
         }
     }, [], undefined, start);
     return { declined: () => declined, viaApi: start !== undefined };
-}
-
-/** The refusal of a load_and_debug or attach whose API start answered false within the kick-off. */
-function declinedStart(issue: Issue, action: 'load_and_debug' | 'attach'): ToolError {
-    const call = action === 'attach' ? 'attachDebugger()' : 'loadAndDebug()';
-    return new ToolError('TASK_FAILED',
-        `CMSIS '${action}'${issue.tag} not started: CMSIS Solution's ${call} answered that VS Code did not start the debug session.`,
-        'get_recent_problems {sources:[\'task\',\'dap\',\'ui\']} shows why (a missing launch configuration, a failed pre-launch task, a picker the user closed); '
-            + 'get_debug_instructions topic cmsis-action has the next steps.');
 }
 
 /** ` on HE`, or nothing when the target is unknown. */
@@ -678,6 +681,21 @@ interface Issue {
  * user, with `debugAnyway` it goes on.
  */
 const LAUNCH_ENDS_ON_TASK_ERRORS: ReadonlySet<string> = new Set(['abort', 'showErrors']);
+
+/**
+ * Whether VS Code may still start the session of a load_and_debug whose
+ * pre-launch Load ended like this (#127): the Load exited with a non-zero
+ * code — one that was stopped closes with a code too (#756) — and
+ * `debug.onTaskErrors` neither aborts the launch nor only shows the errors.
+ * VS Code then asks the user (`prompt`) or goes on (`debugAnyway`). A Load
+ * that ended without an exit code ends the launch whatever the setting. The
+ * port reservation and the text of the reply both go by this.
+ */
+function mayDebugAnyway(ended: Job, host: HandlerHost): boolean {
+    const loadCode = executionIn(ended, 'load')?.exitCode;
+    const loadExitedNonZero = ended.state === 'failed' || (ended.state === 'cancelled' && loadCode !== undefined && loadCode !== 0);
+    return ended.action === 'load_and_debug' && loadExitedNonZero && !LAUNCH_ENDS_ON_TASK_ERRORS.has(host.debugTaskErrors());
+}
 
 /** A failed start whose reservation waits for a session or task that may own it looks again after this long, then twice as long each time up to the maximum. */
 const RELEASE_LOOK_FIRST_MS = 250;
@@ -735,12 +753,7 @@ function followStartJob(issue: Issue, job: Job): { dispose(): void } {
         }
         // A Run that completed or ended by itself (#134) holds no port any more, as little as a failed one.
         const runGone = (ended.action === 'run' || ended.action === 'load_and_run') && (ended.state === 'ok' || ended.state === 'ended');
-        // After a pre-launch Load that exited non-zero, VS Code may still "Debug Anyway" (#127): one that was stopped closes with a code too (#756).
-        const loadCode = executionIn(ended, 'load')?.exitCode;
-        const loadExitedNonZero = ended.state === 'failed' || (ended.state === 'cancelled' && loadCode !== undefined && loadCode !== 0);
-        const mayDebugAnyway = ended.action === 'load_and_debug' && loadExitedNonZero
-            && !LAUNCH_ENDS_ON_TASK_ERRORS.has(issue.context.host.debugTaskErrors());
-        if ((ended.state === 'failed' || ended.state === 'cancelled' || runGone) && !mayDebugAnyway) {
+        if ((ended.state === 'failed' || ended.state === 'cancelled' || runGone) && !mayDebugAnyway(ended, issue.context.host)) {
             // The tracker announces the result before removing the live
             // execution. Inspect it after the task-end event has completed.
             queueMicrotask(() => releaseFailedStart(issue, RELEASE_LOOK_FIRST_MS));
@@ -1595,7 +1608,12 @@ function withoutRunNote(answer: ToolText, endpoints: readonly AttachEndpoint[]):
  * instead of launching, and the job stays in `status` as not started.
  * Without it (FVP, Arm Debugger) the session decides alone.
  */
-async function loadAndDebug(issue: Issue, loadFirst: boolean, servers: readonly string[]): Promise<ToolText> {
+async function loadAndDebug(
+    issue: Issue,
+    loadFirst: boolean,
+    servers: readonly string[],
+    missing?: DeclinedStartFacts['missing'],
+): Promise<ToolText> {
     const { tracker } = issue;
     const { host } = issue.context;
     // Before the command: a frame VS Code holds from an earlier session is not this one's.
@@ -1605,15 +1623,24 @@ async function loadAndDebug(issue: Issue, loadFirst: boolean, servers: readonly 
     expectSessionOf(issue);
     let started: { declined: () => boolean; viaApi: boolean };
     try {
-        started = await issueDebugStart(issue, 'load_and_debug');
+        // The API's true after a failed Load: the session came all the same, long after this call answered.
+        started = await issueDebugStart(issue, 'load_and_debug', () => tracker.sessionStarted(job.id));
     } catch (caught) {
         tracker.settle(job.id, 'not-started', 'Its command failed.');
         throw caught;
     }
     if (started.declined()) {
+        // A pre-launch Load that ran is why, or says that the image is programmed; without one, the launch.json may.
+        const ended = await loadOfDeclinedStart(issue, job.id, loadFirst);
+        const ran = ended ? executionIn(ended, 'load') : undefined;
+        if (ended && ran && ended.state !== 'ok') {
+            releaseFailedStart(issue, RELEASE_LOOK_FIRST_MS);
+            throw await failedPreLaunchLoad(issue, ended, ran, true);
+        }
         completion?.dispose();
         tracker.settle(job.id, 'not-started', 'CMSIS Solution answered that VS Code did not start the session.');
-        throw declinedStart(issue, 'load_and_debug');
+        releaseFailedStart(issue, RELEASE_LOOK_FIRST_MS);
+        throw declinedStartRefusal('load_and_debug', issue.tag, ended && ran ? { loaded: { load: ran, jobId: ended.id, now: host.now() } } : { missing });
     }
     tracker.issued(job.id);
     let first = await loadOrSession(issue, job.id, SESSION_WAIT_MS);
@@ -1636,11 +1663,7 @@ async function loadAndDebug(issue: Issue, loadFirst: boolean, servers: readonly 
         return stillRunning(outcome, { tag: issue.tag, now: host.now() });
     }
     if (outcome.state !== 'ok') {
-        // CMSIS Solution hands over a managed Load's last lines when the task has ended (#756).
-        const output = await runOutputsOf(tracker, [outcome], host.now(), answerBy(issue) - host.now());
-        throw loadFailure(outcome, { tag: issue.tag, now: host.now(), program: failedTaskProgram(host, tracker, issue.solutionPath), output }, load,
-            `❌ CMSIS 'load_and_debug' FAILED${issue.tag} — its pre-launch task '${load.name}' `,
-            `; no debug session was started (job ${outcome.id}).`);
+        throw await failedPreLaunchLoad(issue, outcome, load, started.declined());
     }
     const loadNote = `'${load.name}' exited 0 after ${formatDuration(runtimeOf(load, host.now()))} (job ${outcome.id})`;
     // What pyOCD warned of in the Load (#756) comes while the session starts, and goes under a final result.
@@ -1648,6 +1671,54 @@ async function loadAndDebug(issue: Issue, loadFirst: boolean, servers: readonly 
     const result = await sessionPhase(issue, 'load_and_debug', loadNote, false, launch);
     const warned = loadWarnings(load, await outputs);
     return withNote(result, warned ? loadWarningsBlock(load.name, warned) : undefined);
+}
+
+/** After the API's false, how long a load_and_debug looks for a pre-launch Load whose task events are still on their way, and how long for its end. */
+const DECLINED_LOAD_LOOK_MS = 250;
+const DECLINED_LOAD_END_MS = 2_000;
+
+/**
+ * After CMSIS Solution answered that no session started (#757): the job of
+ * the load_and_debug when its pre-launch Load ran and has ended, which is
+ * then why — or, with exit 0, what the start did do. The Load's task events
+ * and the API's answer reach the window on different ways, so a Load that
+ * does not show yet gets a moment, and one that shows the time to end.
+ * Undefined without a Load: the launch never came to it.
+ */
+async function loadOfDeclinedStart(issue: Issue, jobId: string, loadFirst: boolean): Promise<Job | undefined> {
+    if (!loadFirst) {
+        return undefined;
+    }
+    const { tracker } = issue;
+    const { host } = issue.context;
+    const by = (ms: number): number => Math.min(answerBy(issue), host.now() + ms);
+    let seen = tracker.job(jobId);
+    if (seen && !isSettled(seen.state) && !executionIn(seen, 'load')) {
+        seen = await tracker.waitFor(jobId, by(DECLINED_LOAD_LOOK_MS));
+    }
+    if (seen && !isSettled(seen.state) && executionIn(seen, 'load')) {
+        seen = await tracker.waitFor(jobId, by(DECLINED_LOAD_END_MS));
+    }
+    return seen && isSettled(seen.state) && executionIn(seen, 'load') ? seen : undefined;
+}
+
+/**
+ * The answer of a load_and_debug whose pre-launch Load did not succeed: how
+ * the Load ended, its last lines when CMSIS Solution handed them over
+ * (#756), and what VS Code does next. That is nothing when the launch is
+ * over — `declined`: CMSIS Solution answered that no session started (#757);
+ * or VS Code ended it itself (`mayDebugAnyway`). Otherwise VS Code asks the
+ * user or goes on to the session, by `debug.onTaskErrors`.
+ */
+async function failedPreLaunchLoad(issue: Issue, outcome: Job, load: JobExecution, declined: boolean): Promise<ToolError> {
+    const { tracker } = issue;
+    const { host } = issue.context;
+    // CMSIS Solution hands over a managed Load's last lines when the task has ended (#756).
+    const output = await runOutputsOf(tracker, [outcome], host.now(), answerBy(issue) - host.now());
+    const pending = !declined && mayDebugAnyway(outcome, host) ? host.debugTaskErrors() : undefined;
+    return loadFailure(outcome, { tag: issue.tag, now: host.now(), program: failedTaskProgram(host, tracker, issue.solutionPath), output }, load,
+        `❌ CMSIS 'load_and_debug' FAILED${issue.tag} — its pre-launch task '${load.name}' `,
+        afterFailedPreLaunchLoad(outcome.id, pending));
 }
 
 /** The csolution files of the open workspace, at most five, or undefined when the search failed or took too long. */
@@ -2235,6 +2306,8 @@ export async function runCmsisAction(
     // Load & Debug and Attach start a launch configuration that CMSIS Solution writes together with its tasks.
     const launches = SESSION_ACTIONS.has(action);
     let launchConfigurations: CmsisLaunchConfiguration[] = [];
+    /** What the solution's launch.json lacks for `request` and that debugger, once the file was looked at; for a start the API declines. */
+    let launchGap: ((request: 'launch' | 'attach', debuggerName: string | undefined) => DeclinedStartFacts['missing']) | undefined;
     if ((label !== undefined || launches) && solution.solutionPath) {
         const folder = selectionFolder(solution.solutionPath, host);
         labels = await tracker.taskLabels(folder);
@@ -2253,6 +2326,10 @@ export async function runCmsisAction(
         }
         if (launches) {
             launchConfigurations = await folderCmsisLaunchConfigurations(folder);
+            launchGap = (wanted, debuggerName) => {
+                const kind = missingLaunchConfiguration(launchConfigurations, wanted, debuggerName);
+                return kind ? { kind, debuggerName } : undefined;
+            };
             const request = action === 'attach' ? 'attach' : 'launch';
             if (!host.autoDebugLaunch(folder) && !launchConfigurations.some((config) => config.request === request)) {
                 throw missingLaunchSetupRefusal(action, tag, {
@@ -2288,7 +2365,7 @@ export async function runCmsisAction(
             expectSessionOf(issue);
             const started = await issueDebugStart(issue, action);
             if (started.declined()) {
-                throw declinedStart(issue, action);
+                throw declinedStartRefusal(action, tag, { missing: launchGap?.('attach', (await activeDebugger(host)).name) });
             }
             const answer = await sessionPhase(issue, action, '', runAlive, { sinceSeq, focus });
             return withPreface(runAlive ? answer : withoutRunNote(answer, endpoints), preface);
@@ -2307,7 +2384,7 @@ export async function runCmsisAction(
             const servers = launchOnes.map((config) => config.server).filter((server): server is string => server !== undefined);
             // Released only on evidence that the launch is over (#127): its command failed (`issueCommand`), its Load ended
             // it (`followStartJob`), or its session came and went (the coordinator). A refusal or a timeout is none.
-            return withPreface(await loadAndDebug({ ...issue, portReservations: ports.reservations }, loadFirst, servers),
+            return withPreface(await loadAndDebug({ ...issue, portReservations: ports.reservations }, loadFirst, servers, launchGap?.('launch', active.name)),
                 prefaceWith(ports.note, preface));
         }
         case 'run':
