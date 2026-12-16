@@ -5029,9 +5029,9 @@
             "status": "error",
             "error_code": "TOOL_DISABLED",
             "message": "source_find not attempted: clangd is not pointed at a compile database (no --compile-commands-dir in the setting clangd.arguments, and no compile_commands.json in the workspace folder).",
-            "hint": "CMSIS Solution writes the setting for a loaded solution when cmsis-csolution.generateClangSetup is on (the default). If the solution is not converted yet, cmsis_action {action:'convert'} shows why; the Arm Environment Manager may be waiting for the user to allow the activation of the tools."
+            "hint": "CMSIS Solution writes the setting for a loaded solution when cmsis-csolution.generateClangSetup is on (the default), after its own convert. If the solution does not convert, cmsis_action {action:'convert'} shows why; the Arm Environment Manager may be waiting for the user to allow the activation of the tools."
           },
-          "text": "[TOOL_DISABLED] source_find not attempted: clangd is not pointed at a compile database (no --compile-commands-dir in the setting clangd.arguments, and no compile_commands.json in the workspace folder).\nCMSIS Solution writes the setting for a loaded solution when cmsis-csolution.generateClangSetup is on (the default). If the solution is not converted yet, cmsis_action {action:'convert'} shows why; the Arm Environment Manager may be waiting for the user to allow the activation of the tools."
+          "text": "[TOOL_DISABLED] source_find not attempted: clangd is not pointed at a compile database (no --compile-commands-dir in the setting clangd.arguments, and no compile_commands.json in the workspace folder).\nCMSIS Solution writes the setting for a loaded solution when cmsis-csolution.generateClangSetup is on (the default), after its own convert. If the solution does not convert, cmsis_action {action:'convert'} shows why; the Arm Environment Manager may be waiting for the user to allow the activation of the tools."
         },
         "source_get": {
           "isError": true,
@@ -5039,9 +5039,9 @@
             "status": "error",
             "error_code": "TOOL_DISABLED",
             "message": "source_get not attempted: clangd is not pointed at a compile database (no --compile-commands-dir in the setting clangd.arguments, and no compile_commands.json in the workspace folder).",
-            "hint": "CMSIS Solution writes the setting for a loaded solution when cmsis-csolution.generateClangSetup is on (the default). If the solution is not converted yet, cmsis_action {action:'convert'} shows why; the Arm Environment Manager may be waiting for the user to allow the activation of the tools."
+            "hint": "CMSIS Solution writes the setting for a loaded solution when cmsis-csolution.generateClangSetup is on (the default), after its own convert. If the solution does not convert, cmsis_action {action:'convert'} shows why; the Arm Environment Manager may be waiting for the user to allow the activation of the tools."
           },
-          "text": "[TOOL_DISABLED] source_get not attempted: clangd is not pointed at a compile database (no --compile-commands-dir in the setting clangd.arguments, and no compile_commands.json in the workspace folder).\nCMSIS Solution writes the setting for a loaded solution when cmsis-csolution.generateClangSetup is on (the default). If the solution is not converted yet, cmsis_action {action:'convert'} shows why; the Arm Environment Manager may be waiting for the user to allow the activation of the tools."
+          "text": "[TOOL_DISABLED] source_get not attempted: clangd is not pointed at a compile database (no --compile-commands-dir in the setting clangd.arguments, and no compile_commands.json in the workspace folder).\nCMSIS Solution writes the setting for a loaded solution when cmsis-csolution.generateClangSetup is on (the default), after its own convert. If the solution does not convert, cmsis_action {action:'convert'} shows why; the Arm Environment Manager may be waiting for the user to allow the activation of the tools."
         },
         "cmsis_action": {
           "isError": true,

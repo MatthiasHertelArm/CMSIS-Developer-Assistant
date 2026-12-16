@@ -576,7 +576,9 @@ window's CMSIS job tracker (next section):
   for `<name>.cbuild-idx.yml` to change: csolution leaves a file whose
   content would not change untouched, so such a wait runs to the deadline
   whenever the refresh changed nothing. A failed build whose errors ask for
-  `--update-rte` names `refresh` in its hint.
+  `--update-rte` names `refresh` in its hint, and so does a failed `convert`
+  (`convertResult()`); a `refresh` that fails with that error is not told to
+  refresh again.
 - `activate_environment` issues `environment-manager.reactivate`, the Arm
   Tools Environment Manager's Reactivate Environment, which no tool could
   issue before: an agent could only ask the user, and could not tell

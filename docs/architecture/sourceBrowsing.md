@@ -63,7 +63,13 @@ it calls CMSIS Solution's `setClangdContext(projectFile)`, which writes that
 project's `.clangd` and `clangd.arguments` and restarts clangd. The editor's
 IntelliSense moves with it, so the reply says so, and the note about another
 target than the active one tells the agent to switch only when the user asks
-or agrees. Without `project` the action names the context clangd serves. Its
+or agrees. Without `project` the action names the context clangd serves, or
+says that CMSIS Solution has chosen none. CMSIS Solution chooses a project
+after its own convert, not after the API's `convertSolution()`, which
+`cmsis_action convert` and `refresh` call: a solution whose convert failed
+when it was loaded, and that an agent repaired, has no context, no `.clangd`
+and no `--compile-commands-dir` until `clangd_context` names a project. The
+reply and the refusal of the source tools in that state say so. Its
 refusals: no such method (`TOOL_DISABLED`), no loaded solution
 (`TOOL_DISABLED`), an unknown project (`INVALID_ARGUMENT`),
 `generateClangSetup` off (`TOOL_DISABLED`). The restart makes a new client,
@@ -110,6 +116,25 @@ tells clangd, and no editor appears.
   is used in a C or C++ file, clangd answers for macros and locals. So a name the index does not have
   is looked for in the translation units of the compile database, and the
   first use that clangd confirms answers (`searchUseSites`).
+- **A name is held against the served context.** clangd answers by name
+  from its index and from every document that is open, also a file the
+  served context does not compile: the other project's file that a call
+  opened before a switch, or that the user has in an editor. For a name two
+  projects define (`main`, the symbols of a file of which each project has a
+  copy) it keeps one entry, and that entry's place can be the other
+  project's. So a definition found by name is checked against the compile
+  databases of the active target (`outsideOwner`): when its file is a
+  translation unit of another context and not of the served one, the served
+  context's own definition is looked for where the name stands in its units,
+  because clangd answers a place from the unit itself (`ownDefinition`). The
+  reply shows that definition and names the other one; when the units define
+  none, it shows the other context's definition and says that the served
+  context does not build it. Of several index entries of a name, the ones of
+  the served context are taken. Only a unit of another context's compile
+  database is outside: a header, a unit both contexts compile and a source
+  file no database names (a unit includes it) get no remark, and a window
+  that does not know the target's other contexts changes nothing. A name
+  that is not found says that the index covers one project.
 - **A qualified name is held against the scope.** `Task::run` means the
   `run` of `Task`, wherever the answer comes from: an index hit, an entry of
   a file's outline (clangd writes a member defined outside its class as
@@ -169,6 +194,11 @@ tells clangd, and no editor appears.
 - clangd serves one project of a solution at a time, the one CMSIS Solution
   set up (the user chooses it in the CMSIS view); the first line of a reply
   names it, and says when it is not the active target's.
+- References, callers and the counts on a card are clangd's for the name as
+  a whole. For a name two projects define they can include places of the
+  other project while its files are open; only the definition is held
+  against the served context. An id, and a file passed with the name, are
+  taken as given.
 - The answers are as good as clangd's reading of the compile database. It
   reports some options of Arm Compiler 6 and GCC as errors, and that is why
   the tools do not offer clangd's diagnostics: the compiler's own are in

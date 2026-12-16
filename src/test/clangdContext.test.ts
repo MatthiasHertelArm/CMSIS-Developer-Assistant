@@ -49,7 +49,14 @@ suite('cmsis_action clangd_context (CMSIS Solution #760)', () => {
         assert.strictEqual(await clangdContextAction(methods, undefined, SOLUTION, clock, DEADLINE),
             'clangd serves app.Debug+E8 (project app/app.cproject.yml, compile database out/app.Debug+E8); source_find and source_get answer from it. '
             + "cmsis_action {action:'clangd_context', project} switches to another project of the solution.");
-        assert.match(await clangdContextAction({ get: async () => undefined }, undefined, SOLUTION, clock, DEADLINE), /has set up no clangd context/);
+        // No context: the three reasons, and the way out of the third as far as this CMSIS Solution offers it.
+        const none = await clangdContextAction({ get: async () => undefined, set: async () => undefined }, undefined, SOLUTION, clock, DEADLINE);
+        assert.strictEqual(none, "CMSIS 'clangd_context': CMSIS Solution has set up no clangd context: no solution is loaded, cmsis-csolution.generateClangSetup is off, "
+            + 'or it has chosen no project yet. It chooses one after its own convert, not after cmsis_action convert or refresh: '
+            + 'a solution whose convert failed when it was loaded, and that one of the two repaired, has none. '
+            + "cmsis_action {action:'clangd_context', project} with a *.cproject.yml of the solution sets it.");
+        assert.match(await clangdContextAction({ get: async () => undefined }, undefined, SOLUTION, clock, DEADLINE),
+            /has set up no clangd context: [\s\S]* has none\. The user chooses the project in the CMSIS view \(Activate Clangd Information\)\.$/);
     });
 
     test('project switches through setClangdContext and says what changes; the same project switches nothing', async () => {

@@ -63,6 +63,21 @@ export interface IndexState {
     notes?: string[];
     /** True when CMSIS Solution can switch the context (`setClangdContext`), so `cmsis_action clangd_context` works. */
     canSwitch?: boolean;
+    /** The other contexts of the active target, each with a compile database and an index of its own. */
+    otherContexts?: string[];
+}
+
+/** How an agent gets the index of another project of the solution, as far as the window can switch it. */
+function switchText(state: IndexState): string {
+    return state.canSwitch
+        ? 'cmsis_action {action:\'clangd_context\', project} (that project\'s *.cproject.yml) switches clangd to it, and the editor\'s IntelliSense with it, '
+            + 'so do that only when the user asks or agrees.'
+        : 'The user chooses that project in the CMSIS view (Activate Clangd Information).';
+}
+
+/** The context the index belongs to, as the replies name it. */
+function contextText(state: IndexState, roots: PathRoots): string {
+    return state.context ?? displayPath(state.folder, roots);
 }
 
 /** How often each relation of a symbol occurs, as far as it was counted. */
@@ -145,6 +160,26 @@ export function idOf(symbol: ResolvedSymbol, roots: PathRoots): string {
     return formatSymbolId({ name: symbol.name, file: place.file, line: place.position.line + 1, column: place.position.character + 1 }, roots);
 }
 
+/**
+ * What a reply says about a definition that only another context of the
+ * active target builds; undefined for a symbol without one. Either the reply
+ * shows the definition of the served context and names the other one, or it
+ * shows the other one, because the served context has none, and says so.
+ */
+export function outsideNote(symbol: ResolvedSymbol, state: IndexState, roots: PathRoots): string | undefined {
+    const outside = symbol.outside;
+    if (outside === undefined) {
+        return undefined;
+    }
+    const context = contextText(state, roots);
+    if (!outside.shown) {
+        return `another definition is at ${placeText(outside.place, roots)}, a translation unit of ${outside.owner} and not of ${context}; `
+            + `this is the definition ${context} builds.`;
+    }
+    return `${context} does not build this definition: ${displayPath(outside.place.file, roots)} is a translation unit of ${outside.owner} only, `
+        + `and the search in the units of ${context} found no definition of the name. ${switchText(state)}`;
+}
+
 /** What `source_get` returns for a symbol of this kind, with the counts that were taken. */
 function relationsText(symbol: ResolvedSymbol, counts: RelationCounts): string {
     const kind = symbol.kind;
@@ -168,8 +203,8 @@ function relationsText(symbol: ResolvedSymbol, counts: RelationCounts): string {
     return offered.join(', ');
 }
 
-/** The card of one symbol. */
-export function renderCard(symbol: ResolvedSymbol, roots: PathRoots, counts: RelationCounts = {}): string {
+/** The card of one symbol; with `state`, the note on a definition outside the served context (`outsideNote`). */
+export function renderCard(symbol: ResolvedSymbol, roots: PathRoots, counts: RelationCounts = {}, state?: IndexState): string {
     const lines: string[] = [`${symbol.name}: ${symbol.kind ?? 'symbol'}${symbol.container ? ` in ${symbol.container}` : ''}`];
     const code = symbol.hover?.code?.split('\n').map((line) => line.trimEnd()).filter((line) => line.length > 0) ?? [];
     for (const line of code.slice(0, CODE_LINES)) {
@@ -191,31 +226,54 @@ export function renderCard(symbol: ResolvedSymbol, roots: PathRoots, counts: Rel
     if (symbol.foundBy !== undefined) {
         lines.push(`  found      ${symbol.foundBy}`);
     }
+    const note = state === undefined ? undefined : outsideNote(symbol, state, roots);
+    if (note !== undefined) {
+        lines.push(`  note       ${note}`);
+    }
     lines.push(`  id         ${idOf(symbol, roots)}`);
     lines.push(`  available  ${relationsText(symbol, counts)}`);
     return lines.join('\n');
 }
 
-/** Several symbols of one name: their ids, for a second call. */
-export function renderCandidates(name: string, hits: ReadonlyArray<{ hit: SymbolInformation; place: FilePlace }>, roots: PathRoots, limit: number, caseInsensitive: boolean): string {
+/** An index entry of a name with its place; `owner` is the other context that builds its file when the served one does not. */
+export interface Candidate {
+    hit: SymbolInformation;
+    place: FilePlace;
+    owner?: string;
+}
+
+/**
+ * Several symbols of one name: their ids, for a second call. `leftOut` are
+ * the entries in units only another context builds, which are not listed
+ * while the served context has entries of its own.
+ */
+export function renderCandidates(name: string, hits: readonly Candidate[], roots: PathRoots, limit: number, caseInsensitive: boolean, leftOut: readonly Candidate[] = []): string {
     const lines = [`${hits.length} symbols are named '${name}'${caseInsensitive ? ' when case is ignored' : ''}. Pass the id of one to source_get, or the name with fileFullPath to source_find:`];
-    for (const { hit, place } of hits.slice(0, limit)) {
+    for (const { hit, place, owner } of hits.slice(0, limit)) {
         const id = formatSymbolId({ name: hit.name, file: place.file, line: place.position.line + 1, column: place.position.character + 1 }, roots);
         const scope = hit.containerName?.replace(/::$/, '');
-        lines.push(`  ${id}  (${kindName(hit.kind)}${scope ? ` in ${scope}` : ''})`);
+        lines.push(`  ${id}  (${kindName(hit.kind)}${scope ? ` in ${scope}` : ''}${owner ? `; in a unit of ${owner}, which the served context does not build` : ''})`);
     }
     if (hits.length > limit) {
         lines.push(`  … and ${hits.length - limit} more (raise limit)`);
+    }
+    if (leftOut.length > 0) {
+        const owners = [...new Set(leftOut.map((entry) => entry.owner).filter((owner): owner is string => owner !== undefined))];
+        lines.push(`Not listed: ${leftOut.length} more in units of ${owners.join(', ')}, which the served context does not build.`);
     }
     return lines.join('\n');
 }
 
 /** A name the index does not have, with what is near it and how else to ask. */
 export function renderNotFound(name: string, near: readonly SymbolInformation[], state: IndexState, roots: PathRoots): string {
-    const lines = [`No symbol named '${name}' in the index of ${state.context ?? displayPath(state.folder, roots)}, and no use of it in its translation units.`];
+    const lines = [`No symbol named '${name}' in the index of ${contextText(state, roots)}, and no use of it in its translation units.`];
     const names = [...new Set(near.map((hit) => hit.name))].slice(0, 8);
     if (names.length > 0) {
         lines.push(`Nearest names: ${names.join(', ')}.`);
+    }
+    const others = state.otherContexts ?? [];
+    if (others.length > 0) {
+        lines.push(`The index covers one project of the active target: a symbol that only ${others.join(' or ')} defines is not in it. ${switchText(state)}`);
     }
     lines.push('A macro or a local variable used only in a header is found from a place that uses it: pass fileFullPath and line. '
         + 'A symbol of an assembler file is not indexed: lookup_symbol reads it from the image.');

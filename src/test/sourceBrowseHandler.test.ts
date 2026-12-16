@@ -31,7 +31,7 @@ import type { ClangdExtensionHandle } from '../core/sourceBrowse/clangdApi';
 import type { SolutionClangdContext } from '../core/sourceBrowse/host';
 import { Refusal, ToolError, textOf } from '../core/toolResult';
 import { SOURCE_RELATIONS, SourceBrowseHandler, SourceFindArgs, SourceGetArgs } from '../sourceBrowseHandler';
-import { ScriptedClangd, SkippingClock, WindowScript, scriptedHost, serverError } from './sourceBrowseScript';
+import { Entry, ScriptedClangd, SkippingClock, WindowScript, scriptedHost, serverError } from './sourceBrowseScript';
 
 suite('Source browsing: the handler', () => {
     let server: ScriptedClangd;
@@ -444,7 +444,11 @@ suite('Source browsing: the handler', () => {
         const noSetup = await refusal(find({ name: 'main' }, windowWith({ arguments: [] })));
         assert.strictEqual(noSetup.code, 'TOOL_DISABLED');
         assert.match(noSetup.message, /clangd is not pointed at a compile database \(no --compile-commands-dir in the setting clangd\.arguments/);
-        assert.match(noSetup.hint ?? '', /cmsis-csolution\.generateClangSetup[\s\S]*cmsis_action \{action:'convert'\}[\s\S]*Arm Environment Manager/);
+        assert.match(noSetup.hint ?? '', /cmsis-csolution\.generateClangSetup is on \(the default\), after its own convert\. If the solution does not convert, cmsis_action \{action:'convert'\}[\s\S]*Arm Environment Manager/);
+        // Where CMSIS Solution can set the context, the hint names the call that makes it write the setting: after an
+        // API convert repaired the solution, CMSIS Solution has chosen no project.
+        const canChoose = await refusal(find({ name: 'main' }, windowWith({ arguments: [], solutionClangd: { get: () => Promise.resolve(undefined), set: () => Promise.resolve() } })));
+        assert.match(canChoose.hint ?? '', /after its own convert\. cmsis_action \{action:'clangd_context', project\} with a \*\.cproject\.yml of the solution makes it write the setting now\. If the solution does not convert/);
 
         const noDatabase = await refusal(find({ name: 'main' }, windowWith({ arguments: ['--compile-commands-dir', path.join(server.root, 'build')] })));
         assert.strictEqual(noDatabase.code, 'TOOL_DISABLED');
@@ -461,6 +465,87 @@ suite('Source browsing: the handler', () => {
         const text = await find({ name: 'main' }, windowWith({ arguments: ['--header-insertion=never'] }));
         assert.match(text, /^Source index: \S+ \(clangd has written no index yet/);
         assert.match(text, /main: function/);
+    });
+
+    // --------------------------- a definition only another context builds
+
+    suite('a definition that only another context of the active target builds', () => {
+        const function_ = (name: string, def: string, indexed = true): Entry => ({ name, word: 'function', kind: 12, code: `int ${name}(void)`, def, indexed });
+        /**
+         * A second project in the solution, with a compile database of its
+         * own in `out2`: its own `main`, to which the one index entry of the
+         * name points, functions only it defines, and `src/led.c`, which
+         * both projects compile. `other/included.c` is in no compile
+         * database, as a file that a unit includes.
+         */
+        const otherProject = (): void => {
+            server.addProject('out2', 'Other.Debug+Sim', {
+                'other/main.c': ['#include "../src/led.h"', '', 'static int blink_all(void)', '{', '    return 0;', '}', '', 'int twice(void);', '', 'int main(void)', '{', '    return blink_all();', '}'],
+                'other/extra.c': ['int other_only(void)', '{', '    return 1;', '}', '', 'static int helper(void)', '{', '    return 2;', '}', '', 'int twice(void)', '{', '    return 2;', '}'],
+                'other/included.c': ['int included_only(void)', '{', '    return 3;', '}'],
+            }, ['other/main.c', 'other/extra.c', 'src/led.c'], [
+                function_('main', 'other/main.c:10', false), function_('blink_all', 'other/main.c:3'), function_('other_only', 'other/extra.c:1'),
+                function_('helper', 'other/extra.c:6'), function_('twice', 'other/main.c:8'), function_('twice', 'other/extra.c:11'),
+                function_('included_only', 'other/included.c:1'),
+            ]);
+            server.indexPlace.set('main', 'other/main.c:10');
+        };
+        /** A window that knows both contexts of the active target. */
+        const both = (script: WindowScript = {}): SourceBrowseHandler => windowWith({ imageFolders: [path.join(server.root, 'out'), path.join(server.root, 'out2')], ...script });
+        const canSwitch: WindowScript = { solutionClangd: { get: () => Promise.resolve(undefined), set: () => Promise.resolve() } };
+
+        test('a name two projects define: the answer is the served context\'s definition, and it names the other one', async () => {
+            otherProject();
+            const text = await find({ name: 'main' }, both());
+            assert.match(text, /\nmain: function\n[\s\S]*\n {2}defined {4}src\/main\.c:14\n/);
+            assert.match(text, /\n {2}note {7}another definition is at other\/main\.c:10, a translation unit of Other\.Debug\+Sim and not of Demo\.Debug\+Sim; this is the definition Demo\.Debug\+Sim builds\.\n {2}id {9}main@src\/main\.c:14:5\n/);
+            // source_get by name is about the same symbol.
+            const definition = await get({ symbol: 'main', what: 'definition' }, both());
+            assert.match(definition, /\nNote: another definition is at other\/main\.c:10, [^\n]*\nmain: defined at src\/main\.c:14-18 \(5 lines\)\n/);
+            // A window that does not know the target's other context has no ground for the choice: the index's place stands.
+            const unknown = await find({ name: 'main' });
+            assert.match(unknown, /\n {2}defined {4}other\/main\.c:10\n/);
+            assert.ok(!unknown.includes('note       '));
+        });
+
+        test('a name only the other context defines: its definition, with the remark that the served context does not build it', async () => {
+            otherProject();
+            const text = await find({ name: 'other_only' }, both());
+            assert.match(text, /\n {2}defined {4}other\/extra\.c:1\n {2}note {7}Demo\.Debug\+Sim does not build this definition: other\/extra\.c is a translation unit of Other\.Debug\+Sim only, and the search in the units of Demo\.Debug\+Sim found no definition of the name\. The user chooses that project in the CMSIS view \(Activate Clangd Information\)\.\n {2}id {9}other_only@other\/extra\.c:1:5\n/);
+            const switchable = await find({ name: 'other_only' }, both(canSwitch));
+            assert.match(switchable, /found no definition of the name\. cmsis_action \{action:'clangd_context', project\} \(that project's \*\.cproject\.yml\) switches clangd to it, and the editor's IntelliSense with it, so do that only when the user asks or agrees\.\n/);
+            const definition = await get({ symbol: 'other_only', what: 'definition' }, both());
+            assert.match(definition, /\nNote: Demo\.Debug\+Sim does not build this definition: [^\n]*\nother_only: defined at other\/extra\.c:1-4 \(4 lines\)\n/);
+        });
+
+        test('no remark for a unit both contexts compile, a header, a file no compile database names, or a window that knows one context only', async () => {
+            otherProject();
+            for (const name of ['led_on', 'lit', 'Shape', 'LED_COUNT', 'included_only']) {
+                const text = await find({ name }, both());
+                assert.match(text, new RegExp(`\\n${name}: `), name);
+                assert.ok(!text.includes('note       '), `${name}: ${text}`);
+            }
+            const oneContext = await find({ name: 'other_only' }, windowWith({ imageFolders: [path.join(server.root, 'out')] }));
+            assert.match(oneContext, /\n {2}defined {4}other\/extra\.c:1\n {2}id /);
+        });
+
+        test('of several index entries of a name, the ones of the served context are taken; the others are counted, or marked when there are no others', async () => {
+            otherProject();
+            const one = await find({ name: 'blink_all' }, both());
+            assert.match(one, /\n {2}defined {4}src\/main\.c:7\n {2}note {7}another definition is at other\/main\.c:3, a translation unit of Other\.Debug\+Sim and not of Demo\.Debug\+Sim; /);
+            const listed = await find({ name: 'helper' }, both());
+            assert.match(listed, /2 symbols are named 'helper'\.[^\n]*\n {2}helper@src\/led\.c:22:13 {2}\(function\)\n {2}helper@src\/main\.c:3:13 {2}\(function\)\nNot listed: 1 more in units of Other\.Debug\+Sim, which the served context does not build\.$/);
+            const outsideOnly = await find({ name: 'twice' }, both());
+            assert.match(outsideOnly, /2 symbols are named 'twice'\.[^\n]*\n {2}twice@other\/main\.c:8:5 {2}\(function; in a unit of Other\.Debug\+Sim, which the served context does not build\)\n {2}twice@other\/extra\.c:11:5 {2}\(function; in a unit of Other\.Debug\+Sim, which the served context does not build\)$/);
+        });
+
+        test('a name that is nowhere: the reply says that the index covers one project, and how to get the other', async () => {
+            otherProject();
+            const text = await find({ name: 'nowhere_at_all' }, both());
+            assert.match(text, /\nThe index covers one project of the active target: a symbol that only Other\.Debug\+Sim defines is not in it\. The user chooses that project in the CMSIS view \(Activate Clangd Information\)\.\n/);
+            assert.match(await find({ name: 'nowhere_at_all' }, both(canSwitch)), /is not in it\. cmsis_action \{action:'clangd_context', project\} \(that project's \*\.cproject\.yml\) switches clangd to it/);
+            assert.ok(!(await find({ name: 'nowhere_at_all' })).includes('The index covers one project'), 'not for a target with one context');
+        });
     });
 
     // ------------------------------------- CMSIS Solution's clangd context (#760)

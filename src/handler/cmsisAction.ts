@@ -193,6 +193,7 @@ import {
     missingLaunchSetupRefusal,
     MissingTasksNote,
     missingTaskRefusal,
+    NEEDS_RTE_UPDATE,
     probeRefusal,
     stillRunning,
     stopConsequences,
@@ -2588,10 +2589,15 @@ export function convertResult(what: string, result: ApiConvertResult, tookMs: nu
     const detection = result?.detection === true
         ? ' A compiler or a layer has to be chosen first: ask the user to choose it in Manage Solution Settings of the CMSIS view.' : '';
     if (result?.success !== true) {
+        // A convert without the RTE update stops at files a component brings and nothing wrote yet: refresh writes them, no pack is missing.
+        const hint = !updateRte && all.some((line) => NEEDS_RTE_UPDATE.test(line))
+            ? 'csolution misses files that a component brings ("use --update-rte"): cmsis_action refresh writes them (the convert with the RTE update), '
+                + 'and the solution converts with it.'
+            : `Fix the first error (a missing pack: cmsis_query {what:'packs', scope:'missing', context}), then cmsis_action ${action} again.`;
         throw new ToolError('TASK_FAILED',
             `❌ ${what}: csolution convert failed (severity ${String(result?.severity ?? 'unknown')}, ${counts}) after ${formatDuration(tookMs)}`
                 + `${lines.length > 0 ? `:\n${lines.join('\n')}` : '.'}${detection}`,
-            `Fix the first error (a missing pack: cmsis_query {what:'packs', scope:'missing', context}), then cmsis_action ${action} again.`);
+            hint);
     }
     const warned = lines.length > 0 ? ` csolution's messages:\n${lines.join('\n')}\n` : ' ';
     return {

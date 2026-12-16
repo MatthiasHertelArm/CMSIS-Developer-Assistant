@@ -718,6 +718,21 @@ suite('CMSIS Solution API version 3 (2.9.1)', () => {
                 return true;
             });
         });
+        test('a convert that stops at files a component brings is told to refresh; a refresh that stops there is not', () => {
+            const missing = { success: false, severity: 'error', detection: false,
+                logMessages: { errors: ["file '/w/Second/RTE/Device/nRF52833_xxAA/arm_startup_nrf52833.s' not found; use --update-rte"] } };
+            assert.throws(() => convertResult('CMSIS \'convert\'', missing, 900), (caught: unknown) => {
+                assert.ok(caught instanceof ToolError && caught.code === 'TASK_FAILED');
+                assert.strictEqual(caught.hint, 'csolution misses files that a component brings ("use --update-rte"): cmsis_action refresh writes them '
+                    + '(the convert with the RTE update), and the solution converts with it.');
+                return true;
+            });
+            assert.throws(() => convertResult('CMSIS \'refresh\'', missing, 900, true), (caught: unknown) => {
+                assert.ok(caught instanceof ToolError && caught.code === 'TASK_FAILED');
+                assert.match(caught.hint ?? '', /^Fix the first error \(a missing pack: [^)]*\), then cmsis_action refresh again\.$/);
+                return true;
+            });
+        });
         test('a failure whose reason is only in the tools\' output shows it after the warnings', () => {
             assert.throws(() => convertResult('CMSIS \'convert\'', { success: false, severity: 'error', detection: false,
                 logMessages: { warnings: ['w'] }, toolsOutputMessages: ['error cpackget: download failed'] }, 900), (caught: unknown) => {

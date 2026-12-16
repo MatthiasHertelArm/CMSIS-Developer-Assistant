@@ -96,7 +96,11 @@ export async function clangdContextAction(
     if (project === undefined) {
         return current === undefined
             ? `${WHAT}: CMSIS Solution has set up no clangd context: no solution is loaded, cmsis-csolution.generateClangSetup is off, `
-                + 'or the context has no out folder yet (cmsis_action convert writes it).'
+                + 'or it has chosen no project yet. It chooses one after its own convert, not after cmsis_action convert or refresh: '
+                + 'a solution whose convert failed when it was loaded, and that one of the two repaired, has none. '
+                + (methods.set === undefined
+                    ? 'The user chooses the project in the CMSIS view (Activate Clangd Information).'
+                    : 'cmsis_action {action:\'clangd_context\', project} with a *.cproject.yml of the solution sets it.')
             : `clangd serves ${contextText(current, solutionDir)}; source_find and source_get answer from it. `
                 + `cmsis_action {action:'clangd_context', project} switches to another project of the solution.`;
     }

@@ -51,12 +51,13 @@ import {
 } from './core/sourceBrowse/relations';
 import type { HierarchyNode } from './core/sourceBrowse/relations';
 import {
-    DEFAULT_MAX_CHARS, IndexState, LineReader, RelationCounts, fitBudget, renderCandidates, renderCard, renderDefinition,
+    Candidate, DEFAULT_MAX_CHARS, IndexState, LineReader, RelationCounts, fitBudget, outsideNote, renderCandidates, renderCard, renderDefinition,
     renderHierarchy, renderImplementations, renderIndexState, renderNotFound, renderOutline, renderReferences,
 } from './core/sourceBrowse/render';
 import { PACK_ROOT_VARIABLE, PathRoots, displayPath, findNear, occurrences, parseSymbolId, positionOf, resolvePath, unqualified } from './core/sourceBrowse/symbolId';
 import {
-    Lookup, RankedHits, ResolvedSymbol, describeAt, isSymbolNamed, outlineOf, placeInFile, placeOfHit, placeOfUseSite, rankHits, searchUseSites,
+    FilePlace, Lookup, QUALIFIED_USE_SITE_LIMITS, RankedHits, ResolvedSymbol, USE_SITE_LIMITS, describeAt, isQualified, isSymbolNamed, outlineOf, placeInFile,
+    placeOfHit, placeOfUseSite, rankHits, searchUseSites,
 } from './core/sourceBrowse/symbolQuery';
 import { Refusal, ToolError, ToolText } from './core/toolResult';
 import { runTool } from './core/toolRun';
@@ -109,6 +110,8 @@ const QUOTED_FILES = 80;
 const METHOD_NOT_FOUND = -32601;
 /** CMSIS Solution's `getClangdContext()` is waited for this long; then the setting is read. */
 const CONTEXT_ASK_MS = 2_000;
+/** Places looked at for the served context's own definition of a name the index has in another context's unit. */
+const OWN_DEFINITION_PLACES = 8;
 
 /** What one call works with. */
 interface Session {
@@ -126,6 +129,12 @@ interface Session {
     deadline: number;
     /** The places the project already uses: every workspace folder, the pack root, the units under both spellings. */
     places: string[];
+    /** The canonical paths of the database's source files. */
+    unitPaths: string[];
+    /** The folders of the active target's other images: its other contexts have their compile databases there. */
+    others: string[];
+    /** The source files of those folders' compile databases, canonical, each read when first asked about. */
+    otherUnits: Map<string, string[] | undefined>;
 }
 
 /** The workspace folder that holds `file`, the innermost of several; undefined when none does. */
@@ -246,7 +255,7 @@ export class SourceBrowseHandler {
                 }
             } else {
                 const found = await this.byName(session, name ?? '', limit);
-                body = typeof found === 'string' ? found : renderCard(found, roots, await this.counts(lookup, found));
+                body = typeof found === 'string' ? found : renderCard(found, roots, await this.counts(lookup, found), session.state);
             }
             return this.reply(session, body, DEFAULT_MAX_CHARS);
         });
@@ -268,7 +277,9 @@ export class SourceBrowseHandler {
             const session = await this.connect('source_get', deadline, log);
             const symbol = await this.symbolOf(session, given, limit);
             const body = typeof symbol === 'string' ? symbol : await this.relation(session, symbol, what as SourceRelation, depth, limit);
-            return this.reply(session, body, maxChars);
+            // A name that led to a definition another context builds: the answer says which definition it is about.
+            const note = typeof symbol === 'string' ? undefined : outsideNote(symbol, session.state, session.roots);
+            return this.reply(session, note === undefined ? body : `Note: ${note}\n${body}`, maxChars);
         });
     }
 
@@ -329,11 +340,16 @@ export class SourceBrowseHandler {
                 return candidate;
             }
         }
+        // CMSIS Solution writes the setting after its own convert; a solution that an API convert repaired has none until a project is chosen.
+        const choose = this.host.solutionClangd?.().set !== undefined
+            ? 'cmsis_action {action:\'clangd_context\', project} with a *.cproject.yml of the solution makes it write the setting now. '
+            : '';
         throw new Refusal('TOOL_DISABLED',
             `${what} not attempted: clangd is not pointed at a compile database (no --compile-commands-dir in the setting clangd.arguments, `
             + 'and no compile_commands.json in the workspace folder).',
-            'CMSIS Solution writes the setting for a loaded solution when cmsis-csolution.generateClangSetup is on (the default). '
-            + 'If the solution is not converted yet, cmsis_action {action:\'convert\'} shows why; '
+            'CMSIS Solution writes the setting for a loaded solution when cmsis-csolution.generateClangSetup is on (the default), after its own convert. '
+            + choose
+            + 'If the solution does not convert, cmsis_action {action:\'convert\'} shows why; '
             + 'the Arm Environment Manager may be waiting for the user to allow the activation of the tools.');
     }
 
@@ -438,14 +454,15 @@ export class SourceBrowseHandler {
             context: contextName, folder: canonicalPath(folder), coverage, server: index.server.version,
             notes: notes.length > 0 ? notes : undefined, canSwitch: this.host.solutionClangd?.().set !== undefined,
         };
-        const images = await this.host.activeImageFolders?.().catch(() => undefined);
-        if (images !== undefined && images.length > 0 && !images.some((image) => canonicalPath(image) === state.folder)) {
-            state.otherThanActive = images.map(canonicalPath);
+        const images = ((await this.host.activeImageFolders?.().catch(() => undefined)) ?? []).map(canonicalPath);
+        if (images.length > 0 && !images.some((image) => image === state.folder)) {
+            state.otherThanActive = images;
         }
+        const others = [...new Set(images.filter((image) => !samePath(image, state.folder)))];
         const building = coverage === undefined || coverage.indexed < coverage.total;
         const young = this.host.clock.now() - youngSince < YOUNG_MS;
         const places = [...folders, solution, ...(roots.packRoot === undefined ? [] : [roots.packRoot]), ...database.units, ...canonicalSources];
-        return { client, lookup, roots, database, state, units, young, building, deadline, places };
+        return { client, lookup, roots, database, state, units, young, building, deadline, places, unitPaths: canonicalSources, others, otherUnits: new Map() };
     }
 
     /**
@@ -516,17 +533,128 @@ export class SourceBrowseHandler {
         return ranked;
     }
 
-    /** What the hits that are the name answer: a symbol for one, a list for several, nothing for none. */
+    /**
+     * The context of the active target that compiles `file` as a translation
+     * unit while the context clangd serves does not; undefined for every
+     * other file. A header is no unit. A file both contexts compile is the
+     * served one's too. A source file no compile database names is built with
+     * the unit that includes it. None of these is outside the context, so a
+     * symbol in them gets no remark.
+     */
+    private outsideOwner(session: Session, file: string): string | undefined {
+        if (session.others.length === 0 || !SOURCE_UNIT.test(file) || session.unitPaths.some((unit) => samePath(unit, file))) {
+            return undefined;
+        }
+        for (const folder of session.others) {
+            if (!session.otherUnits.has(folder)) {
+                session.otherUnits.set(folder, readCompileDatabase(folder)?.units.filter((unit) => SOURCE_UNIT.test(unit)).map(canonicalPath));
+            }
+            if (session.otherUnits.get(folder)?.some((unit) => samePath(unit, file))) {
+                return contextNameOf(folder) ?? displayPath(folder, session.roots);
+            }
+        }
+        return undefined;
+    }
+
+    /** The other contexts of the active target, by name: the ones whose folder has a compile database and says which context it is. */
+    private otherContexts(session: Session): string[] {
+        const names = session.others.filter((folder) => fs.existsSync(path.join(folder, 'compile_commands.json'))).map((folder) => contextNameOf(folder));
+        return [...new Set(names.filter((context): context is string => context !== undefined && context !== session.state.context))];
+    }
+
+    /** True when clangd restarted since `client` was the one in use, or is not running. */
+    private restartedSince(client: LanguageClientLike | undefined): boolean {
+        return client !== undefined && (!isRunning(client) || this.currentClient() !== client);
+    }
+
+    /**
+     * The definition of `name` in the served context's own units, looked for
+     * where the name stands in their text: at such a place clangd answers
+     * from the unit itself, not from the index. The units with the file name
+     * of `elsewhere`, the file of the other context's definition, come
+     * first: each project has its copy of such a file (the device's system
+     * file, a configuration file).
+     */
+    private async ownDefinition(session: Session, name: string, elsewhere: string): Promise<ResolvedSymbol | undefined> {
+        const { lookup } = session;
+        const sameName = (unit: string): boolean => path.basename(unit).toLowerCase() === path.basename(elsewhere).toLowerCase();
+        const units = [...session.units.filter(sameName), ...session.units.filter((unit) => !sameName(unit))];
+        const limits = { ...(isQualified(name) ? QUALIFIED_USE_SITE_LIMITS : USE_SITE_LIMITS), places: OWN_DEFINITION_PLACES };
+        const client = this.currentClient();
+        for (const site of await searchUseSites(lookup, units, name, limits)) {
+            if (!lookup.hasTime(3_000)) {
+                break;
+            }
+            // The index's answer stands when a place cannot be asked about; only a restart ends the call, for run() to repeat it.
+            const symbol = await describeAt(lookup, site).catch((caught: unknown) => {
+                if (this.restartedSince(client)) {
+                    throw caught;
+                }
+                return undefined;
+            });
+            if (symbol?.definition !== undefined && isSymbolNamed(symbol, name) && this.outsideOwner(session, symbol.definition.file) === undefined) {
+                return symbol;
+            }
+        }
+        return undefined;
+    }
+
+    /**
+     * A symbol the index answered by name, held against the served context.
+     * clangd keeps one index entry for a name two projects define (`main`,
+     * the symbols of a file each project has a copy of), and the entry's
+     * place can be in the other project's file once clangd has read it. When
+     * the definition lies in a unit only another context of the active
+     * target compiles, the served context's own definition is answered
+     * instead where its units have one; `outside` says which of the two the
+     * reply shows.
+     */
+    private async inContext(session: Session, name: string, symbol: ResolvedSymbol): Promise<ResolvedSymbol> {
+        const place = symbol.definition;
+        const owner = place === undefined ? undefined : this.outsideOwner(session, place.file);
+        if (place === undefined || owner === undefined) {
+            return symbol;
+        }
+        const own = await this.ownDefinition(session, name, place.file);
+        if (own !== undefined) {
+            own.outside = { place, owner, shown: false };
+            return own;
+        }
+        symbol.outside = { place, owner, shown: true };
+        return symbol;
+    }
+
+    /**
+     * What the hits that are the name answer: a symbol for one, a list for
+     * several, nothing for none. A hit in a unit only another context of the
+     * active target compiles counts only while the served context has no hit
+     * of the name.
+     */
     private async fromHits(session: Session, name: string, ranked: RankedHits, limit: number): Promise<ResolvedSymbol | string | undefined> {
         const { lookup, roots } = session;
-        if (ranked.exact.length === 1) {
-            const hit = ranked.exact[0];
-            const resolved = await describeAt(lookup, placeOfHit(lookup, hit), hit);
+        const placed: Candidate[] = ranked.exact.map((hit) => {
+            const place: FilePlace = placeOfHit(lookup, hit);
+            return { hit, place, owner: this.outsideOwner(session, place.file) };
+        });
+        const inside = placed.filter((entry) => entry.owner === undefined);
+        const taken = inside.length > 0 ? inside : placed;
+        const leftOut = inside.length > 0 ? placed.filter((entry) => entry.owner !== undefined) : [];
+        if (taken.length === 1) {
+            const { hit, place } = taken[0];
+            const asked = ranked.caseInsensitive ? hit.name : name;
+            const resolved = await describeAt(lookup, place, hit);
             // A stale place of the index holds another symbol now: the search for a use goes on, as for a name the index lacks.
-            return resolved === undefined || isSymbolNamed(resolved, ranked.caseInsensitive ? hit.name : name) ? resolved : undefined;
+            if (resolved === undefined || !isSymbolNamed(resolved, asked)) {
+                return undefined;
+            }
+            if (leftOut.length > 0) {
+                resolved.outside = { place: leftOut[0].place, owner: leftOut[0].owner ?? '', shown: false };
+                return resolved;
+            }
+            return this.inContext(session, asked, resolved);
         }
-        if (ranked.exact.length > 1) {
-            return renderCandidates(name, ranked.exact.map((hit) => ({ hit, place: placeOfHit(lookup, hit) })), roots, limit, ranked.caseInsensitive);
+        if (taken.length > 1) {
+            return renderCandidates(name, taken, roots, limit, ranked.caseInsensitive, leftOut);
         }
         return undefined;
     }
@@ -558,8 +686,7 @@ export class SourceBrowseHandler {
             // Only clangd's own refusal at that place means nothing is there; a lost connection, a restart
             // and a timeout go to run(), which asks the new client once or answers as for any call.
             const symbol = await describeAt(lookup, site).catch((caught: unknown) => {
-                const restarted = client !== undefined && (!isRunning(client) || this.currentClient() !== client);
-                if (caught instanceof LspError && !restarted) {
+                if (caught instanceof LspError && !this.restartedSince(client)) {
                     return undefined;
                 }
                 throw caught;
@@ -576,7 +703,7 @@ export class SourceBrowseHandler {
                 return late;
             }
         }
-        return renderNotFound(name, ranked.near, session.state, roots);
+        return renderNotFound(name, ranked.near, { ...session.state, otherContexts: this.otherContexts(session) }, roots);
     }
 
     /** The symbol an id or a name means; a text when it cannot be told. */
@@ -703,8 +830,7 @@ export class SourceBrowseHandler {
                     if (caught instanceof ToolError) {
                         throw caught;
                     }
-                    const restarted = before !== undefined && (!isRunning(before) || this.currentClient() !== before);
-                    if (attempt === 1 && restarted && this.host.clock.now() + 1_000 < deadline) {
+                    if (attempt === 1 && this.restartedSince(before) && this.host.clock.now() + 1_000 < deadline) {
                         log.info(`clangd restarted during the call (${messageOf(caught)}): asking the new client`);
                         continue;
                     }

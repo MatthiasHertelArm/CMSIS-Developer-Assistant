@@ -137,7 +137,7 @@ export const LONG_FLASH_MS = 120_000;
 const FLASH_KINDS: ReadonlySet<string> = new Set(['load', 'erase']);
 
 /** csolution's word for files a component brings that are not there yet: `file '…/RTX_Config.c' not found; use --update-rte`. */
-const NEEDS_RTE_UPDATE = /use --update-rte/;
+export const NEEDS_RTE_UPDATE = /use --update-rte/;
 const RTE_UPDATE_HINT = 'csolution misses files that a component brings ("use --update-rte"): cmsis_action refresh writes them — the Refresh '
     + '(Update RTE) of the CMSIS view — then cmsis_action build again.';
 

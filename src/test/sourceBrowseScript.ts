@@ -124,7 +124,7 @@ export const PROJECT_FILES: Readonly<Record<string, readonly string[]>> = {
 };
 
 /** What the scripted server knows about one symbol. */
-interface Entry {
+export interface Entry {
     name: string;
     /** The kind word of the hover and the `SymbolKind` number of the index. */
     word: string;
@@ -219,6 +219,14 @@ export class ScriptedClangd implements LanguageClientLike {
     readonly missingMethods = new Set<string>();
     /** Called for every request before it is answered; may throw. */
     onRequest: ((method: string) => void) | undefined;
+    /** Symbols of the files a test added with `addProject`: a place in such a file means the entry defined there. */
+    private readonly added: Entry[] = [];
+    /**
+     * Names whose one index entry points into an added file, by name the
+     * `file:line` it points at: the real server keeps one entry for a name
+     * two projects define, and its place is in the file it read last.
+     */
+    readonly indexPlace = new Map<string, string>();
     initializeResult = {
         serverInfo: { name: 'clangd', version: 'clangd version 21.0.0 (scripted)' },
         capabilities: { callHierarchyProvider: true, typeHierarchyProvider: true } as Record<string, unknown>,
@@ -238,6 +246,23 @@ export class ScriptedClangd implements LanguageClientLike {
         for (const name of units.filter((unit) => !unit.endsWith('.s'))) {
             fs.writeFileSync(path.join(out, '.cache', 'clangd', 'index', `${path.basename(name)}.0123456789ABCDEF.idx`), 'shard');
         }
+    }
+
+    /**
+     * A second project beside the first: its files, the symbols they define,
+     * and in `folder` a compile database of its own for `units` with the
+     * `*.cbuild.yml` that names its context.
+     */
+    addProject(folder: string, context: string, files: Readonly<Record<string, readonly string[]>>, units: readonly string[], symbols: readonly Entry[]): void {
+        for (const [name, lines] of Object.entries(files)) {
+            fs.mkdirSync(path.dirname(this.file(name)), { recursive: true });
+            fs.writeFileSync(this.file(name), `${lines.join('\n')}\n`);
+        }
+        const out = path.join(this.root, folder);
+        fs.mkdirSync(out, { recursive: true });
+        fs.writeFileSync(path.join(out, 'compile_commands.json'), JSON.stringify(units.map((name) => ({ directory: this.root, file: this.file(name), command: `cc -c ${name}` }))));
+        fs.writeFileSync(path.join(out, `${context}.cbuild.yml`), 'build:\n');
+        this.added.push(...symbols);
     }
 
     /** Removes the project. */
@@ -278,8 +303,12 @@ export class ScriptedClangd implements LanguageClientLike {
         return { uri: pathToFileURL(file).href, range: { start: { line, character }, end: { line, character: character + name.length } } };
     }
 
-    /** The entry a name means at a place: the `helper` of that file, the `scale` of that line, else the one entry of the name. */
+    /** The entry a name means at a place: the one an added file defines there, the `helper` of that file, the `scale` of that line, else the one entry of the name. */
     private entry(name: string, uri?: string, position?: Position): Entry | undefined {
+        const here = this.added.find((entry) => entry.name === name && uri !== undefined && this.nameRange(entry.def ?? '', name).uri === uri);
+        if (here !== undefined) {
+            return here;
+        }
         if (name === 'helper') {
             return HELPERS.find((entry) => uri !== undefined && this.nameRange(entry.def ?? '', name).uri === uri) ?? HELPERS[0];
         }
@@ -289,7 +318,7 @@ export class ScriptedClangd implements LanguageClientLike {
                 return stands.uri === uri && stands.range.start.line === position?.line;
             }));
         }
-        return ENTRIES.find((entry) => entry.name === name);
+        return ENTRIES.find((entry) => entry.name === name) ?? this.added.find((entry) => entry.name === name);
     }
 
     /** The identifier at a position of an opened document. */
@@ -364,8 +393,8 @@ export class ScriptedClangd implements LanguageClientLike {
                 return [];
             }
             const query = (params.query ?? '').toLowerCase();
-            return [...ENTRIES, ...HELPERS].filter((entry) => entry.indexed && entry.name.toLowerCase().includes(query))
-                .map((entry) => ({ name: entry.name, kind: entry.kind, location: this.nameRange(entry.def ?? '', entry.name) }));
+            return [...ENTRIES, ...HELPERS, ...this.added].filter((entry) => entry.indexed && entry.name.toLowerCase().includes(query))
+                .map((entry) => ({ name: entry.name, kind: entry.kind, location: this.nameRange(this.indexPlace.get(entry.name) ?? entry.def ?? '', entry.name) }));
         }
         if (params.item !== undefined) {
             const entry = this.entry(params.item.name, params.item.uri);
@@ -395,7 +424,7 @@ export class ScriptedClangd implements LanguageClientLike {
         /** A member as the server writes it where its class is not around it: `Mile::scale`. */
         const written = (entry: Entry): string => (entry.container === undefined ? entry.name : `${entry.container}::${entry.name}`);
         if (method === 'textDocument/documentSymbol') {
-            return [...ENTRIES, ...HELPERS, ...SCALES]
+            return [...ENTRIES, ...HELPERS, ...SCALES, ...this.added]
                 .filter((entry) => entry.def !== undefined && entry.name !== 'i' && entry.word !== 'macro' && this.nameRange(entry.def, entry.name).uri === uri)
                 .map((entry) => ({ name: written(entry), kind: entry.kind, range: this.extent(entry), selectionRange: this.nameRange(entry.def ?? '', entry.name).range, children: [] }))
                 .sort((a, b) => a.range.start.line - b.range.start.line);

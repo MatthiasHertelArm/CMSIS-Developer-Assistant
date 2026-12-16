@@ -60,6 +60,20 @@ export interface FilePlace {
     position: Position;
 }
 
+/**
+ * A definition of a name in a translation unit that another context of the
+ * active target compiles and the context clangd serves does not: another
+ * project's `main`, or its copy of a file each project has.
+ */
+export interface OutsideDefinition {
+    /** The definition there. */
+    place: FilePlace;
+    /** The context whose compile database names that file. */
+    owner: string;
+    /** True when the symbol's own places are that definition: the units of the served context were searched and define none. */
+    shown: boolean;
+}
+
 /** What is known about one symbol. */
 export interface ResolvedSymbol {
     name: string;
@@ -76,6 +90,8 @@ export interface ResolvedSymbol {
     hover?: HoverParts;
     /** A note on how the symbol was found, when not by the plain way. */
     foundBy?: string;
+    /** Set when the index answered the name with a definition the served context does not build. */
+    outside?: OutsideDefinition;
 }
 
 /** Resolves after `ms` on `clock`. */
