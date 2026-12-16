@@ -164,6 +164,10 @@ suite('Window problem sources', () => {
                 at(4, 'unknown key', vscode.DiagnosticSeverity.Warning, 'csolution'),
                 at(5, 'identifier "uint32_t" is undefined', vscode.DiagnosticSeverity.Error, 'C/C++'),
                 at(6, 'no member named x', vscode.DiagnosticSeverity.Error, 'clangd'),
+                // clangd's compiler diagnostics carry the source `clang`, its checks `clang-tidy`.
+                at(0, "Unknown argument: '-masm-syntax-unified'", vscode.DiagnosticSeverity.Error, 'clang'),
+                at(7, 'use of undeclared identifier', vscode.DiagnosticSeverity.Error, 'clang'),
+                at(8, 'narrowing conversion', vscode.DiagnosticSeverity.Error, 'clang-tidy'),
             ]]];
             assert.strictEqual(syncProblemsPanel(journal, () => reading), 1);
             const [record] = journal.query().records;

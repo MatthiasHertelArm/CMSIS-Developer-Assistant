@@ -1329,7 +1329,8 @@ once when errors arrived that the agent has not seen, and
   pyOCD's lines otherwise) and the error lines of a failed build
   (#15) as `BUILD_ERROR` with a workspace-relative file, and reads the
   Problems panel's errors on demand, diffed against the last reading and
-  without the IntelliSense sources. `src/utils/notify.ts` journals this
+  without the IntelliSense sources (clangd's are `clang`, `clang-tidy` and
+  `clangd`). `src/utils/notify.ts` journals this
   extension's error and warning toasts, `logger.error` feeds a sink (the same
   message at most once a minute), and the serial controller journals a port
   that cannot be opened or goes away. #49's releases and #14's worker fence

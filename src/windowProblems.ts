@@ -56,8 +56,14 @@ const SINK_INTERVAL_MS = 60_000;
 const SINK_KEYS_KEPT = 200;
 /** Problems-panel entries journaled per reading at most; the rest follow at the next one. */
 const PANEL_SYNC_MAX = 20;
-/** Diagnostic sources of the C/C++ IntelliSense engines, compared in lower case. */
-const INTELLISENSE_SOURCES: ReadonlySet<string> = new Set(['c/c++', 'cpptools', 'clangd']);
+/**
+ * Diagnostic sources of the C/C++ IntelliSense engines, compared in lower
+ * case. clangd names three: `clang` for what the compiler front end says of
+ * the command and the code (an option of GCC or armclang it does not know is
+ * an error on line 1 of the file), `clang-tidy` for the checks, and `clangd`
+ * for its own.
+ */
+const INTELLISENSE_SOURCES: ReadonlySet<string> = new Set(['c/c++', 'cpptools', 'clangd', 'clang', 'clang-tidy']);
 /** `vscode.DiagnosticSeverity.Error`, as a number, so no enum is read where the API is stubbed. */
 const DIAGNOSTIC_ERROR = 0;
 /** Build messages journaled per failed build at most; a last record counts the rest. */
