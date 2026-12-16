@@ -508,14 +508,28 @@ suite('Source browsing: the handler', () => {
             assert.ok(!unknown.includes('note       '));
         });
 
+        test('the served context\'s definition is found also where the name first stands in a branch the preprocessor leaves out', async () => {
+            otherProject();
+            // As a device's system file defines SystemCoreClock once per compiler: clangd knows nothing at the first place.
+            const file = server.file('src/main.c');
+            fs.writeFileSync(file, `#if 0\nint main(void);\n#endif\n${fs.readFileSync(file, 'utf8')}`);
+            server.inactive.add(`${pathToFileURL(file).href}:1`);
+            const text = await find({ name: 'main' }, both());
+            assert.match(text, /\n {2}defined {4}src\/main\.c:17\n {2}note {7}another definition is at other\/main\.c:10, /);
+        });
+
         test('a name only the other context defines: its definition, with the remark that the served context does not build it', async () => {
             otherProject();
             const text = await find({ name: 'other_only' }, both());
-            assert.match(text, /\n {2}defined {4}other\/extra\.c:1\n {2}note {7}Demo\.Debug\+Sim does not build this definition: other\/extra\.c is a translation unit of Other\.Debug\+Sim only, and the search in the units of Demo\.Debug\+Sim found no definition of the name\. The user chooses that project in the CMSIS view \(Activate Clangd Information\)\.\n {2}id {9}other_only@other\/extra\.c:1:5\n/);
+            assert.match(text, /\n {2}defined {4}other\/extra\.c:1\n {2}note {7}Demo\.Debug\+Sim does not build this definition: other\/extra\.c is a translation unit of Other\.Debug\+Sim only, and no unit of Demo\.Debug\+Sim has the name\. The user chooses that project in the CMSIS view \(Activate Clangd Information\)\.\n {2}id {9}other_only@other\/extra\.c:1:5\n/);
             const switchable = await find({ name: 'other_only' }, both(canSwitch));
-            assert.match(switchable, /found no definition of the name\. cmsis_action \{action:'clangd_context', project\} \(that project's \*\.cproject\.yml\) switches clangd to it, and the editor's IntelliSense with it, so do that only when the user asks or agrees\.\n/);
+            assert.match(switchable, /has the name\. cmsis_action \{action:'clangd_context', project\} \(that project's \*\.cproject\.yml\) switches clangd to it, and the editor's IntelliSense with it, so do that only when the user asks or agrees\.\n/);
             const definition = await get({ symbol: 'other_only', what: 'definition' }, both());
             assert.match(definition, /\nNote: Demo\.Debug\+Sim does not build this definition: [^\n]*\nother_only: defined at other\/extra\.c:1-4 \(4 lines\)\n/);
+            // A unit of the served context that calls the function without defining it: the reply names the place, not an absence.
+            fs.appendFileSync(server.file('src/main.c'), 'int user(void) { return other_only(); }\n');
+            const used = await find({ name: 'other_only' }, both());
+            assert.match(used, /is a translation unit of Other\.Debug\+Sim only\. The name stands in units of Demo\.Debug\+Sim too \(first at src\/main\.c:19\), but clangd found no definition of it there\. The user chooses/);
         });
 
         test('no remark for a unit both contexts compile, a header, a file no compile database names, or a window that knows one context only', async () => {

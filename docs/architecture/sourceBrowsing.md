@@ -125,11 +125,15 @@ tells clangd, and no editor appears.
   project's. So a definition found by name is checked against the compile
   databases of the active target (`outsideOwner`): when its file is a
   translation unit of another context and not of the served one, the served
-  context's own definition is looked for where the name stands in its units,
-  because clangd answers a place from the unit itself (`ownDefinition`). The
-  reply shows that definition and names the other one; when the units define
-  none, it shows the other context's definition and says that the served
-  context does not build it. Of several index entries of a name, the ones of
+  context's own definition is looked for in its units whose text has the
+  name, because clangd answers a place from the unit itself
+  (`ownDefinition`). The place asked about is the unit's outline entry of
+  the name where it has one: the first place the name stands can lie in a
+  branch the preprocessor leaves out (`SystemCoreClock`, defined once per
+  compiler), where clangd knows nothing. The reply shows that definition and
+  names the other one; when the units define none, it shows the other
+  context's definition and says that the served context does not build it,
+  and whether a unit of the served context has the name at all. Of several index entries of a name, the ones of
   the served context are taken. Only a unit of another context's compile
   database is outside: a header, a unit both contexts compile and a source
   file no database names (a unit includes it) get no remark, and a window

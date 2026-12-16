@@ -176,8 +176,12 @@ export function outsideNote(symbol: ResolvedSymbol, state: IndexState, roots: Pa
         return `another definition is at ${placeText(outside.place, roots)}, a translation unit of ${outside.owner} and not of ${context}; `
             + `this is the definition ${context} builds.`;
     }
-    return `${context} does not build this definition: ${displayPath(outside.place.file, roots)} is a translation unit of ${outside.owner} only, `
-        + `and the search in the units of ${context} found no definition of the name. ${switchText(state)}`;
+    const where = `${context} does not build this definition: ${displayPath(outside.place.file, roots)} is a translation unit of ${outside.owner} only`;
+    // A unit that uses the name without defining it is told apart from no use at all: the search has limits, and the agent can look there.
+    const used = outside.usedAt === undefined
+        ? `, and no unit of ${context} has the name.`
+        : `. The name stands in units of ${context} too (first at ${placeText(outside.usedAt, roots)}), but clangd found no definition of it there.`;
+    return `${where}${used} ${switchText(state)}`;
 }
 
 /** What `source_get` returns for a symbol of this kind, with the counts that were taken. */

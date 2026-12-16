@@ -57,7 +57,7 @@ import {
 import { PACK_ROOT_VARIABLE, PathRoots, displayPath, findNear, occurrences, parseSymbolId, positionOf, resolvePath, unqualified } from './core/sourceBrowse/symbolId';
 import {
     FilePlace, Lookup, QUALIFIED_USE_SITE_LIMITS, RankedHits, ResolvedSymbol, USE_SITE_LIMITS, describeAt, isQualified, isSymbolNamed, outlineOf, placeInFile,
-    placeOfHit, placeOfUseSite, rankHits, searchUseSites,
+    placeInOutline, placeOfHit, placeOfUseSite, rankHits, searchUseSites,
 } from './core/sourceBrowse/symbolQuery';
 import { Refusal, ToolError, ToolText } from './core/toolResult';
 import { runTool } from './core/toolRun';
@@ -110,8 +110,8 @@ const QUOTED_FILES = 80;
 const METHOD_NOT_FOUND = -32601;
 /** CMSIS Solution's `getClangdContext()` is waited for this long; then the setting is read. */
 const CONTEXT_ASK_MS = 2_000;
-/** Places looked at for the served context's own definition of a name the index has in another context's unit. */
-const OWN_DEFINITION_PLACES = 8;
+/** Units looked into for the served context's own definition of a name the index has in another context's unit. */
+const OWN_DEFINITION_UNITS = 8;
 
 /** What one call works with. */
 interface Session {
@@ -569,34 +569,44 @@ export class SourceBrowseHandler {
 
     /**
      * The definition of `name` in the served context's own units, looked for
-     * where the name stands in their text: at such a place clangd answers
-     * from the unit itself, not from the index. The units with the file name
-     * of `elsewhere`, the file of the other context's definition, come
+     * in the units whose text has the name: at a place of such a unit clangd
+     * answers from the unit itself, not from the index. The place asked
+     * about is the unit's outline entry of the name where it has one, since
+     * the first place the name stands can lie in a branch the preprocessor
+     * leaves out (`SystemCoreClock`, defined once per compiler), where
+     * clangd knows nothing; else that first place, which leads to the
+     * definition when the unit has it further down. Without a definition,
+     * the first place the name stands in a unit is handed back, for the
+     * reply to tell a use without a definition from no use. The units with the file
+     * name of `elsewhere`, the file of the other context's definition, come
      * first: each project has its copy of such a file (the device's system
      * file, a configuration file).
      */
-    private async ownDefinition(session: Session, name: string, elsewhere: string): Promise<ResolvedSymbol | undefined> {
+    private async ownDefinition(session: Session, name: string, elsewhere: string): Promise<{ own?: ResolvedSymbol; usedAt?: FilePlace }> {
         const { lookup } = session;
         const sameName = (unit: string): boolean => path.basename(unit).toLowerCase() === path.basename(elsewhere).toLowerCase();
         const units = [...session.units.filter(sameName), ...session.units.filter((unit) => !sameName(unit))];
-        const limits = { ...(isQualified(name) ? QUALIFIED_USE_SITE_LIMITS : USE_SITE_LIMITS), places: OWN_DEFINITION_PLACES };
+        const limits = { ...(isQualified(name) ? QUALIFIED_USE_SITE_LIMITS : USE_SITE_LIMITS), places: OWN_DEFINITION_UNITS, perFile: 1 };
         const client = this.currentClient();
-        for (const site of await searchUseSites(lookup, units, name, limits)) {
+        // The index's answer stands when a place cannot be asked about; only a restart ends the call, for run() to repeat it.
+        const unlessRestarted = (caught: unknown): undefined => {
+            if (this.restartedSince(client)) {
+                throw caught;
+            }
+            return undefined;
+        };
+        const sites = await searchUseSites(lookup, units, name, limits);
+        for (const site of sites) {
             if (!lookup.hasTime(3_000)) {
                 break;
             }
-            // The index's answer stands when a place cannot be asked about; only a restart ends the call, for run() to repeat it.
-            const symbol = await describeAt(lookup, site).catch((caught: unknown) => {
-                if (this.restartedSince(client)) {
-                    throw caught;
-                }
-                return undefined;
-            });
+            const listed = await placeInOutline(lookup, site.file, name).catch(unlessRestarted);
+            const symbol = await describeAt(lookup, listed ?? site).catch(unlessRestarted);
             if (symbol?.definition !== undefined && isSymbolNamed(symbol, name) && this.outsideOwner(session, symbol.definition.file) === undefined) {
-                return symbol;
+                return { own: symbol };
             }
         }
-        return undefined;
+        return { usedAt: sites[0] };
     }
 
     /**
@@ -615,12 +625,12 @@ export class SourceBrowseHandler {
         if (place === undefined || owner === undefined) {
             return symbol;
         }
-        const own = await this.ownDefinition(session, name, place.file);
+        const { own, usedAt } = await this.ownDefinition(session, name, place.file);
         if (own !== undefined) {
             own.outside = { place, owner, shown: false };
             return own;
         }
-        symbol.outside = { place, owner, shown: true };
+        symbol.outside = { place, owner, shown: true, usedAt };
         return symbol;
     }
 

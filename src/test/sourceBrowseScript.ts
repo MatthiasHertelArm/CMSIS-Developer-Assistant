@@ -227,6 +227,8 @@ export class ScriptedClangd implements LanguageClientLike {
      * two projects define, and its place is in the file it read last.
      */
     readonly indexPlace = new Map<string, string>();
+    /** Lines the preprocessor leaves out, as `<uri>:<line from 0>`: the server knows nothing at a position there. */
+    readonly inactive = new Set<string>();
     initializeResult = {
         serverInfo: { name: 'clangd', version: 'clangd version 21.0.0 (scripted)' },
         capabilities: { callHierarchyProvider: true, typeHierarchyProvider: true } as Record<string, unknown>,
@@ -429,7 +431,7 @@ export class ScriptedClangd implements LanguageClientLike {
                 .map((entry) => ({ name: written(entry), kind: entry.kind, range: this.extent(entry), selectionRange: this.nameRange(entry.def ?? '', entry.name).range, children: [] }))
                 .sort((a, b) => a.range.start.line - b.range.start.line);
         }
-        const word = params.position === undefined ? undefined : this.wordAt(uri, params.position);
+        const word = params.position === undefined || this.inactive.has(`${uri}:${params.position.line}`) ? undefined : this.wordAt(uri, params.position);
         const entry = word === undefined ? undefined : this.entry(word, uri, params.position);
         switch (method) {
             case 'textDocument/hover':

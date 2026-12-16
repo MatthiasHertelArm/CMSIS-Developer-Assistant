@@ -72,6 +72,8 @@ export interface OutsideDefinition {
     owner: string;
     /** True when the symbol's own places are that definition: the units of the served context were searched and define none. */
     shown: boolean;
+    /** With `shown`: the first place the name stands in a unit of the served context, when it stands in one. */
+    usedAt?: FilePlace;
 }
 
 /** What is known about one symbol. */
@@ -485,6 +487,16 @@ async function qualifiedNear(lookup: Lookup, file: string, lines: readonly strin
 }
 
 /**
+ * The place of `name` in the outline of `file`: where clangd lists a symbol
+ * of that name, which it does only for code the preprocessor keeps.
+ * Undefined when the outline has none.
+ */
+export async function placeInOutline(lookup: Lookup, file: string, name: string): Promise<FilePlace | undefined> {
+    const symbol = symbolNamed(await outlineOf(lookup, file), isQualified(name) ? name : unqualified(name));
+    return symbol === undefined ? undefined : { file, position: symbol.selectionRange.start };
+}
+
+/**
  * The place of `name` in `file`: a symbol of its outline, else the first
  * place the name stands. For a qualified name the outline is matched with
  * its scopes, and a place in the text counts only when clangd says the symbol
@@ -494,9 +506,9 @@ async function qualifiedNear(lookup: Lookup, file: string, lines: readonly strin
 export async function placeInFile(lookup: Lookup, file: string, name: string, shown: string): Promise<FilePlace> {
     const word = unqualified(name);
     const qualified = isQualified(name);
-    const symbol = symbolNamed(await outlineOf(lookup, file), qualified ? name : word);
-    if (symbol !== undefined) {
-        return { file, position: symbol.selectionRange.start };
+    const listed = await placeInOutline(lookup, file, name);
+    if (listed !== undefined) {
+        return listed;
     }
     const lines = (await lookup.document(file)).text.split(/\r?\n/);
     let tried = 0;
