@@ -481,7 +481,9 @@ window's CMSIS job tracker (next section):
   none. A `true` changes no wait below. It is kept on a job whose
   pre-launch Load did not succeed (`CmsisJobTracker.sessionStarted`, the
   job's `sessionAfterFailedLoad`): the session came all the same, which
-  `status` and `get_session_status` say from then on. The commands of
+  `status` and `get_session_status` say from then on, until a later job
+  runs a Load and so decides anew what the flash holds
+  (`sessionsWithoutLoad()` in `src/handler/jobText.ts`). The commands of
   1.74.0 answer nothing, so none of this paragraph applies there.
 - `load_and_debug` waits for its pre-launch `CMSIS Load` when the launch
   configuration has one (a failed Load is the answer, before any session

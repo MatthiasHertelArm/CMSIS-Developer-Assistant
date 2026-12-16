@@ -1131,11 +1131,31 @@ function latestLoadLines(recent: readonly Job[], now: number, output?: (executio
 }
 
 /**
+ * The jobs of `recent` (newest first) whose debug session started although
+ * their pre-launch Load had not succeeded (#757), as long as that says
+ * something about the flash: a Load that came later decided anew what the
+ * flash holds, so no job older than the newest one with a Load is named
+ * (the rule of `latestLoadLines()`; a later `flash` is no job).
+ */
+function sessionsWithoutLoad(recent: readonly Job[]): ReadonlySet<Job> {
+    const marked = new Set<Job>();
+    for (const job of recent) {
+        if (job.sessionAfterFailedLoad !== undefined) {
+            marked.add(job);
+        }
+        if (job.executions.some((execution) => execution.kind === 'load')) {
+            break;
+        }
+    }
+    return marked;
+}
+
+/**
  * The `status` answer when no job is open: recent results with the error
  * lines of a failed build, a debug session that started although the Load
- * of its load_and_debug had failed, the live CMSIS tasks of the window, and
- * how the latest CMSIS Run ended and what it printed, when this window
- * captured it.
+ * of its load_and_debug had failed (until a later Load), the live CMSIS
+ * tasks of the window, and how the latest CMSIS Run ended and what it
+ * printed, when this window captured it.
  */
 export function idleStatus(
     recent: readonly Job[],
@@ -1160,6 +1180,7 @@ export function idleStatus(
         lines.push(setup
             ? `No cmsis_action job is open in this window, but CMSIS Solution's own setup is in flight (below). Last results: ${results.join('; ')}.`
             : `No CMSIS job in flight in this window. Last results: ${results.join('; ')}.`);
+        const withoutLoad = sessionsWithoutLoad(recent);
         for (const job of recent) {
             const diagnosis = job.diagnosis;
             const named = `${job.action} job ${job.id}`;
@@ -1176,7 +1197,7 @@ export function idleStatus(
             } else if (diagnosis?.check === 'succeeded' && diagnosis.text) {
                 lines.push(`${capitalized} succeeded: ${diagnosis.text}`);
             }
-            if (job.sessionAfterFailedLoad !== undefined) {
+            if (withoutLoad.has(job) && job.sessionAfterFailedLoad !== undefined) {
                 // CMSIS Solution answered that the session started (#757) after the reply had gone out with the failed Load.
                 const load = executionIn(job, 'load');
                 lines.push(`${capitalized}: VS Code started the debug session ${formatDuration(now - job.sessionAfterFailedLoad)} ago although `
@@ -1205,8 +1226,9 @@ export function sessionTaskLine(recent: readonly Job[], live: readonly LiveExecu
         const age = execution.seeded ? ' alive' : ` alive ${formatDuration(now - execution.startedAt)}`;
         return `'${execution.name}'${age}${PROBE_HOLDERS.has(execution.kind) ? ' (holds the probe)' : ''}`;
     });
+    const withoutLoad = sessionsWithoutLoad(recent);
     for (const job of recent) {
-        const anyway = job.sessionAfterFailedLoad !== undefined ? ', its session started anyway (image not confirmed in the flash)' : '';
+        const anyway = withoutLoad.has(job) ? ', its session started anyway (image not confirmed in the flash)' : '';
         parts.push(`last ${job.action} ${verdictMark(job)} ${formatDuration(now - (job.settledAt ?? now))} ago${anyway}`);
     }
     if (parts.length === 0) {

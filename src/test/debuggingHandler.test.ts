@@ -4893,6 +4893,24 @@ suite('DebuggingHandler', () => {
                         assert.match(after, /\nLoad_and_debug job d-1: VS Code started the debug session [\d.]+ s ago although 'CMSIS Load' had not succeeded, so the flash is not confirmed to hold this build's image\./);
                         assert.match(sessionTaskLine(w.tracker.recent(), [], w.clock.now()) ?? '',
                             /^CMSIS tasks: last load_and_debug ❌ exit 1 [\d.]+ s ago, its session started anyway \(image not confirmed in the flash\)$/);
+
+                        // A later job without a Load changes nothing in the flash: the mark stays.
+                        const marked = w.tracker.recent()[0];
+                        const built = { ...marked, id: 'b-9', action: 'build' as const, executions: [], sessionAfterFailedLoad: undefined };
+                        assert.match(sessionTaskLine([built, marked], [], w.clock.now()) ?? '', /; last load_and_debug ❌ exit 1 [\d.]+ s ago, its session started anyway/);
+
+                        // A Load that follows decides anew what the flash holds: both lines go, the failed job stays in the results.
+                        again();
+                        solutionOn('HE', {
+                            'cmsis-csolution.getSolutionFile': () => path.join(dir, 'demo.csolution.yml'),
+                            'cmsis-csolution.cmsisLoad': runs(w.tasks, shellTask('CMSIS Load'), 0),
+                        });
+                        assert.match(await textAnswer(w.handler.handleCmsisCommand({ action: 'load' })), /^✅ CMSIS 'load' succeeded on HE \(task 'CMSIS Load' exited 0 after [\d.]+ s, job l-2\)/);
+                        const later = await textAnswer(w.handler.handleCmsisCommand({ action: 'status' }));
+                        assert.match(later, /load_and_debug on HE ❌ exit 1 .* \(job d-1, 'CMSIS Load'\)/);
+                        assert.ok(!later.includes('started the debug session'), later);
+                        assert.match(sessionTaskLine(w.tracker.recent(), [], w.clock.now()) ?? '',
+                            /^CMSIS tasks: last load ✅ [\d.]+ s ago; last load_and_debug ❌ exit 1 [\d.]+ s ago$/);
                         w.tracker.dispose();
                     });
 
